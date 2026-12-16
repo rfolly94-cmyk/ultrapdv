@@ -15,6 +15,7 @@ import {
   MENSAGEM_FRETE_9_COM_DADOS,
   transporteConflitaComFrete9,
 } from "@/lib/fiscal/transporte/dados-transporte-venda";
+import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 type RouteContext = {
   params: Promise<{
@@ -267,6 +268,18 @@ export async function PATCH(
         },
         403
       );
+    }
+
+    const negado = await negarAcessoOperacional({
+      empresaId: vinculo.empresa_id,
+      alternativas: [
+        { modulo: "vendas", acao: "acessar" },
+        { modulo: "fiscal", acao: "emitir_nfe" },
+      ],
+    });
+
+    if (negado) {
+      return negado;
     }
 
     const empresaId =

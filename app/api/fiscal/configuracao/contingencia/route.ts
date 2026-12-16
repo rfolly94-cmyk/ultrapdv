@@ -10,6 +10,7 @@ import {
 import {
   createAdminClient,
 } from "@/lib/supabase/admin";
+import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 function json(
   body: unknown,
@@ -91,6 +92,17 @@ export async function POST(
       },
       403
     );
+  }
+
+  const negado = await negarAcessoOperacional({
+    empresaId: vinculo.empresa_id,
+    alternativas: [
+      { modulo: "fiscal", acao: "acessar" },
+    ],
+  });
+
+  if (negado) {
+    return negado;
   }
 
   const perfil =

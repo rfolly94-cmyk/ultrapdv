@@ -169,7 +169,11 @@ test("Excluir rascunho só apaga o rascunho da empresa ativa", () => {
   const excluir = actions.slice(
     actions.indexOf("export async function excluirRascunhoOperacaoFiscal")
   );
-  assert.match(excluir, /getContexto\(\)/);
+  // O contexto vem da sessão e já exige permissão: a tela usa vendas.acessar.
+  assert.match(
+    excluir,
+    /await getContexto\(\[\s*\{ modulo: "fiscal", acao: "acessar" \},\s*\{ modulo: "vendas", acao: "acessar" \},\s*\]\)/
+  );
   assert.match(excluir, /\.eq\("empresa_id", empresaId\)/);
   assert.match(excluir, /registroPertenceAEmpresaAtiva/);
   assert.match(excluir, /motivoImpedeExcluirRascunhoNfe55/);

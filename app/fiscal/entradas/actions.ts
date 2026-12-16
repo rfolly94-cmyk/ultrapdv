@@ -37,6 +37,7 @@ import {
   unidadeMedidaValida,
 } from "@/lib/produtos/unidades-medida";
 import { createClient } from "@/lib/supabase/server";
+import { exigirAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 type ConflitoVinculo = {
   produtoId: string;
@@ -70,6 +71,13 @@ async function getContexto() {
   if (!vinculo) {
     redirect("/onboarding");
   }
+
+  await exigirAcessoOperacional({
+    empresaId: String(vinculo.empresa_id),
+    alternativas: [
+      { modulo: "estoque", acao: "acessar" },
+    ],
+  });
 
   return {
     supabase,

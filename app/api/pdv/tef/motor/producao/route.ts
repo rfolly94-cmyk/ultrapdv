@@ -1,4 +1,6 @@
 import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
+import { temPermissao } from "@/lib/permissoes/tem-permissao";
+import { MENSAGEM_SEM_PERMISSAO } from "@/lib/permissoes/erro";
 import {
   confirmarServidorComercial,
   invalidarAutorizacaoProducao,
@@ -20,6 +22,9 @@ export async function POST(request: Request) {
   const sessao = await obterPermissoesSessao();
   if (!sessao) {
     return recusa("A empresa ativa não foi resolvida.", 401);
+  }
+  if (!temPermissao(sessao.permissoes, "pdv", "finalizar_venda")) {
+    return recusa(MENSAGEM_SEM_PERMISSAO, 403);
   }
   const corpo = (await request.json().catch(() => null)) as {
     origem?: unknown;

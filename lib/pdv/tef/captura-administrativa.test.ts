@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dataDdmmaa, descreverCampo, exibirReais, prepararValorCaptura, repasseCentavos, semMascara, tituloCaptura, valorDaVenda, type CapturaBiblioteca, type VendaOriginal } from "./captura-administrativa.ts";
+import { dataDdmmaa, descreverCampo, exibirReais, prepararValorCaptura, repasseCentavos, semMascara, tituloCaptura, valorDaVenda, type CapturaBiblioteca, type VendaOriginal } from "./captura-administrativa";
 
 const base: CapturaBiblioteca = {
   promptBiblioteca: "",

@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { buscarVinculoEmpresaAtiva } from "@/lib/empresa/empresa-ativa";
 import { obterDocumentoFiscal } from "@/lib/fiscal/obter-documento-fiscal";
+import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +32,20 @@ export async function GET(_request: Request, context: RouteContext) {
       { erro: "Empresa ativa não encontrada." },
       { status: 403 }
     );
+  }
+
+  const negado = await negarAcessoOperacional({
+    empresaId: vinculo.empresa_id,
+    alternativas: [
+      { modulo: "fiscal", acao: "acessar" },
+      { modulo: "vendas", acao: "acessar" },
+      { modulo: "pdv", acao: "acessar" },
+      { modulo: "configuracoes", acao: "acessar" },
+    ],
+  });
+
+  if (negado) {
+    return negado;
   }
 
   const admin = createAdminClient();

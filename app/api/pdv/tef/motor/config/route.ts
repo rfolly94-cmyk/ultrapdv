@@ -1,4 +1,6 @@
 import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
+import { temPermissao } from "@/lib/permissoes/tem-permissao";
+import { MENSAGEM_SEM_PERMISSAO } from "@/lib/permissoes/erro";
 import { avaliarInicioCobranca, classificarEstadoTef, producaoLiberada, ROTULOS_ESTADO_TEF, requisitosProducao } from "@/lib/pdv/tef/politica-empresa";
 import { classificarPendenciaSituacao } from "@/lib/pdv/tef/motor-csharp";
 import { carregarSinaisCobranca } from "@/lib/pdv/tef/sinais-cobranca";
@@ -9,6 +11,9 @@ export async function POST(request: Request) {
   const sessao = await obterPermissoesSessao();
   if (!sessao) {
     return Response.json({ ok: false, podeCobrar: false, mensagem: "A empresa ativa não foi resolvida." }, { status: 401 });
+  }
+  if (!temPermissao(sessao.permissoes, "pdv", "finalizar_venda")) {
+    return Response.json({ ok: false, podeCobrar: false, mensagem: MENSAGEM_SEM_PERMISSAO }, { status: 403 });
   }
   const corpo = (await request.json().catch(() => null)) as { origem?: unknown } | null;
   const origem = typeof corpo?.origem === "string" ? corpo.origem : "";

@@ -44,6 +44,7 @@ import {
 } from "@/lib/fiscal/transporte/dados-transporte-venda";
 import { validarVolumesTransporte } from "@/lib/fiscal/transporte/mapear-transporte-geranet";
 import { createClient } from "@/lib/supabase/server";
+import { exigirAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 type Resultado =
   | { ok: true; mensagem?: string; devolucaoId?: string }
@@ -69,6 +70,14 @@ async function getContexto() {
   if (!vinculo) {
     redirect("/onboarding");
   }
+
+  await exigirAcessoOperacional({
+    empresaId: String(vinculo.empresa_id),
+    alternativas: [
+      { modulo: "estoque", acao: "acessar" },
+      { modulo: "fiscal", acao: "acessar" },
+    ],
+  });
 
   return {
     supabase,

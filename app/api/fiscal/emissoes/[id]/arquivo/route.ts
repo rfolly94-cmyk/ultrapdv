@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { obterDocumentoFiscal } from "@/lib/fiscal/obter-documento-fiscal";
+import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +42,17 @@ export async function GET(
       { erro: "Empresa ativa não encontrada." },
       { status: 403 }
     );
+  }
+
+  const negado = await negarAcessoOperacional({
+    empresaId: vinculo.empresa_id,
+    alternativas: [
+      { modulo: "fiscal", acao: "acessar" },
+    ],
+  });
+
+  if (negado) {
+    return negado;
   }
 
   const tipoParam = request.nextUrl.searchParams.get("tipo");

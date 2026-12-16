@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
+import { temPermissao } from "@/lib/permissoes/tem-permissao";
+import { MENSAGEM_SEM_PERMISSAO } from "@/lib/permissoes/erro";
 import { decidirAmbienteCobranca } from "@/lib/pdv/tef/habilitacao-producao";
 import { haPendenciaFinanceiraNativa } from "@/lib/pdv/tef/motor-csharp";
 import { modalidadeNativaPinpad } from "@/lib/pdv/tef/modalidade-pinpad";
@@ -19,6 +21,12 @@ export async function POST(request: Request) {
     return Response.json(
       { ok: false, pagamentoRecebido: false, codigo: "SESSAO_AUSENTE", erro: "A empresa ativa não foi resolvida." },
       { status: 401 }
+    );
+  }
+  if (!temPermissao(sessao.permissoes, "pdv", "finalizar_venda")) {
+    return Response.json(
+      { ok: false, pagamentoRecebido: false, codigo: "SEM_PERMISSAO", erro: MENSAGEM_SEM_PERMISSAO },
+      { status: 403 }
     );
   }
 

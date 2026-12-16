@@ -106,6 +106,20 @@ export function resolverExigenciaRota(
     return { tipo: "permissao", modulo: "financeiro", acao: "editar" };
   }
 
+  // Quem vende ou consulta a venda imprime o DANFE dela. A rota confere a
+  // empresa e o documento autorizado.
+  if (pathname.startsWith("/api/impressao/danfe/")) {
+    return {
+      tipo: "permissao_qualquer",
+      alternativas: [
+        { modulo: "pdv", acao: "acessar" },
+        { modulo: "vendas", acao: "acessar" },
+        { modulo: "fiscal", acao: "acessar" },
+        { modulo: "configuracoes", acao: "acessar" },
+      ],
+    };
+  }
+
   if (pathname.startsWith("/api/impressao/recibo")) {
     return { tipo: "autenticado" };
   }

@@ -34,6 +34,7 @@ import {
   createAdminClient,
 } from "@/lib/supabase/admin";
 import { obterSegredosFiscaisEmissao } from "@/lib/fiscal/geranet/credencial-plataforma";
+import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 function respostaErro(
   mensagem: string,
@@ -131,6 +132,17 @@ export async function GET(
         "Empresa ativa não encontrada.",
         403
       );
+    }
+
+    const negado = await negarAcessoOperacional({
+      empresaId: vinculo.empresa_id,
+      alternativas: [
+        { modulo: "fiscal", acao: "acessar" },
+      ],
+    });
+
+    if (negado) {
+      return negado;
     }
 
     const empresaId =

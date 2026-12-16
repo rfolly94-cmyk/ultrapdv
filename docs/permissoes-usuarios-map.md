@@ -172,6 +172,7 @@ Arquitetura futura recomendada (já é esta): preset do perfil + override por v�
 | cancelar nota / CC-e / inutilizar / reconciliar | `fiscal.*` |
 | importar | `importacao_dados` + `estoque.importar_estoque` se mexer saldo |
 | `GET /api/relatorios/exportar` | `relatorios.exportar` + plano `relatorios` |
+| `GET /api/impressao/danfe/[id]` | qualquer uma: `pdv.acessar`, `vendas.acessar`, `fiscal.acessar` ou `configuracoes.acessar` (proxy e rota) |
 | `GET /api/impressao/relatorio` | `relatorios.acessar` + plano `relatorios` (não é Conector) |
 | usuários POST/PATCH | `usuarios.criar` / `editar` |
 | fiscal config / naturezas / Geranet | `fiscal.configurar_fiscal` |

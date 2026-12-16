@@ -10,6 +10,7 @@ import {
 import {
   createAdminClient,
 } from "@/lib/supabase/admin";
+import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 type RouteContext = {
   params: Promise<{
@@ -185,6 +186,17 @@ async function empresaPermitida() {
           403
         ),
     };
+  }
+
+  const negado = await negarAcessoOperacional({
+    empresaId: vinculo.empresa_id,
+    alternativas: [
+      { modulo: "configuracoes", acao: "acessar" },
+    ],
+  });
+
+  if (negado) {
+    return { response: negado };
   }
 
   const perfil =

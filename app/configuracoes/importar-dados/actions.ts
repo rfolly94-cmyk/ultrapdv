@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { exigirEmpresaOperacionalOuRedirecionar } from "@/lib/assinatura/exigir-empresa-operacional";
 import { createClient } from "@/lib/supabase/server";
 import { ErroPermissao } from "@/lib/permissoes/erro";
+import { exigirAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 import {
   exigirAcessoOperacao,
   exigirRecursoEmpresa,
@@ -71,6 +72,10 @@ async function getContextoImportador() {
     empresaId: contexto.empresaId,
     recurso: "importador",
     origem: "configuracoes/importar-dados",
+  });
+  await exigirAcessoOperacional({
+    empresaId: contexto.empresaId,
+    alternativas: [{ modulo: "importacao_dados", acao: "acessar" }],
   });
   return contexto;
 }

@@ -6,6 +6,7 @@ import {
 import {
   createClient,
 } from "@/lib/supabase/server";
+import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 type RouteContext = {
   params: Promise<{
@@ -230,6 +231,17 @@ export async function GET(
           403,
       }
     );
+  }
+
+  const negado = await negarAcessoOperacional({
+    empresaId: vinculo.empresa_id,
+    alternativas: [
+      { modulo: "fiscal", acao: "acessar" },
+    ],
+  });
+
+  if (negado) {
+    return negado;
   }
 
   const tipoParam =

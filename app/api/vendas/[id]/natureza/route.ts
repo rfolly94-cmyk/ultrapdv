@@ -9,6 +9,7 @@ import { registroPertenceAEmpresaAtiva } from "@/lib/empresa/assert-registro-emp
 import { MENSAGEM_NATUREZA_VENDA_INVALIDA } from "@/lib/fiscal/operacoes/catalogo";
 import { naturezaEstaCompleta } from "@/lib/fiscal/operacoes/resolver-natureza";
 import type { NaturezaOperacaoFiscal } from "@/lib/fiscal/operacoes/catalogo";
+import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 type RouteContext = {
   params: Promise<{
@@ -49,6 +50,17 @@ export async function POST(
 
     if (!vinculo) {
       return json({ ok: false, erro: "Empresa ativa não encontrada." }, 403);
+    }
+
+    const negado = await negarAcessoOperacional({
+      empresaId: vinculo.empresa_id,
+      alternativas: [
+        { modulo: "fiscal", acao: "emitir_nfe" },
+      ],
+    });
+
+    if (negado) {
+      return negado;
     }
 
     const empresaId = vinculo.empresa_id;

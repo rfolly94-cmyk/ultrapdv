@@ -119,6 +119,7 @@ import { avaliarTetoPagamentosNoServidor } from "@/lib/pdv/validar-teto-servidor
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { DadosTransporteVenda } from "@/components/vendas/transporte-venda-form";
+import { exigirAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
 
 type Resultado =
   | { ok: true; mensagem?: string; operacaoId?: string; vendaId?: string }
@@ -145,7 +146,11 @@ function revalidar(operacaoId?: string, vendaId?: string) {
   }
 }
 
-async function getContexto() {
+async function getContexto(
+  alternativas: Parameters<
+    typeof exigirAcessoOperacional
+  >[0]["alternativas"] = [{ modulo: "fiscal", acao: "acessar" }]
+) {
   const supabase = await createClient();
   const { data: claimsData, error: authError } =
     await supabase.auth.getClaims();
@@ -162,6 +167,11 @@ async function getContexto() {
   if (!vinculo) {
     redirect("/onboarding");
   }
+  await exigirAcessoOperacional({
+    empresaId: String(vinculo.empresa_id),
+    alternativas,
+  });
+
   return {
     supabase,
     empresaId: String(vinculo.empresa_id),
@@ -2616,7 +2626,10 @@ export async function excluirRascunhoOperacaoFiscal(input: {
   operacaoId: string;
 }): Promise<Resultado> {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { supabase, empresaId } = await getContexto([
+      { modulo: "fiscal", acao: "acessar" },
+      { modulo: "vendas", acao: "acessar" },
+    ]);
     const operacaoId = String(input.operacaoId ?? "").trim();
     if (!operacaoId) {
       return { ok: false, erro: "Informe o rascunho de NF-e." };
