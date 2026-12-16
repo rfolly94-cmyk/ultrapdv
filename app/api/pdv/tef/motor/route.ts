@@ -6,6 +6,7 @@ import { decidirAmbienteCobranca } from "@/lib/pdv/tef/habilitacao-producao";
 import { haPendenciaFinanceiraNativa } from "@/lib/pdv/tef/motor-csharp";
 import { modalidadeNativaPinpad } from "@/lib/pdv/tef/modalidade-pinpad";
 import { interpretarRespostaMotor } from "@/lib/pdv/tef/motor-csharp";
+import { classificarFalhaConexao, respostaInconclusiva, respostaPerdida } from "@/lib/pdv/tef/resposta-perdida";
 import { avaliarInicioCobranca } from "@/lib/pdv/tef/politica-empresa";
 import { carregarConfiguracaoMotor } from "@/lib/pdv/tef/politica-empresa-servidor";
 import { carregarSinaisCobranca } from "@/lib/pdv/tef/sinais-cobranca";
@@ -173,13 +174,13 @@ export async function POST(request: Request) {
       }),
       signal: AbortSignal.timeout(300000),
     });
-    return Response.json(interpretarRespostaMotor(await resposta.json().catch(() => null)));
-  } catch {
-    return Response.json(
-      interpretarRespostaMotor({
-        codigo: "CONECTOR_INDISPONIVEL",
-        erro: "O Connector não respondeu. Nenhuma cobrança foi iniciada.",
-      })
-    );
+    const bruto = await resposta.json().catch(() => null);
+    return Response.json(interpretarRespostaMotor(
+      respostaInconclusiva(bruto) ? respostaPerdida({ comando, chave: corpo?.chave, falha: "sem_resposta" }) : bruto
+    ));
+  } catch (erro) {
+    return Response.json(interpretarRespostaMotor(
+      respostaPerdida({ comando, chave: corpo?.chave, falha: classificarFalhaConexao(erro) })
+    ));
   }
 }

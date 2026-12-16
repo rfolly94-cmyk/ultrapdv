@@ -1,0 +1,135 @@
+{
+  "descricao": "Vetores comuns ao TypeScript e ao C#. Chaves de teste descartáveis: só as públicas foram guardadas.",
+  "chaves": {
+    "servidor": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1tP1Bqz8TqXZZ7xTaxk60G0NtPfeyLAupXMj7vfbcvRfSz40XXkUUiuqdB0189Namm0EiZj4EuYmT0jd/xVMfw==",
+    "terminal": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ+w9G5c5Y+Bg06LB1qJUu/UO/lqoUdqKSpgm1Pw2Xs+Dv3w4qqPlu/L3Ty2cfV9sYAaq7H9cwREaYs/mgSK6jA=="
+  },
+  "casos": [
+    {
+      "nome": "autorização assinada pelo TypeScript",
+      "chave": "servidor",
+      "tipo": "autorizacao",
+      "motivo": "",
+      "envelope": {
+        "versao": 1,
+        "tipo": "autorizacao",
+        "kid": "servidor-teste",
+        "corpo": "eyJvcGVyYWNhb0lkIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiY29tYW5kbyI6InZlbmRlciIsImVtcHJlc2FJZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInRlcm1pbmFsSWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhbWJpZW50ZSI6ImhvbW9sb2dhY2FvIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsIm1vZGFsaWRhZGUiOiJjcmVkaXRvIiwicGFyY2VsYXMiOjEsImNoYXZlIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0OmNyZWRpdG86MTIzNDUiLCJ2ZW5kYUlkIjpudWxsLCJkZXNhZmlvIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "o4Vbuqn3SQWid8oPCqILyo4wfEi6Pj5bjPcrrKQHJ4HwHvFTir5aCVDqz5OwYtPmRFsH65u4DmfKDKRXe7dwSw"
+      },
+      "texto": "{\"operacaoId\":\"44444444-4444-4444-8444-444444444444\",\"comando\":\"vender\",\"empresaId\":\"11111111-1111-4111-8111-111111111111\",\"terminalId\":\"22222222-2222-4222-8222-222222222222\",\"ambiente\":\"homologacao\",\"valorCentavos\":12345,\"modalidade\":\"credito\",\"parcelas\":1,\"chave\":\"44444444-4444-4444-8444-444444444444:credito:12345\",\"vendaId\":null,\"desafio\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "nome": "resultado assinado pelo C#",
+      "chave": "terminal",
+      "tipo": "resultado",
+      "motivo": "",
+      "envelope": {
+        "versao": 1,
+        "tipo": "resultado",
+        "kid": "N96bkDHodESV3D8szgB15M1zWATNBv--mQWLk5qLiPY",
+        "corpo": "eyJlbXByZXNhSWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJ0ZXJtaW5hbElkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiZGlzcG9zaXRpdm9JZCI6IjMzMzMzMzMzLTMzMzMtNDMzMy04MzMzLTMzMzMzMzMzMzMzMyIsImFtYmllbnRlIjoiaG9tb2xvZ2FjYW8iLCJjaGF2ZSI6IjQ0NDQ0NDQ0LTQ0NDQtNDQ0NC04NDQ0LTQ0NDQ0NDQ0NDQ0NDpjcmVkaXRvOjEyMzQ1Iiwic2l0dWFjYW8iOiJjb25maXJtYWRhIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsInBhZ2FtZW50b1JlY2ViaWRvIjp0cnVlLCJjb25maXJtYWNhb0NoYW1hZGEiOnRydWUsIm5hdGl2byI6dHJ1ZSwidmVuZGFJZCI6bnVsbCwiam91cm5hbEVtIjoiMjAyNi0xMi0xNlQxMzowMDowMC4xMjM0NTY3WiIsIm5vbmNlIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "PQjBnGRpkoC_wXvUXCjAPl1GOrv7JKcXA1CHNSHNK1FB2LUxqLSetuEZjkyxDhtAuItuWwhrfC_XmijUpZK4cA"
+      },
+      "texto": "{\"empresaId\":\"11111111-1111-4111-8111-111111111111\",\"terminalId\":\"22222222-2222-4222-8222-222222222222\",\"dispositivoId\":\"33333333-3333-4333-8333-333333333333\",\"ambiente\":\"homologacao\",\"chave\":\"44444444-4444-4444-8444-444444444444:credito:12345\",\"situacao\":\"confirmada\",\"valorCentavos\":12345,\"pagamentoRecebido\":true,\"confirmacaoChamada\":true,\"nativo\":true,\"vendaId\":null,\"journalEm\":\"2026-12-16T13:00:00.1234567Z\",\"nonce\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "nome": "valor da autorização alterado",
+      "chave": "servidor",
+      "tipo": "autorizacao",
+      "motivo": "assinatura",
+      "envelope": {
+        "versao": 1,
+        "tipo": "autorizacao",
+        "kid": "servidor-teste",
+        "corpo": "eyJvcGVyYWNhb0lkIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiY29tYW5kbyI6InZlbmRlciIsImVtcHJlc2FJZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInRlcm1pbmFsSWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhbWJpZW50ZSI6ImhvbW9sb2dhY2FvIiwidmFsb3JDZW50YXZvcyI6MTIzNDYsIm1vZGFsaWRhZGUiOiJjcmVkaXRvIiwicGFyY2VsYXMiOjEsImNoYXZlIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0OmNyZWRpdG86MTIzNDUiLCJ2ZW5kYUlkIjpudWxsLCJkZXNhZmlvIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "o4Vbuqn3SQWid8oPCqILyo4wfEi6Pj5bjPcrrKQHJ4HwHvFTir5aCVDqz5OwYtPmRFsH65u4DmfKDKRXe7dwSw"
+      },
+      "texto": null
+    },
+    {
+      "nome": "situação do resultado alterada",
+      "chave": "terminal",
+      "tipo": "resultado",
+      "motivo": "assinatura",
+      "envelope": {
+        "versao": 1,
+        "tipo": "resultado",
+        "kid": "N96bkDHodESV3D8szgB15M1zWATNBv--mQWLk5qLiPY",
+        "corpo": "eyJlbXByZXNhSWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJ0ZXJtaW5hbElkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiZGlzcG9zaXRpdm9JZCI6IjMzMzMzMzMzLTMzMzMtNDMzMy04MzMzLTMzMzMzMzMzMzMzMyIsImFtYmllbnRlIjoiaG9tb2xvZ2FjYW8iLCJjaGF2ZSI6IjQ0NDQ0NDQ0LTQ0NDQtNDQ0NC04NDQ0LTQ0NDQ0NDQ0NDQ0NDpjcmVkaXRvOjEyMzQ1Iiwic2l0dWFjYW8iOiJyZWN1c2FkYSIsInZhbG9yQ2VudGF2b3MiOjEyMzQ1LCJwYWdhbWVudG9SZWNlYmlkbyI6dHJ1ZSwiY29uZmlybWFjYW9DaGFtYWRhIjp0cnVlLCJuYXRpdm8iOnRydWUsInZlbmRhSWQiOm51bGwsImpvdXJuYWxFbSI6IjIwMjYtMTItMTZUMTM6MDA6MDAuMTIzNDU2N1oiLCJub25jZSI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEifQ",
+        "assinatura": "PQjBnGRpkoC_wXvUXCjAPl1GOrv7JKcXA1CHNSHNK1FB2LUxqLSetuEZjkyxDhtAuItuWwhrfC_XmijUpZK4cA"
+      },
+      "texto": null
+    },
+    {
+      "nome": "resultado assinado por outra chave",
+      "chave": "servidor",
+      "tipo": "resultado",
+      "motivo": "assinatura",
+      "envelope": {
+        "versao": 1,
+        "tipo": "resultado",
+        "kid": "N96bkDHodESV3D8szgB15M1zWATNBv--mQWLk5qLiPY",
+        "corpo": "eyJlbXByZXNhSWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJ0ZXJtaW5hbElkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiZGlzcG9zaXRpdm9JZCI6IjMzMzMzMzMzLTMzMzMtNDMzMy04MzMzLTMzMzMzMzMzMzMzMyIsImFtYmllbnRlIjoiaG9tb2xvZ2FjYW8iLCJjaGF2ZSI6IjQ0NDQ0NDQ0LTQ0NDQtNDQ0NC04NDQ0LTQ0NDQ0NDQ0NDQ0NDpjcmVkaXRvOjEyMzQ1Iiwic2l0dWFjYW8iOiJjb25maXJtYWRhIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsInBhZ2FtZW50b1JlY2ViaWRvIjp0cnVlLCJjb25maXJtYWNhb0NoYW1hZGEiOnRydWUsIm5hdGl2byI6dHJ1ZSwidmVuZGFJZCI6bnVsbCwiam91cm5hbEVtIjoiMjAyNi0xMi0xNlQxMzowMDowMC4xMjM0NTY3WiIsIm5vbmNlIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "PQjBnGRpkoC_wXvUXCjAPl1GOrv7JKcXA1CHNSHNK1FB2LUxqLSetuEZjkyxDhtAuItuWwhrfC_XmijUpZK4cA"
+      },
+      "texto": null
+    },
+    {
+      "nome": "identificador da chave alterado",
+      "chave": "servidor",
+      "tipo": "autorizacao",
+      "motivo": "assinatura",
+      "envelope": {
+        "versao": 1,
+        "tipo": "autorizacao",
+        "kid": "outra",
+        "corpo": "eyJvcGVyYWNhb0lkIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiY29tYW5kbyI6InZlbmRlciIsImVtcHJlc2FJZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInRlcm1pbmFsSWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhbWJpZW50ZSI6ImhvbW9sb2dhY2FvIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsIm1vZGFsaWRhZGUiOiJjcmVkaXRvIiwicGFyY2VsYXMiOjEsImNoYXZlIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0OmNyZWRpdG86MTIzNDUiLCJ2ZW5kYUlkIjpudWxsLCJkZXNhZmlvIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "o4Vbuqn3SQWid8oPCqILyo4wfEi6Pj5bjPcrrKQHJ4HwHvFTir5aCVDqz5OwYtPmRFsH65u4DmfKDKRXe7dwSw"
+      },
+      "texto": null
+    },
+    {
+      "nome": "autorização apresentada como resultado",
+      "chave": "servidor",
+      "tipo": "resultado",
+      "motivo": "tipo",
+      "envelope": {
+        "versao": 1,
+        "tipo": "autorizacao",
+        "kid": "servidor-teste",
+        "corpo": "eyJvcGVyYWNhb0lkIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiY29tYW5kbyI6InZlbmRlciIsImVtcHJlc2FJZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInRlcm1pbmFsSWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhbWJpZW50ZSI6ImhvbW9sb2dhY2FvIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsIm1vZGFsaWRhZGUiOiJjcmVkaXRvIiwicGFyY2VsYXMiOjEsImNoYXZlIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0OmNyZWRpdG86MTIzNDUiLCJ2ZW5kYUlkIjpudWxsLCJkZXNhZmlvIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "o4Vbuqn3SQWid8oPCqILyo4wfEi6Pj5bjPcrrKQHJ4HwHvFTir5aCVDqz5OwYtPmRFsH65u4DmfKDKRXe7dwSw"
+      },
+      "texto": null
+    },
+    {
+      "nome": "tipo trocado sem nova assinatura",
+      "chave": "servidor",
+      "tipo": "resultado",
+      "motivo": "assinatura",
+      "envelope": {
+        "versao": 1,
+        "tipo": "resultado",
+        "kid": "servidor-teste",
+        "corpo": "eyJvcGVyYWNhb0lkIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiY29tYW5kbyI6InZlbmRlciIsImVtcHJlc2FJZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInRlcm1pbmFsSWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhbWJpZW50ZSI6ImhvbW9sb2dhY2FvIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsIm1vZGFsaWRhZGUiOiJjcmVkaXRvIiwicGFyY2VsYXMiOjEsImNoYXZlIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0OmNyZWRpdG86MTIzNDUiLCJ2ZW5kYUlkIjpudWxsLCJkZXNhZmlvIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "o4Vbuqn3SQWid8oPCqILyo4wfEi6Pj5bjPcrrKQHJ4HwHvFTir5aCVDqz5OwYtPmRFsH65u4DmfKDKRXe7dwSw"
+      },
+      "texto": null
+    },
+    {
+      "nome": "assinatura truncada",
+      "chave": "servidor",
+      "tipo": "autorizacao",
+      "motivo": "formato",
+      "envelope": {
+        "versao": 1,
+        "tipo": "autorizacao",
+        "kid": "servidor-teste",
+        "corpo": "eyJvcGVyYWNhb0lkIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiY29tYW5kbyI6InZlbmRlciIsImVtcHJlc2FJZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInRlcm1pbmFsSWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhbWJpZW50ZSI6ImhvbW9sb2dhY2FvIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsIm1vZGFsaWRhZGUiOiJjcmVkaXRvIiwicGFyY2VsYXMiOjEsImNoYXZlIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0OmNyZWRpdG86MTIzNDUiLCJ2ZW5kYUlkIjpudWxsLCJkZXNhZmlvIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "o4Vbuqn3SQWid8oPCqILyo4wfEi6Pj5bjPcrrKQHJ4HwHvFTir5aCVDqz5OwYtPmRFsH65u4DmfKDKRXe7dw"
+      },
+      "texto": null
+    }
+  ]
+}

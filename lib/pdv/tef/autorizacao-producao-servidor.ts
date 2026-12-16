@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
 import { avaliarAutorizacaoProducao } from "@/lib/pdv/tef/habilitacao-producao";
 import { carregarConfiguracaoMotor } from "@/lib/pdv/tef/politica-empresa-servidor";
+import { tabelaTerminaisAusente } from "@/lib/pdv/tef/producao-terminal";
 import { carregarSinaisCobranca } from "@/lib/pdv/tef/sinais-cobranca";
 import { classificarServidorComercial, declaracaoRepeteServidorConfirmado } from "@/lib/pdv/tef/servidor-comercial";
 
@@ -31,13 +32,23 @@ async function auditar(input: {
   });
 }
 
-export async function invalidarAutorizacaoProducao(empresaId: string) {
+/**
+ * Retira a aprovação do caixa informado, sem afetar os outros.
+ * A marca antiga da empresa também é desligada: ela só vale enquanto a tabela por caixa não existe.
+ */
+export async function invalidarAutorizacaoProducao(empresaId: string, terminalId: string) {
   try {
     const admin = createAdminClient();
+    const agora = new Date().toISOString();
     await admin.from("tef_motor_empresas").update({
       producao_autorizada: false,
-      updated_at: new Date().toISOString(),
+      updated_at: agora,
     }).eq("empresa_id", empresaId);
+    if (!UUID.test(terminalId)) return;
+    await admin.from("tef_motor_terminais").update({
+      producao_autorizada: false,
+      updated_at: agora,
+    }).eq("empresa_id", empresaId).eq("terminal_id", terminalId);
   } catch {
     return;
   }
@@ -117,6 +128,20 @@ export async function confirmarServidorComercial(input: {
   if (!endereco.ok || !input.nativo || !input.servidorValidado || input.codigo !== "configurada") {
     return { ok: false as const, erro: "A biblioteca não confirmou o servidor comercial declarado. Nada foi marcado como validado." };
   }
+  await invalidarAutorizacaoProducao(input.empresaId, input.terminalId);
+  if (config.servidorComercialValidado) {
+    // Outro caixa confirmou o mesmo servidor. Renovar a data exigiria nova aprovação em todos.
+    const repetida = await auditar({
+      empresaId: input.empresaId,
+      usuarioId: input.usuarioId,
+      terminalId: input.terminalId,
+      dispositivoId: input.dispositivoId,
+      acao: "servidor_validado",
+    });
+    return repetida.error
+      ? { ok: false as const, erro: "A confirmação do servidor neste caixa não foi auditada. Repita a configuração." }
+      : { ok: true as const };
+  }
   const admin = createAdminClient();
   const agora = new Date().toISOString();
   const { error } = await admin.from("tef_motor_empresas").update({
@@ -177,7 +202,7 @@ export async function registrarPinpadProducao(input: {
   if (error) {
     return { ok: false as const, erro: "O retorno do PinPad não foi gravado. A cobrança continua bloqueada." };
   }
-  await invalidarAutorizacaoProducao(input.empresaId);
+  await invalidarAutorizacaoProducao(input.empresaId, input.terminalId);
   await auditar({
     empresaId: input.empresaId,
     usuarioId: input.usuarioId,
@@ -214,10 +239,22 @@ export async function autorizarProducao(origem: string) {
   }
   const admin = createAdminClient();
   const agora = new Date().toISOString();
-  const { data, error } = await admin.from("tef_motor_empresas").update({
+  const porCaixa = await admin.from("tef_motor_terminais").upsert({
+    empresa_id: sessao.empresaId,
+    terminal_id: carregado.terminalId,
+    dispositivo_id: carregado.dispositivoId,
     producao_autorizada: true,
+    producao_journal: carregado.journalInstalacao,
+    producao_autorizada_por: sessao.usuarioId,
+    producao_autorizada_em: agora,
     updated_at: agora,
-  }).eq("empresa_id", sessao.empresaId).select("empresa_id").maybeSingle();
+  }, { onConflict: "empresa_id,terminal_id" }).select("empresa_id").maybeSingle();
+  const { data, error } = tabelaTerminaisAusente(porCaixa.error)
+    ? await admin.from("tef_motor_empresas").update({
+        producao_autorizada: true,
+        updated_at: agora,
+      }).eq("empresa_id", sessao.empresaId).select("empresa_id").maybeSingle()
+    : porCaixa;
   if (error || !data || String(data.empresa_id) !== sessao.empresaId) {
     return { ok: false as const, erro: "A autorização não foi gravada.", pendentes: [] as string[] };
   }
@@ -229,7 +266,7 @@ export async function autorizarProducao(origem: string) {
     acao: "producao_autorizada",
   });
   if (auditoria.error) {
-    await invalidarAutorizacaoProducao(sessao.empresaId);
+    await invalidarAutorizacaoProducao(sessao.empresaId, carregado.terminalId);
     return { ok: false as const, erro: "A autorização não foi auditada e permanece desligada.", pendentes: [] as string[] };
   }
   return { ok: true as const, producaoLiberada: true as const };

@@ -3179,6 +3179,7 @@ export function PdvShell({
       );
       const erroCaptura = corpo.erro || "";
       setErroPagamento(
+        corpo.codigo === "resultado_desconhecido" ||
         /aguardando confirmação|nenhuma nova cobrança foi iniciada|nenhuma cobrança foi iniciada/i.test(erroCaptura)
           ? erroCaptura
           : mensagemCobrancaNaoConcluida(erroCaptura)

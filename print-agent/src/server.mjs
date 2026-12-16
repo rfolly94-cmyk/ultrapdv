@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { spawn, execFile } from "node:child_process";
@@ -10,7 +10,8 @@ import {
   salvarConfigLocal,
 } from "./config-local.mjs";
 import { continuarCaptura, normalizarRespostaMotor, pedidoLocalDoMotor, respostaImediataDeInterrupcao } from "./tef-csharp-ponte.mjs";
-import { lerPendenciasNoDisco } from "./tef-pendencias-ambiente.mjs";
+import { lerPendenciasNoDisco, resumirPendencias } from "./tef-pendencias-ambiente.mjs";
+import { lerTerminalEmpresa, obterTerminalEmpresa } from "./tef-terminal.mjs";
 import { candidatosExecutavelMotor, resolverExecutavelMotor } from "./tef-motor-caminho.mjs";
 import {
   escolherImpressora,
@@ -313,33 +314,6 @@ export function criarServidor(deps = {}) {
     );
   }
 
-  function terminalExistente(raiz, empresaId) {
-    const arquivo = path.join(path.resolve(raiz, String(empresaId).replace(/-/g, "")), "terminal.json");
-    try {
-      const salvo = JSON.parse(readFileSync(arquivo, "utf8"));
-      return /^[0-9a-f-]{36}$/i.test(salvo.terminalId ?? "") ? salvo.terminalId : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function terminalDaEmpresa(raiz, empresaId) {
-    const pasta = path.resolve(raiz, String(empresaId).replace(/-/g, ""));
-    const arquivo = path.join(pasta, "terminal.json");
-    try {
-      const salvo = JSON.parse(readFileSync(arquivo, "utf8"));
-      if (/^[0-9a-f-]{36}$/i.test(salvo.terminalId ?? "")) {
-        return salvo.terminalId;
-      }
-    } catch {
-      /* o primeiro uso deste computador cria o terminal da empresa */
-    }
-    const terminalId = crypto.randomUUID();
-    mkdirSync(pasta, { recursive: true });
-    writeFileSync(arquivo, JSON.stringify({ terminalId }));
-    return terminalId;
-  }
-
   function abrirSessaoMotor(exe) {
     const child = spawn(exe, [], { windowsHide: true });
     const sessao = {
@@ -439,7 +413,7 @@ export function criarServidor(deps = {}) {
         confirmada: false,
         nativo: false,
         codigo: "MOTOR_TIMEOUT",
-        erro: "O motor C# não respondeu. Nenhuma cobrança foi confirmada.",
+        erro: "O motor C# não respondeu. O resultado desta operação não foi determinado.",
       };
     } finally {
       sessao.aguardando = false;
@@ -460,7 +434,11 @@ export function criarServidor(deps = {}) {
           erro: "A empresa ativa não pôde ser isolada. Nenhum journal foi modificado.",
         };
       }
-      return lerPendenciasNoDisco(raiz, empresaId, terminalExistente(raiz, empresaId), sessoesMotorCsharp.size > 0, { readdirSync, readFileSync });
+      const terminal = lerTerminalEmpresa(raiz, empresaId);
+      if (terminal.estado === "ilegivel") {
+        return resumirPendencias([{ ilegivel: true }], sessoesMotorCsharp.size > 0);
+      }
+      return lerPendenciasNoDisco(raiz, empresaId, terminal.terminalId, sessoesMotorCsharp.size > 0, { readdirSync, readFileSync });
     }
     const exe = caminhoMotorCsharp();
     if (!exe) {
@@ -509,9 +487,19 @@ export function criarServidor(deps = {}) {
       if (comando !== "status" && !/^[0-9a-f-]{36}$/i.test(empresaId)) {
         throw new Error("EMPRESA_INVALIDA");
       }
-      const terminalId = comando === "status" ? null : terminalDaEmpresa(raiz, empresaId);
+      const terminalId = comando === "status" ? null : obterTerminalEmpresa(raiz, empresaId);
       preparado = pedidoLocalDoMotor({ ...(corpo ?? {}), comando, terminalId }, { raiz });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === "TERMINAL_ILEGIVEL") {
+        return {
+          ok: false,
+          pagamentoRecebido: false,
+          confirmada: false,
+          nativo: false,
+          codigo: "TERMINAL_ILEGIVEL",
+          erro: "A identificação deste terminal não pôde ser lida. O TEF foi bloqueado para não esconder uma operação anterior. Nenhum arquivo foi alterado. Acione o suporte.",
+        };
+      }
       return {
         ok: false,
         pagamentoRecebido: false,

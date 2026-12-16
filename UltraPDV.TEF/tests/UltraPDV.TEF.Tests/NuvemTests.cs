@@ -1,0 +1,109 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using UltraPDV.TEF.Nuvem;
+
+namespace UltraPDV.TEF.Tests;
+
+public sealed class NuvemTests
+{
+    private const string Empresa = "11111111-1111-4111-8111-111111111111";
+    private const string Terminal = "22222222-2222-4222-8222-222222222222";
+    private const string Dispositivo = "33333333-3333-4333-8333-333333333333";
+    private const string Operacao = "44444444-4444-4444-8444-444444444444";
+    private const string Chave = Operacao + ":credito:12345";
+    private static readonly string Aleatorio = new('a', 43);
+
+    private static Dictionary<string, object?> Corpo() => new()
+    {
+        ["operacaoId"] = Operacao, ["comando"] = "vender", ["empresaId"] = Empresa, ["terminalId"] = Terminal,
+        ["ambiente"] = "homologacao", ["valorCentavos"] = 12345, ["modalidade"] = "credito", ["parcelas"] = 1,
+        ["chave"] = Chave, ["vendaId"] = null, ["desafio"] = Aleatorio,
+    };
+
+    private static EnvelopeAssinado Assinar(ECDsa chave, object corpo, string tipo = EnvelopeAssinado.Autorizacao) =>
+        EnvelopeAssinado.Assinar(tipo, "srv", JsonSerializer.SerializeToUtf8Bytes(corpo), chave);
+
+    private static string Motivo(ECDsa chave, EnvelopeAssinado? envelope, string empresa = Empresa, string terminal = Terminal, string? desafio = null)
+    {
+        var publica = chave.ExportSubjectPublicKeyInfo();
+        var autorizacao = AutorizacaoNuvem.Conferir(envelope, kid => kid == "srv" ? publica : null, empresa, terminal, desafio ?? Aleatorio, out var motivo);
+        Assert.Equal(motivo.Length == 0, autorizacao is not null);
+        return motivo;
+    }
+
+    [Fact]
+    public void AutorizacaoSoValeParaOConteudoEODestinoAssinados()
+    {
+        using var chave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var outra = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var envelope = Assinar(chave, Corpo());
+        Assert.Equal("", Motivo(chave, envelope));
+        Assert.Equal("empresaId", Motivo(chave, envelope, empresa: Dispositivo));
+        Assert.Equal("terminalId", Motivo(chave, envelope, terminal: Dispositivo));
+        Assert.Equal("desafio", Motivo(chave, envelope, desafio: new string('b', 43)));
+        Assert.Equal("assinatura", Motivo(outra, envelope));
+        Assert.Equal("chave", Motivo(chave, envelope with { Kid = "desconhecida" }));
+        Assert.Equal("tipo", Motivo(chave, Assinar(chave, Corpo(), EnvelopeAssinado.Resultado)));
+        Assert.Equal("assinatura", Motivo(chave, Assinar(chave, Corpo(), EnvelopeAssinado.Resultado) with { Tipo = EnvelopeAssinado.Autorizacao }));
+        Assert.Equal("formato", Motivo(chave, null));
+        Assert.Equal("formato", Motivo(chave, envelope with { Versao = 2 }));
+
+        var maior = Corpo();
+        maior["valorCentavos"] = 99999;
+        Assert.Equal("assinatura", Motivo(chave, envelope with { Corpo = Assinar(chave, maior).Corpo }));
+    }
+
+    [Theory]
+    [InlineData("valorCentavos", 1)]
+    [InlineData("valorCentavos", 0)]
+    [InlineData("valorCentavos", -12345)]
+    [InlineData("modalidade", "debito")]
+    [InlineData("modalidade", "voucher")]
+    [InlineData("ambiente", "Producao")]
+    [InlineData("comando", "recuperar")]
+    [InlineData("comando", "vincular")]
+    [InlineData("comando", "administrar")]
+    [InlineData("chave", Empresa + ":credito:12345")]
+    [InlineData("vendaId", Empresa)]
+    [InlineData("parcelas", 0)]
+    [InlineData("extra", "x")]
+    public void ConteudoIncoerenteERecusadoMesmoAssinado(string campo, object valor)
+    {
+        using var chave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var corpo = Corpo();
+        corpo[campo] = valor;
+        Assert.Equal("conteudo", Motivo(chave, Assinar(chave, corpo)));
+    }
+
+    [Fact]
+    public void CampoAusenteERecusado()
+    {
+        using var chave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        foreach (var campo in Corpo().Keys.ToArray())
+        {
+            var corpo = Corpo();
+            corpo.Remove(campo);
+            Assert.Equal("conteudo", Motivo(chave, Assinar(chave, corpo)));
+        }
+    }
+
+    [Fact]
+    public void VetoresCompartilhadosConferemNosDoisLados()
+    {
+        using var vetores = JsonDocument.Parse(File.ReadAllText(CaminhoVetores()));
+        var raiz = vetores.RootElement;
+        foreach (var caso in raiz.GetProperty("casos").EnumerateArray())
+        {
+            var publica = Convert.FromBase64String(raiz.GetProperty("chaves").GetProperty(caso.GetProperty("chave").GetString()!).GetString()!);
+            var envelope = caso.GetProperty("envelope").Deserialize<EnvelopeAssinado>();
+            var corpo = EnvelopeAssinado.Abrir(envelope, caso.GetProperty("tipo").GetString()!, _ => publica, out var motivo);
+            Assert.Equal(caso.GetProperty("motivo").GetString(), motivo);
+            Assert.Equal(motivo.Length == 0 ? caso.GetProperty("texto").GetString() : null, corpo is null ? null : Encoding.UTF8.GetString(corpo));
+        }
+    }
+
+    private static string CaminhoVetores([CallerFilePath] string arquivo = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(arquivo)!, "..", "..", "vetores", "tef-nuvem-v1.json"));
+}

@@ -8,6 +8,7 @@ import {
 } from "@/lib/pdv/tef/autorizacao-producao-servidor";
 import { montarPedidoProducao } from "@/lib/pdv/tef/encaminhamento-configuracao";
 import { interpretarRespostaMotor } from "@/lib/pdv/tef/motor-csharp";
+import { classificarFalhaConexao, respostaInconclusiva, respostaPerdida } from "@/lib/pdv/tef/resposta-perdida";
 import { decidirConfiguracaoProducao, decidirInstalacaoProducao, decidirTestePinPadProducao } from "@/lib/pdv/tef/politica-empresa";
 import { carregarConfiguracaoMotor } from "@/lib/pdv/tef/politica-empresa-servidor";
 import { classificarServidorComercial } from "@/lib/pdv/tef/servidor-comercial";
@@ -160,6 +161,9 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(180000),
     });
     const bruto = (await resposta.json().catch(() => null)) as Record<string, unknown> | null;
+    if (respostaInconclusiva(bruto)) {
+      return Response.json(interpretarRespostaMotor(respostaPerdida({ comando, chave: pedido.chave, falha: "sem_resposta" })));
+    }
     const interpretado = interpretarRespostaMotor(bruto);
     const configuracaoConcluida =
       interpretado.codigo === "configurada" &&
@@ -184,7 +188,10 @@ export async function POST(request: Request) {
       interpretado.codigo === "instalada" &&
       (comando === "instalar" || (comando === "responder" && pedido.operacaoNativa === "PWOPER_INSTALL"));
     if (instalacaoConcluida) {
-      await invalidarAutorizacaoProducao(sessao.empresaId);
+      await invalidarAutorizacaoProducao(
+        sessao.empresaId,
+        typeof bruto?.terminalId === "string" ? bruto.terminalId : terminalPrevia,
+      );
     }
     if (comando === "pinpad") {
       const gravado = await registrarPinpadProducao({
@@ -200,7 +207,9 @@ export async function POST(request: Request) {
       }
     }
     return Response.json(interpretado);
-  } catch {
-    return recusa("O Connector não respondeu. Nenhuma instalação foi iniciada.");
+  } catch (erro) {
+    return Response.json(interpretarRespostaMotor(
+      respostaPerdida({ comando, chave: pedido.chave, falha: classificarFalhaConexao(erro) })
+    ));
   }
 }

@@ -1,4 +1,5 @@
 import { capturaDaResposta, type CapturaBiblioteca } from "@/lib/pdv/tef/captura-administrativa";
+import { respostaPerdida } from "@/lib/pdv/tef/resposta-perdida";
 
 export type OpcaoMotor = { texto: string; valor: string };
 
@@ -292,11 +293,17 @@ export async function cobrarPeloMotorCsharp(entrada: {
   valor?: string;
   cancelar?: boolean;
 }) {
-  const resposta = await fetch("/api/pdv/tef/motor", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(entrada),
-    signal: AbortSignal.timeout(300000),
-  });
-  return interpretarRespostaMotor(await resposta.json().catch(() => null));
+  let corpo: unknown = null;
+  try {
+    const resposta = await fetch("/api/pdv/tef/motor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(entrada),
+      signal: AbortSignal.timeout(300000),
+    });
+    corpo = await resposta.json();
+  } catch {
+    corpo = respostaPerdida({ comando: entrada.comando ?? "vender", chave: entrada.chave, falha: "sem_resposta" });
+  }
+  return interpretarRespostaMotor(corpo);
 }

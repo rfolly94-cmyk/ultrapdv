@@ -2,8 +2,8 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { haPendenciaFinanceiraNativa, pontoInstaladoNaSituacao } from "@/lib/pdv/tef/motor-csharp";
-import { pinpadAprovadoNaCobranca, type RegistroPinpadProducao } from "@/lib/pdv/tef/habilitacao-producao";
 import { carregarConfiguracaoMotor } from "@/lib/pdv/tef/politica-empresa-servidor";
+import { carregarLiberacaoCaixa } from "@/lib/pdv/tef/producao-terminal";
 
 export type ConsultaMotorLocal = {
   codigo: string;
@@ -59,38 +59,19 @@ export async function consultarMotorLocal(origem: string, empresaId: string, amb
   }
 }
 
-export async function carregarPinpadProducao(empresaId: string): Promise<RegistroPinpadProducao | null> {
-  try {
-    const admin = createAdminClient();
-    const { data, error } = await admin
-      .from("tef_motor_pinpad_producao")
-      .select("empresa_id, terminal_id, dispositivo_id, journal_instalacao, codigo_nativo, aprovado")
-      .eq("empresa_id", empresaId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error || !data) return null;
-    return {
-      empresaId: String(data.empresa_id),
-      terminalId: String(data.terminal_id),
-      dispositivoId: String(data.dispositivo_id),
-      journalInstalacao: String(data.journal_instalacao ?? ""),
-      codigoNativo: Number(data.codigo_nativo),
-      aprovado: data.aprovado === true,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export async function carregarSinaisCobranca(origem: string, empresaId: string) {
-  const config = await carregarConfiguracaoMotor(empresaId);
+  const daEmpresa = await carregarConfiguracaoMotor(empresaId);
   const consulta = origem ? await consultarMotorLocal(origem, empresaId, 1) : null;
   const producao = origem ? await consultarMotorLocal(origem, empresaId, 0) : null;
-  const registro = await carregarPinpadProducao(empresaId);
   const terminalId = producao?.terminalId || consulta?.terminalId || "";
   const dispositivoId = producao?.dispositivoId || consulta?.dispositivoId || "";
   const journalInstalacao = producao?.referenciaInstalacao || "";
+  const liberacao = await carregarLiberacaoCaixa(
+    createAdminClient(),
+    { empresaId, terminalId, dispositivoId, journalInstalacao },
+    daEmpresa.producaoAutorizada,
+  );
+  const config = { ...daEmpresa, producaoAutorizada: liberacao.autorizada };
   const sinais = {
     conectorRespondeu: consulta !== null,
     pontoInstalado: pontoInstaladoNaSituacao(consulta?.codigo ?? ""),
@@ -98,13 +79,7 @@ export async function carregarSinaisCobranca(origem: string, empresaId: string) 
       || producao?.codigo === "venda_pendente"
       || haPendenciaFinanceiraNativa(`${consulta?.erro ?? ""} ${producao?.erro ?? ""}`),
     pontoProducaoInstalado: producao?.codigo === "ponto_instalado",
-    pinpadAprovado: pinpadAprovadoNaCobranca({
-      empresaId,
-      terminalId,
-      dispositivoId,
-      journalInstalacao,
-      registro,
-    }),
+    pinpadAprovado: liberacao.pinpadAprovado,
     credenciamentoProducao: config.credenciamentoComprovado,
     servidorComercialValidado: config.servidorComercialValidado,
   };

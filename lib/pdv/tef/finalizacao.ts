@@ -1,5 +1,6 @@
 import "server-only";
 
+import { modalidadePinpadDaForma } from "@/lib/pdv/tef/atalhos-checkout";
 import {
   avaliarParcelasCartao,
   cartaoVinculadoSemHabilitacao,
@@ -11,7 +12,7 @@ import {
   formaDaModalidadeEfetiva,
   mensagemFormaAusente,
 } from "@/lib/pdv/tef/modalidade-efetiva";
-import { classificarFormaTef, validarPagamentoMisto, type ModalidadeTef } from "@/lib/pdv/tef/regras";
+import { classificarFormaTef, validarPagamentoMisto, type FormaTef, type ModalidadeTef } from "@/lib/pdv/tef/regras";
 import { hashSegredoVinculo } from "@/lib/pdv/tef/prova";
 import { dadosFiscaisDoMotor, type DadosFiscaisMotor } from "@/lib/pdv/tef/fiscal-motor";
 import { decidirComprovanteMotor, decidirRegistroVendaMotor, decidirTratamentoComprovante, escolherConsultaJournal } from "@/lib/pdv/tef/motor-csharp";
@@ -37,6 +38,15 @@ const MENSAGEM_HOMOLOGACAO_SEM_CONFIRMACAO =
 
 const MENSAGEM_CHAVE_NAO_COMPROVADA =
   "A venda não foi registrada porque o Connector não comprovou esta operação e este valor. Nenhuma nova cobrança foi iniciada.";
+
+const MENSAGEM_COBRANCA_REPETIDA =
+  "A mesma cobrança TEF foi informada em mais de um pagamento. A venda não foi registrada e nenhuma nova cobrança foi iniciada.";
+
+const MENSAGEM_CARTAO_SEM_COMPROVACAO =
+  "Esta venda já tem uma cobrança TEF e inclui outro cartão ou PIX de maquininha sem comprovação. A venda não foi registrada e nenhuma nova cobrança foi iniciada.";
+
+const MENSAGEM_FORMAS_NAO_VALIDADAS =
+  "Não foi possível validar as outras formas de pagamento. A venda não foi registrada e nenhuma nova cobrança foi iniciada. Tente finalizar novamente.";
 
 const MENSAGEM_PRODUCAO_BLOQUEADA =
   "A produção TEF continua bloqueada. Nenhuma cobrança foi iniciada.";
@@ -123,6 +133,26 @@ export async function validarTefNaFinalizacao(input: {
 }) {
   const comprovantes = input.pagamentos.filter((pagamento) => pagamento.motorChave);
   if (comprovantes.length > 0) {
+    const chaves = comprovantes.map((pagamento) => String(pagamento.motorChave).trim().toLowerCase());
+    if (new Set(chaves).size !== chaves.length) {
+      return { ok: false as const, erro: MENSAGEM_COBRANCA_REPETIDA, operacaoIds: [] as string[] };
+    }
+    const semChave = input.pagamentos.filter((pagamento) => !pagamento.motorChave);
+    if (semChave.length > 0) {
+      const ids = [...new Set(semChave.map((pagamento) => pagamento.formaPagamentoId))];
+      const { data, error } = await input.supabase
+        .from("formas_pagamento")
+        .select("id, codigo, nome, tipo, codigo_fiscal, permite_fiado")
+        .eq("empresa_id", input.empresaId)
+        .in("id", ids);
+      const formas = (data ?? []) as Array<FormaTef & { id: string }>;
+      if (error || ids.some((id) => !formas.some((forma) => forma.id === id))) {
+        return { ok: false as const, erro: MENSAGEM_FORMAS_NAO_VALIDADAS, operacaoIds: [] as string[] };
+      }
+      if (formas.some((forma) => modalidadePinpadDaForma(forma) !== null)) {
+        return { ok: false as const, erro: MENSAGEM_CARTAO_SEM_COMPROVACAO, operacaoIds: [] as string[] };
+      }
+    }
     const oficial = await carregarConfiguracaoMotor(input.empresaId);
     const ambiente = oficial.existe && oficial.ambiente === "producao"
       ? "producao"

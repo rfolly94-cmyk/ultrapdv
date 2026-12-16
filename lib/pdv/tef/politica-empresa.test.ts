@@ -77,7 +77,8 @@ test("a consulta ao vivo não marca produção como comprovada", () => {
   const producao = fonte("app/api/pdv/tef/motor/producao/route.ts");
   const sinais = fonte("lib/pdv/tef/sinais-cobranca.ts");
   assert.match(sinais, /pontoProducaoInstalado: producao\?\.codigo === "ponto_instalado"/);
-  assert.match(sinais, /pinpadAprovadoNaCobranca/);
+  assert.match(sinais, /pinpadAprovado: liberacao\.pinpadAprovado/);
+  assert.match(fonte("lib/pdv/tef/producao-terminal.ts"), /pinpadAprovadoNaCobranca\(\{ \.\.\.caixa, registro/);
   assert.doesNotMatch(rota, /pinpadAprovado:\s*false/);
   assert.match(rota, /carregarSinaisCobranca/);
   assert.doesNotMatch(producao, /credenciamentoComprovado:\s*true|credenciamentoProducao:\s*true/);
