@@ -11,7 +11,7 @@ public static class PoliticaComandoProducao
             return false;
         }
 
-        if (comando is "situacao" or "vincular" or "encerrar_pendencia_administrativa")
+        if (comando is "situacao" or "vincular" or "encerrar_pendencia_administrativa" or "recuperar_interrupcao")
         {
             return comando == "vincular" && !DiretorioIsolado(diretorio);
         }

@@ -219,7 +219,7 @@ test("impressão de teste usa a impressora selecionada do recibo", () => {
 test("PDV, Vendas e API compartilham o mesmo motor", () => {
   for (const arquivo of [
     "app/api/impressao/recibo/[id]/route.ts",
-    "app/pdv/imprimir/recibo/[id]/page.tsx",
+    "components/impressao/painel-recibo-impressao.tsx",
     "app/configuracoes/impressao/recibo-actions.ts",
   ]) {
     const src = fonte(arquivo);

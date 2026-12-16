@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using UltraPDV.TEF.Nuvem;
+using UltraPDV.TEF.Persistencia;
 
 namespace UltraPDV.TEF.Tests;
 
@@ -86,6 +87,35 @@ public sealed class NuvemTests
             var corpo = Corpo();
             corpo.Remove(campo);
             Assert.Equal("conteudo", Motivo(chave, Assinar(chave, corpo)));
+        }
+    }
+
+    [Fact]
+    public void ResultadoVemDoJournalEPreservaSituacaoValorEVenda()
+    {
+        var raiz = Directory.CreateTempSubdirectory("ultrapdv-nuvem-").FullName;
+        try
+        {
+            var journals = new RepositorioJournal(raiz);
+            ResultadoNuvem Ler(string ambiente = "homologacao") => ResultadoNuvem.DoJournal(journals, Guid.Parse(Empresa), Guid.Parse(Terminal), Guid.Parse(Dispositivo), ambiente, Chave, Aleatorio);
+
+            var ausente = Ler();
+            Assert.Equal("sem_journal", ausente.Situacao);
+            Assert.Null(ausente.JournalEm);
+            Assert.False(ausente.PagamentoRecebido);
+
+            journals.Gravar(new JournalOperacao(Guid.Parse(Empresa), Guid.Parse(Terminal), Guid.Parse(Operacao), "id", Chave, "confirmada", 12345, true, true, DateTimeOffset.Parse("2026-12-16T10:00:00-03:00"), Operacao: "venda", AmbienteOperacao: "homologacao"));
+            var confirmado = Ler();
+            Assert.Equal("confirmada", confirmado.Situacao);
+            Assert.Equal(12345, confirmado.ValorCentavos);
+            Assert.Equal(Operacao, confirmado.VendaId);
+            Assert.Equal("2026-12-16T13:00:00.0000000Z", confirmado.JournalEm);
+            Assert.True(confirmado.Nativo);
+            Assert.Throws<InvalidOperationException>(() => Ler("producao"));
+        }
+        finally
+        {
+            Directory.Delete(raiz, true);
         }
     }
 

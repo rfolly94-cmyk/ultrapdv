@@ -10,6 +10,7 @@ import {
   salvarConfigLocal,
 } from "./config-local.mjs";
 import { continuarCaptura, normalizarRespostaMotor, pedidoLocalDoMotor, respostaImediataDeInterrupcao } from "./tef-csharp-ponte.mjs";
+import { listarPedidosRecuperacao } from "./tef-recuperacao-arranque.mjs";
 import { lerPendenciasNoDisco, resumirPendencias } from "./tef-pendencias-ambiente.mjs";
 import { lerTerminalEmpresa, obterTerminalEmpresa } from "./tef-terminal.mjs";
 import { candidatosExecutavelMotor, resolverExecutavelMotor } from "./tef-motor-caminho.mjs";
@@ -440,6 +441,19 @@ export function criarServidor(deps = {}) {
       }
       return lerPendenciasNoDisco(raiz, empresaId, terminal.terminalId, sessoesMotorCsharp.size > 0, { readdirSync, readFileSync });
     }
+    const comandoPedido = corpo?.comando === "status" || !corpo?.comando ? "status" : corpo.comando;
+    if ((comandoPedido === "vender" || comandoPedido === "cancelar") && !corpo?.recuperacaoInterna) {
+      const previa = await executarMotorCsharp({
+        ...corpo,
+        comando: "recuperar_interrupcao",
+        finalidade: corpo?.ambiente === 0 || corpo?.finalidade === "venda_producao" ? "consulta_producao" : undefined,
+        recuperacaoInterna: true,
+      });
+      if (previa?.codigo === "resultado_desconhecido" || previa?.codigo === "recuperacao_em_andamento" || previa?.codigo === "operacao_em_execucao" || previa?.codigo === "TERMINAL_ILEGIVEL" || previa?.codigo === "MOTOR_TIMEOUT") {
+        return previa;
+      }
+    }
+
     const exe = caminhoMotorCsharp();
     if (!exe) {
       return {
@@ -1442,6 +1456,20 @@ async function iniciar() {
     "escutando",
     `porta=${estado.porta} preferred=${configInicial.preferredPort}`
   );
+  const raizTef = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
+  void (async () => {
+    for (const pedido of listarPedidosRecuperacao(raizTef)) {
+      try {
+        await fetch(`http://127.0.0.1:${estado.porta}/tef/csharp`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pedido),
+        });
+      } catch {
+        await registrarLog("recuperacao", "a sonda de interrupção não concluiu");
+      }
+    }
+  })();
   console.log(
     `${NOME_CONECTOR} ${VERSAO_INFO.version} em http://${HOST}:${estado.porta}`
   );

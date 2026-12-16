@@ -85,6 +85,7 @@ public sealed class MotorPayGo
     private string _enderecoEsperado = "";
     private byte _operacao;
     private bool _manutencaoSelecionada;
+    private bool _cancelamentoSelecionado;
     private string _pontoCadastrado = "";
     private string _servidorCadastrado = "";
     private string _recusaMenu = "";
@@ -131,7 +132,14 @@ public sealed class MotorPayGo
             return new ResultadoMotor(true, true, true, CodigosPgWeb.Ok, "vinculada", journal.Identificador, null, "O pagamento já estava vinculado a esta venda.");
         }
 
-        _journals.Atualizar(journal with { VendaId = vendaId, AtualizadoEm = DateTimeOffset.UtcNow });
+        _journals.Atualizar(journal with
+        {
+            VendaId = vendaId,
+            Etapa = EtapasTef.VendaFinalizada,
+            Historico = EtapasTef.AcrescentarHistorico(journal.Historico, EtapasTef.VendaFinalizada, DateTimeOffset.UtcNow),
+            ProcessoId = null,
+            AtualizadoEm = DateTimeOffset.UtcNow,
+        });
         return new ResultadoMotor(true, true, true, CodigosPgWeb.Ok, "vinculada", journal.Identificador, null, "O pagamento confirmado foi vinculado à venda. Nenhuma nova cobrança foi iniciada.");
     }
 
@@ -275,6 +283,14 @@ public sealed class MotorPayGo
             }
         }
 
+        var enviada = journal with
+        {
+            Etapa = EtapasTef.ConfirmacaoEnviada,
+            Historico = EtapasTef.AcrescentarHistorico(journal.Historico, EtapasTef.ConfirmacaoEnviada, DateTimeOffset.UtcNow),
+            AtualizadoEm = DateTimeOffset.UtcNow,
+            ProcessoId = Environment.ProcessId,
+        };
+        _journals.Atualizar(enviada);
         var codigo = biblioteca.Confirmar(
             pedido.Status,
             journal.NumeroRequisicao ?? "",
@@ -293,11 +309,14 @@ public sealed class MotorPayGo
             }
         }
 
-        _journals.Atualizar(journal with
+        _journals.Atualizar(enviada with
         {
             Status = codigo == CodigosPgWeb.Ok ? "confirmada" : "aguardando_confirmacao",
+            Etapa = codigo == CodigosPgWeb.Ok ? EtapasTef.ConfirmacaoConcluida : EtapasTef.ConfirmacaoEnviada,
+            Historico = EtapasTef.AcrescentarHistorico(enviada.Historico, codigo == CodigosPgWeb.Ok ? EtapasTef.ConfirmacaoConcluida : "confirmacao_recusada", DateTimeOffset.UtcNow),
             ConfirmacaoChamada = true,
             PagamentoRecebido = recebido,
+            ProcessoId = null,
             AtualizadoEm = DateTimeOffset.UtcNow,
         });
         return new ResultadoMotor(codigo == CodigosPgWeb.Ok, recebido, true, codigo, codigo == CodigosPgWeb.Ok ? "confirmada" : "confirmacao_recusada", journal.Identificador, null, null);
@@ -306,6 +325,11 @@ public sealed class MotorPayGo
     public IReadOnlyList<JournalOperacao> Recuperar(ContextoEmpresa contexto)
     {
         return _journals.Pendencias(contexto.EmpresaId, contexto.TerminalId);
+    }
+
+    public ResultadoMotor RecuperarInterrupcoes(ContextoEmpresa contexto, IBibliotecaPgWeb biblioteca, Func<int, bool>? processoVivo = null)
+    {
+        return RecuperacaoFinanceira.Executar(_journals, contexto, biblioteca, processoVivo);
     }
 
     public ResultadoMotor EncerrarPendenciasAdministrativas(ContextoEmpresa contexto)
@@ -443,6 +467,31 @@ public sealed class MotorPayGo
         return texto.Length == 0 ? null : texto;
     }
 
+    public IReadOnlyList<string> ViasCancelamento(ContextoEmpresa contexto, string? chave)
+    {
+        if (!_cancelamentoSelecionado || string.IsNullOrWhiteSpace(chave))
+        {
+            return Array.Empty<string>();
+        }
+
+        var journal = _journals.Buscar(contexto.EmpresaId, contexto.TerminalId, chave);
+        if (journal is null
+            || journal.EmpresaId != contexto.EmpresaId
+            || journal.TerminalId != contexto.TerminalId
+            || journal.Operacao != "administracao"
+            || journal.Status != "administrativa"
+            || journal.PagamentoRecebido)
+        {
+            return Array.Empty<string>();
+        }
+
+        return new[] { journal.ViaEstabelecimento, journal.ViaCliente }
+            .Where(via => !string.IsNullOrWhiteSpace(via))
+            .Select(via => via!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
     public (string Codigo, string Mensagem, Guid? VendaId) Consultar(ContextoEmpresa contexto, string? chave, int? valorCentavos)
     {
         EncerrarInstalacoesAbandonadas(contexto.EmpresaId, contexto.TerminalId);
@@ -566,6 +615,7 @@ public sealed class MotorPayGo
         _operacao = operacao;
         _producao = pedido.Contexto.Ambiente == CodigosPgWeb.AmbienteProducao;
         _manutencaoSelecionada = false;
+        _cancelamentoSelecionado = false;
         _pontoCadastrado = "";
         _servidorCadastrado = "";
         if (!_producao && operacao == OperacaoPgWeb.Instalacao)
@@ -617,7 +667,16 @@ public sealed class MotorPayGo
             return new ResultadoMotor(false, false, false, CodigosPgWeb.Ok, "duplicada", gravado.Identificador, null, "A mesma chave já possui journal. A cobrança não foi repetida.");
         }
 
-        var emCurso = gravado with { Status = "executando", AtualizadoEm = DateTimeOffset.UtcNow };
+        var emCurso = gravado with
+        {
+            Status = "executando",
+            Etapa = EtapasTef.Registrada,
+            Historico = EtapasTef.AcrescentarHistorico(gravado.Historico, EtapasTef.Registrada, DateTimeOffset.UtcNow),
+            ProcessoId = Environment.ProcessId,
+            BatimentoEm = DateTimeOffset.UtcNow,
+            AmbienteOperacao = pedido.Contexto.Ambiente == CodigosPgWeb.AmbienteProducao ? "producao" : "homologacao",
+            AtualizadoEm = DateTimeOffset.UtcNow,
+        };
         _journals.Atualizar(emCurso);
 
         var inicio = biblioteca.Inicializar(pedido.Contexto.DiretorioDados);
@@ -707,6 +766,12 @@ public sealed class MotorPayGo
         DateTimeOffset? inicioEspera = null;
         while (true)
         {
+            if (emCurso.BatimentoEm is null || DateTimeOffset.UtcNow - emCurso.BatimentoEm.Value > TimeSpan.FromSeconds(5))
+            {
+                emCurso = emCurso with { BatimentoEm = DateTimeOffset.UtcNow, ProcessoId = Environment.ProcessId };
+                _journals.Atualizar(emCurso);
+            }
+
             var capturas = new PwGetData[9];
             short quantidade = 9;
             var execucao = biblioteca.Executar(capturas, ref quantidade);
@@ -755,7 +820,21 @@ public sealed class MotorPayGo
                 var total = Math.Min(quantidade, (short)capturas.Length);
                 for (short indice = 0; indice < total; indice++)
                 {
+                    var tipoCaptura = capturas[indice].TipoDeDado;
+                    if (tipoCaptura == TipoDadoPgWeb.Cartao)
+                    {
+                        emCurso = MarcarEtapa(emCurso, EtapasTef.AguardandoCartao);
+                    }
+                    else if (tipoCaptura == TipoDadoPgWeb.ChipOnline)
+                    {
+                        emCurso = MarcarEtapa(emCurso, EtapasTef.ComunicacaoHost);
+                    }
+
                     var capturaCodigo = ResponderCaptura(biblioteca, captura, capturas[indice], (ushort)indice);
+                    if (capturaCodigo == CodigosPgWeb.Ok && tipoCaptura == TipoDadoPgWeb.Cartao)
+                    {
+                        emCurso = MarcarEtapa(emCurso, EtapasTef.CartaoCapturado);
+                    }
                     if (capturaCodigo == CodigosPgWeb.Cancel)
                     {
                         if (capturas[indice].TipoDeDado == TipoDadoPgWeb.Menu)
@@ -1088,7 +1167,7 @@ public sealed class MotorPayGo
     {
         var exigida = LerTexto(biblioteca, InformacaoPgWeb.ConfirmacaoRequerida);
         var mensagem = LerTexto(biblioteca, InformacaoPgWeb.MensagemResultado);
-        var atualizado = journal with
+        var atualizado = MarcarEtapa(journal with
         {
             NumeroRequisicao = LerTexto(biblioteca, InformacaoPgWeb.NumeroRequisicao),
             ReferenciaLocal = LerTexto(biblioteca, InformacaoPgWeb.ReferenciaLocal),
@@ -1096,8 +1175,7 @@ public sealed class MotorPayGo
             EstabelecimentoVirtual = LerTexto(biblioteca, InformacaoPgWeb.EstabelecimentoVirtual),
             SistemaAutorizador = LerTexto(biblioteca, InformacaoPgWeb.SistemaAutorizador),
             ConfirmacaoExigida = exigida,
-            AtualizadoEm = DateTimeOffset.UtcNow,
-        };
+        }, EtapasTef.AutorizacaoRecebida);
         if (operacao == OperacaoPgWeb.Venda)
         {
             atualizado = ComDadosFiscais(atualizado, biblioteca);
@@ -1181,7 +1259,14 @@ public sealed class MotorPayGo
                 LerTexto(biblioteca, InformacaoPgWeb.MensagemResultado));
         }
 
-        _journals.Atualizar(atualizado with { Status = "aguardando_confirmacao", PagamentoRecebido = false });
+        _journals.Atualizar(atualizado with
+        {
+            Status = "aguardando_confirmacao",
+            Etapa = EtapasTef.AguardandoConfirmacao,
+            Historico = EtapasTef.AcrescentarHistorico(atualizado.Historico, EtapasTef.AguardandoConfirmacao, DateTimeOffset.UtcNow),
+            PagamentoRecebido = false,
+            ProcessoId = null,
+        });
         _sessoes.MarcarPendencia(pedido.PinPadId, pedido.Contexto.EmpresaId);
         return new ResultadoMotor(false, false, false, CodigosPgWeb.Ok, "aguardando_confirmacao", journal.Identificador, null, "A transação retornou da biblioteca e ainda exige confirmação. O pagamento não foi recebido.");
     }
@@ -1626,6 +1711,11 @@ public sealed class MotorPayGo
             _manutencaoSelecionada = true;
         }
 
+        if (nativa.Tipo == OperacaoPgWeb.CancelamentoVenda)
+        {
+            _cancelamentoSelecionado = true;
+        }
+
         return biblioteca.AdicionarParametro(pedido.Identificador, nativa.Valor);
     }
 
@@ -1891,6 +1981,21 @@ public sealed class MotorPayGo
         }
 
         return digitos.Length == 14 ? digitos.ToString() : null;
+    }
+
+    private JournalOperacao MarcarEtapa(JournalOperacao journal, string etapa)
+    {
+        var agora = DateTimeOffset.UtcNow;
+        var atualizado = journal with
+        {
+            Etapa = etapa,
+            Historico = EtapasTef.AcrescentarHistorico(journal.Historico, etapa, agora),
+            BatimentoEm = agora,
+            ProcessoId = Environment.ProcessId,
+            AtualizadoEm = agora,
+        };
+        _journals.Atualizar(atualizado);
+        return atualizado;
     }
 
     private static string? LerTextoAmplo(IBibliotecaPgWeb biblioteca, ushort informacao)

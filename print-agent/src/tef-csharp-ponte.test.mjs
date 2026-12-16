@@ -189,6 +189,18 @@ test("instalação de homologação reaproveita ponto e servidor válidos", () =
   assert.equal(resposta.pagamentoRecebido, false);
   assert.equal(resposta.comprovantes, null);
   assert.equal(resposta.comprovanteInstalacao, "VIA LOJA\nINSTALACAO");
+  assert.deepEqual(resposta.viasCancelamento, []);
+  const cancelada = normalizarRespostaMotor({
+    fase: "resultado",
+    codigo: "administrativa",
+    nativo: true,
+    confirmada: false,
+    pagamentoRecebido: false,
+    viasCancelamento: ["VIA LOJA\nCANCELAMENTO\nREF:52", "VIA CLIENTE\nCANCELAMENTO\nREF:52"],
+  });
+  assert.equal(cancelada.pagamentoRecebido, false);
+  assert.deepEqual(cancelada.viasCancelamento, ["VIA LOJA\nCANCELAMENTO\nREF:52", "VIA CLIENTE\nCANCELAMENTO\nREF:52"]);
+  assert.equal(cancelada.comprovantes, null);
 });
 
 test("encerrar pendência administrativa não abre transação", () => {

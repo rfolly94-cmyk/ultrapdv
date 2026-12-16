@@ -41,6 +41,18 @@ export function capturaDeValor(identificador: number | null | undefined) {
   return identificador != null && MONTANTES.has(identificador);
 }
 
+export function viasParaImprimir(resposta: { codigo?: string; pagamentoRecebido?: boolean; viasCancelamento?: string[] }) {
+  if (resposta.pagamentoRecebido === true || resposta.codigo !== "administrativa") return [];
+  const vistas = new Set<string>();
+  const vias: string[] = [];
+  for (const via of resposta.viasCancelamento ?? []) {
+    if (!via.trim() || vistas.has(via)) continue;
+    vistas.add(via);
+    vias.push(via);
+  }
+  return vias;
+}
+
 export function valorEnviadoPeloMenu(identificador: number | null | undefined, valor: string) {
   if (!capturaDeValor(identificador) || /^\d+$/.test(valor)) return valor;
   return valorSemCaracteresEspeciais(valor);

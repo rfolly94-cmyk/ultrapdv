@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { imprimirViaCancelamento } from "@/app/configuracoes/financeiro/tef/imprimir-comprovante-instalacao";
 import { TefCapturaBiblioteca } from "@/components/pdv/tef-captura-biblioteca";
 import { descobrirUltraPdvConector } from "@/lib/impressao/descobrir";
 import {
@@ -14,6 +15,7 @@ import {
   promptTemMascaraDeValor,
   promptValorVisivel,
   valorEnviadoPeloMenu,
+  viasParaImprimir,
 } from "@/lib/pdv/tef/menu-administrativo";
 import { cobrarPeloMotorCsharp, type RespostaMotorCsharp } from "@/lib/pdv/tef/motor-csharp";
 
@@ -26,6 +28,7 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
   const [operacao, setOperacao] = useState("Menu administrativo");
   const [resultadoVisivel, setResultadoVisivel] = useState(false);
   const [vendaChave, setVendaChave] = useState("");
+  const [avisoImpressao, setAvisoImpressao] = useState("");
   const chaveRef = useRef("");
   const ocupadoRef = useRef(false);
   const menuAbertoRef = useRef(false);
@@ -89,6 +92,7 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
       if (comando === "administrar") {
         chaveRef.current = `adm:${crypto.randomUUID()}`;
         setVendaChave("");
+        setAvisoImpressao("");
         setResultadoVisivel(false);
       }
       const resposta = await cobrarPeloMotorCsharp({
@@ -140,6 +144,26 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
     }
     setResultadoVisivel(false);
     setEtapa(null);
+  }
+
+  async function imprimirCancelamento() {
+    if (!etapa || ocupadoRef.current) return;
+    const vias = viasParaImprimir(etapa);
+    if (vias.length === 0) return;
+    setOcupado(true);
+    ocupadoRef.current = true;
+    setAvisoImpressao("");
+    try {
+      const falhas: string[] = [];
+      for (const via of vias) {
+        const impresso = await imprimirViaCancelamento(via);
+        if (!impresso.ok) falhas.push(impresso.erro);
+      }
+      setAvisoImpressao(falhas[0] || "A via de cancelamento foi enviada para a impressora.");
+    } finally {
+      ocupadoRef.current = false;
+      setOcupado(false);
+    }
   }
 
   cancelarRef.current = cancelarMenu;
@@ -230,8 +254,22 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
             <p className="text-sm text-zinc-700">{promptVisivel || "Aguardando o pinpad."}</p>
           ) : null}
           {resultadoAberto ? <p className="whitespace-pre-wrap text-sm font-semibold text-zinc-950">{textoResultado}</p> : null}
+          {resultadoAberto && etapa ? etapa.viasCancelamento.map((via) => (
+            <pre key={via} className="whitespace-pre-wrap rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-800">{via}</pre>
+          )) : null}
+          {avisoImpressao ? <p className="text-sm text-zinc-700">{avisoImpressao}</p> : null}
         </div>
         <div className="flex justify-end gap-2 border-t border-zinc-200 px-5 py-4">
+          {resultadoAberto && etapa && viasParaImprimir(etapa).length > 0 ? (
+            <button
+              type="button"
+              disabled={ocupado}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-900 disabled:opacity-40"
+              onClick={() => void imprimirCancelamento()}
+            >
+              Imprimir
+            </button>
+          ) : null}
           {menuAberto ? (
             <button
               type="button"

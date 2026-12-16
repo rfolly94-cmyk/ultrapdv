@@ -166,6 +166,7 @@ import {
   modalidadePinpadDaForma,
 } from "@/lib/pdv/tef/atalhos-checkout";
 import { cobrarPeloMotorCsharp, decidirProximaCobranca, faseDaCaptura, podeRetomarConfirmacao } from "@/lib/pdv/tef/motor-csharp";
+import { MENSAGEM_RECUPERANDO, mensagemRecuperacao, recuperacaoLiberouTerminal } from "@/lib/pdv/tef/recuperacao-mensagens";
 import { decidirNavegacaoPagamentoTef } from "@/lib/pdv/tef/navegacao-pagamento";
 import { classificarAmbienteDaConclusao, decidirEmissaoAposConfirmacao, decidirFalhaFiscalMotor, decidirRetomadaMotor, gravarTentativaMotor, lerTentativaMotor, limparTentativaMotor } from "@/lib/pdv/tef/retomada-motor";
 import { cobrancaRealBloqueada } from "@/lib/pdv/tef/motor";
@@ -849,6 +850,7 @@ export function PdvShell({
   >(null);
   const [codigoErroPagamento, setCodigoErroPagamento] = useState("");
   const [encerrandoPendencia, setEncerrandoPendencia] = useState(false);
+  const [recuperandoOperacao, setRecuperandoOperacao] = useState(false);
 
   const [
     ultimaVenda,
@@ -2219,6 +2221,22 @@ export function PdvShell({
     );
   }
 
+  async function recuperarOperacaoTef() {
+    if (!conectorOrigem || recuperandoOperacao) return;
+    setRecuperandoOperacao(true);
+    setErroPagamento(MENSAGEM_RECUPERANDO);
+    try {
+      const resultado = await cobrarPeloMotorCsharp({
+        origem: conectorOrigem,
+        comando: "recuperar_interrupcao",
+      });
+      setCodigoErroPagamento(resultado.codigo);
+      setErroPagamento(mensagemRecuperacao(resultado.codigo) || resultado.erro);
+    } finally {
+      setRecuperandoOperacao(false);
+    }
+  }
+
   async function encerrarPendenciaAdministrativa() {
     if (!conectorOrigem || encerrandoPendencia) return;
     setEncerrandoPendencia(true);
@@ -2519,12 +2537,40 @@ export function PdvShell({
           const requisitosProducao = Array.isArray(politicaMotor?.requisitosProducao)
             ? politicaMotor.requisitosProducao.filter((item: { id?: unknown; ok?: unknown }): item is { id: string; ok: boolean } => typeof item?.id === "string" && typeof item?.ok === "boolean")
             : [];
-          const proximaCobranca = decidirProximaCobranca({
-            pendencia: typeof politicaMotor?.pendencia === "string" ? politicaMotor.pendencia : "",
-            chavePendente: typeof politicaMotor?.chavePendente === "string" ? politicaMotor.chavePendente : "",
+          let politicaAtual = politicaMotor;
+          let proximaCobranca = decidirProximaCobranca({
+            pendencia: typeof politicaAtual?.pendencia === "string" ? politicaAtual.pendencia : "",
+            chavePendente: typeof politicaAtual?.chavePendente === "string" ? politicaAtual.chavePendente : "",
             modalidade: parcela.modalidade,
             valorCentavos: parcela.valorCentavos,
           });
+          if (
+            proximaCobranca.acao === "aguardar"
+            && (politicaAtual?.pendencia === "executando" || politicaAtual?.pendencia === "resultado_desconhecido")
+          ) {
+            setErroPagamento(MENSAGEM_RECUPERANDO);
+            const recuperada = await cobrarPeloMotorCsharp({
+              origem: origemMotor,
+              comando: "recuperar_interrupcao",
+            });
+            if (!recuperacaoLiberouTerminal(recuperada.codigo)) {
+              setEstadoConclusaoTef("aguardando");
+              setCodigoErroPagamento(recuperada.codigo);
+              setErroPagamento(mensagemRecuperacao(recuperada.codigo) || recuperada.erro);
+              return;
+            }
+            politicaAtual = await fetch("/api/pdv/tef/motor/config", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ origem: origemMotor }),
+            }).then(async (resposta) => (resposta.ok ? resposta.json() : null)).catch(() => null);
+            proximaCobranca = decidirProximaCobranca({
+              pendencia: typeof politicaAtual?.pendencia === "string" ? politicaAtual.pendencia : "",
+              chavePendente: typeof politicaAtual?.chavePendente === "string" ? politicaAtual.chavePendente : "",
+              modalidade: parcela.modalidade,
+              valorCentavos: parcela.valorCentavos,
+            });
+          }
           if (proximaCobranca.acao === "aguardar") {
             setEstadoConclusaoTef("aguardando");
             setEstadosVendaTef([]);
@@ -3804,10 +3850,16 @@ export function PdvShell({
             </div>
           )}
 
-          <div className="relative grid grid-cols-[1fr_auto] items-start gap-3">
-            <h1 className="text-[32px] font-bold leading-none text-zinc-950">
-              Venda
-            </h1>
+          <div className="relative flex items-center justify-between gap-3 border-b border-zinc-200 pb-3">
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold leading-none text-zinc-950">
+                Venda
+              </h1>
+              <p className="mt-1 truncate text-xs text-zinc-500">
+                {carrinho.length} {carrinho.length === 1 ? "item" : "itens"}
+                {clienteSelecionado ? ` · ${clienteSelecionado.nome}` : ""}
+              </p>
+            </div>
             <div className="relative flex items-center justify-end gap-2 text-zinc-400">
               <span className="hidden max-w-[220px] truncate text-right text-xs text-zinc-500 md:inline">
                 {empresaNome}
@@ -3858,9 +3910,9 @@ export function PdvShell({
             </div>
           </div>
 
-          <div className="relative z-10 mt-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 flex-1 items-center rounded-full border border-zinc-200 bg-white px-4">
+          <div className="relative z-10 mt-4">
+          <div className="flex items-center gap-2">
+            <div className="flex h-14 flex-1 items-center rounded-xl border-2 border-zinc-300 bg-white px-4 shadow-sm focus-within:border-blue-500">
               <Search className="h-5 w-5 shrink-0 text-zinc-400" />
               <input
                 ref={buscaRef}
@@ -3868,13 +3920,23 @@ export function PdvShell({
                 onChange={(event) => setBusca(event.target.value)}
                 onKeyDown={aoPressionarBusca}
                 placeholder="Buscar produto, código ou código de barras"
-                className="ml-3 h-full flex-1 border-0 bg-transparent text-sm outline-none"
+                className="ml-3 h-full flex-1 border-0 bg-transparent text-base outline-none"
                 autoComplete="off"
               />
-              <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" />
+              <span className="hidden items-center border-l border-zinc-200 pl-3 text-sm font-medium text-zinc-600 sm:flex">
+                Qtd
+                <CampoValor
+                  value={quantidadeDigitada}
+                  onChange={(event) =>
+                    setQuantidadeDigitada(event.target.value)
+                  }
+                  inputMode="decimal"
+                  className="ml-1 w-12 border-0 bg-transparent p-0 text-center text-base font-semibold outline-none"
+                />
+              </span>
             </div>
-            <div className="flex h-10 items-center rounded-full border border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-700">
-              Quant:
+            <div className="flex h-14 items-center rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-700 sm:hidden">
+              Qtd
               <CampoValor
                 value={quantidadeDigitada}
                 onChange={(event) =>
@@ -4753,6 +4815,16 @@ export function PdvShell({
                     onClick={() => void encerrarPendenciaAdministrativa()}
                   >
                     {encerrandoPendencia ? "Encerrando..." : "Encerrar pendência administrativa"}
+                  </button>
+                ) : null}
+                {(erroPagamento.includes("em andamento") || erroPagamento.includes("resultado desconhecido") || erroPagamento.includes("resultado financeiro")) ? (
+                  <button
+                    type="button"
+                    disabled={recuperandoOperacao}
+                    className="mt-3 block rounded bg-zinc-900 px-3 py-2 font-semibold text-white disabled:bg-zinc-400"
+                    onClick={() => void recuperarOperacaoTef()}
+                  >
+                    {recuperandoOperacao ? "Recuperando operação interrompida..." : "Recuperar operação TEF"}
                   </button>
                 ) : null}
                 {tefPendencias.length > 0 ? (

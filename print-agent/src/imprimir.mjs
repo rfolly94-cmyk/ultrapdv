@@ -81,12 +81,12 @@ export function montarArgsSumatra({
 }) {
   const copiasN = Math.min(10, Math.max(1, Math.floor(Number(copias) || 1)));
   const ajustes = [`${copiasN}x`];
+  // shrink reduz só quando a página excede a área imprimível do driver.
+  // fit amplia a bobina até o formulário do Windows e corta a lateral.
   if (papel === "a4") {
-    ajustes.push("paper=A4", "fit");
-  } else if (papel === "80mm") {
-    ajustes.push("fit");
-  } else if (papel === "58mm") {
-    ajustes.push("fit");
+    ajustes.push("paper=A4", "shrink");
+  } else {
+    ajustes.push("shrink");
   }
 
   return [

@@ -13,6 +13,7 @@ import {
 import { MENSAGEM_CONECTOR_AUSENTE } from "@/lib/impressao/mensagens";
 import { configDoTipo, ehUuid } from "@/lib/impressao/regras";
 import { nomeArquivoRelatorioCaixa, urlPdfRelatorioCaixa } from "@/lib/caixa/relatorio";
+import type { PapelImpressao } from "@/lib/impressao/tipos";
 
 export function CaixaRelatorioAcoes({
   caixaId,
@@ -24,10 +25,11 @@ export function CaixaRelatorioAcoes({
   abertoEm: string;
 }) {
   const [impressora, setImpressora] = useState<string>("");
+  const [papel, setPapel] = useState<PapelImpressao>("80mm");
   const [erroConector, setErroConector] = useState<string | null>(null);
   const [baixando, setBaixando] = useState(false);
   const [erroPdf, setErroPdf] = useState<string | null>(null);
-  const pdfUrl = urlPdfRelatorioCaixa(caixaId);
+  const pdfUrl = urlPdfRelatorioCaixa(caixaId, false, papel);
   const filename = nomeArquivoRelatorioCaixa({
     numero,
     aberto_em: abertoEm,
@@ -48,9 +50,15 @@ export function CaixaRelatorioAcoes({
       if (!ativo) {
         return;
       }
-      const a4 = configs.ok ? configDoTipo(configs.configs, "danfe_nfe") : null;
+      const recibo = configs.ok ? configDoTipo(configs.configs, "recibo") : null;
+      const papelRecibo = recibo?.papel;
+      setPapel(
+        papelRecibo === "58mm" || papelRecibo === "80mm" || papelRecibo === "a4"
+          ? papelRecibo
+          : "80mm"
+      );
       setImpressora(
-        String(a4?.impressoraNome ?? "").trim() ||
+        String(recibo?.impressoraNome ?? "").trim() ||
           String(saude.lastPrinter ?? "").trim()
       );
       setErroConector(saude.ok ? null : MENSAGEM_CONECTOR_AUSENTE);
@@ -64,7 +72,7 @@ export function CaixaRelatorioAcoes({
     setBaixando(true);
     setErroPdf(null);
     try {
-      const resposta = await fetch(urlPdfRelatorioCaixa(caixaId, true), {
+      const resposta = await fetch(urlPdfRelatorioCaixa(caixaId, true, papel), {
         credentials: "same-origin",
       });
       if (!resposta.ok) {
@@ -96,8 +104,8 @@ export function CaixaRelatorioAcoes({
       <div className="flex flex-wrap items-center gap-2">
         <BotaoImprimirConector
           pdfUrl={pdfUrl}
-          tipoDocumento="danfe_nfe"
-          papel="a4"
+          tipoDocumento="recibo"
+          papel={papel}
           impressora={impressora || null}
           label="Imprimir relatório"
           className="updv-btn updv-btn-ghost"

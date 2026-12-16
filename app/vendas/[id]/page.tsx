@@ -1057,9 +1057,9 @@ export default async function VendaDetalhePage({
 
             <div className="flex shrink-0 flex-wrap gap-2">
               <BotaoImprimirConector
-                pdfUrl={`/api/impressao/recibo/${venda.id}?papel=80mm`}
+                pdfUrl={`/api/impressao/recibo/${venda.id}`}
                 tipoDocumento="recibo"
-                papel="80mm"
+                configuracaoTipo="recibo"
                 label="Imprimir recibo"
                 className="updv-btn updv-btn-ghost"
               />

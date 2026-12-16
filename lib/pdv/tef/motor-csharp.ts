@@ -27,6 +27,7 @@ export type RespostaMotorCsharp = {
     quando: string;
   } | null;
   comprovanteInstalacao: string;
+  viasCancelamento: string[];
   qrcode: string;
   captura: CapturaBiblioteca | null;
 };
@@ -70,9 +71,25 @@ export function interpretarRespostaMotor(corpo: unknown): RespostaMotorCsharp {
     servidorValidado: resposta.servidorValidado === true,
     comprovantes: comprovantesDaResposta(resposta, confirmada && pagamentoEfetivo),
     comprovanteInstalacao: comprovanteInstalacaoDaResposta(resposta, pagamentoEfetivo),
+    viasCancelamento: viasCancelamentoDaResposta(resposta, pagamentoEfetivo),
     qrcode: textoViaMotor(resposta.qrcode),
     captura: fase === "captura" ? capturaDaResposta(resposta) : null,
   };
+}
+
+function viasCancelamentoDaResposta(resposta: Record<string, unknown>, pagamentoEfetivo: boolean) {
+  if (pagamentoEfetivo || resposta.codigo !== "administrativa" || !Array.isArray(resposta.viasCancelamento)) return [];
+  const vistas = new Set<string>();
+  const vias: string[] = [];
+  for (const item of resposta.viasCancelamento) {
+    if (typeof item !== "string") continue;
+    const texto = item.replace(/\0/g, "");
+    if (!texto.trim() || texto.length > 4096 || vistas.has(texto)) continue;
+    vistas.add(texto);
+    vias.push(texto);
+    if (vias.length === 2) break;
+  }
+  return vias;
 }
 
 function comprovanteInstalacaoDaResposta(resposta: Record<string, unknown>, pagamentoEfetivo: boolean) {
@@ -284,7 +301,7 @@ export function decidirTratamentoComprovante(input: {
 
 export async function cobrarPeloMotorCsharp(entrada: {
   origem: string | null;
-  comando?: "vender" | "instalar" | "configurar" | "cancelar" | "confirmar" | "recuperar" | "responder" | "situacao" | "pinpad" | "administrar" | "encerrar_pendencia_administrativa";
+  comando?: "vender" | "instalar" | "configurar" | "cancelar" | "confirmar" | "recuperar" | "recuperar_interrupcao" | "responder" | "situacao" | "pinpad" | "administrar" | "encerrar_pendencia_administrativa";
   modalidade?: string;
   valorCentavos?: number;
   parcelas?: number;

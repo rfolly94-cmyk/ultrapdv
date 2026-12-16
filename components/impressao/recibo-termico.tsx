@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 
 import { logoUrlUtilizavel } from "@/lib/empresa/logo-url";
+import { dimensoesPapel } from "@/lib/impressao/dimensoes-papel";
 import type {
   AlinhamentoLogoRecibo,
   TamanhoLogoRecibo,
@@ -109,14 +110,22 @@ export function ReciboTermico({
     };
   }, [qrUrl]);
 
-  const largura = papel === "58mm" ? "58mm" : "80mm";
+  const dim = dimensoesPapel(papel === "58mm" ? "58mm" : "80mm");
+  const margemMm = (dim.nominalMm - dim.utilMm) / 2;
 
   return (
     <div
       className="mx-auto overflow-hidden rounded-sm bg-[#f7f4ea] text-[#111] shadow-[0_12px_40px_rgba(0,0,0,0.18)]"
-      style={{ width: largura, maxWidth: "100%" }}
+      style={{ width: `${dim.nominalMm}mm`, maxWidth: "100%" }}
     >
-      <div className="border-x border-[#d6d0c2] bg-white px-3 py-4 font-mono text-[11px] leading-4">
+      <div
+        className="border-x border-[#d6d0c2] bg-white font-mono"
+        style={{
+          padding: `${margemMm}mm`,
+          fontSize: `${dim.fontePt}pt`,
+          lineHeight: `${dim.leadingPt}pt`,
+        }}
+      >
         {blocos.map((bloco, indice) => {
           if (bloco.tipo === "sep") {
             return (

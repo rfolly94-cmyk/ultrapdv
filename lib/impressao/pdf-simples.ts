@@ -1,19 +1,21 @@
 import type { PapelImpressao } from "./tipos";
 import { caixaLogoTermica, prepararImagemPdf } from "./pdf-imagem";
 import type { LogoPdfRecibo } from "./logo-recibo";
+import {
+  dimensoesPapel,
+  linhasNoPapel,
+  textoDesenhadoNoPdf,
+} from "./dimensoes-papel";
 
-const TAMANHOS: Record<PapelImpressao, { largura: number; altura: number }> = {
-  "58mm": { largura: 164, altura: 520 },
-  "80mm": { largura: 226, altura: 620 },
-  a4: { largura: 595, altura: 842 },
-};
+export { linhasNoPapel } from "./dimensoes-papel";
+
+const LINHAS_POR_PAGINA_TERMICA = 80;
 
 function escapar(texto: string) {
-  return texto
+  return textoDesenhadoNoPdf(texto)
     .replace(/\\/g, "\\\\")
     .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)")
-    .replace(/[^\x20-\x7E]/g, "?");
+    .replace(/\)/g, "\\)");
 }
 
 function streamPagina(input: {
@@ -44,7 +46,7 @@ function streamPagina(input: {
       break;
     }
     ops.push(
-      `1 0 0 1 ${input.margem} ${y.toFixed(1)} Tm (${escapar(linhaBruta).slice(0, 86)}) Tj`
+      `1 0 0 1 ${input.margem} ${y.toFixed(1)} Tm (${escapar(linhaBruta)}) Tj`
     );
     y -= input.leading;
   }
@@ -78,15 +80,27 @@ function montarPdf(objetos: Buffer[]) {
   return new Uint8Array(Buffer.concat(partes));
 }
 
+function alturaTermica(input: {
+  linhas: number;
+  margem: number;
+  leading: number;
+  logoH: number;
+  minima: number;
+}) {
+  const conteudo =
+    input.margem * 2 + input.logoH + Math.max(1, input.linhas) * input.leading;
+  return Math.max(input.minima, Math.round(conteudo * 10) / 10);
+}
+
 export function gerarPdfSimples(input: {
   papel: PapelImpressao;
   linhas: string[];
   logo?: LogoPdfRecibo | null;
 }): Uint8Array {
-  const pagina = TAMANHOS[input.papel] ?? TAMANHOS.a4;
-  const fonte = input.papel === "a4" ? 11 : 9;
-  const margem = input.papel === "a4" ? 48 : 14;
-  const leading = fonte + 4;
+  const pagina = dimensoesPapel(input.papel);
+  const fonte = pagina.fontePt;
+  const margem = pagina.margemPt;
+  const leading = pagina.leadingPt;
   const imagem = input.logo?.bytes
     ? prepararImagemPdf(input.logo.bytes, input.logo.mime)
     : null;
@@ -95,52 +109,91 @@ export function gerarPdfSimples(input: {
         papel: input.papel,
         larguraPx: imagem.larguraPx,
         alturaPx: imagem.alturaPx,
-        larguraPagina: pagina.largura,
+        larguraPagina: pagina.larguraPt,
         margem,
         alinhamento: input.logo?.alinhamento,
         tamanho: input.logo?.tamanho,
       })
     : null;
   const logoH = caixa ? caixa.h + 8 : 0;
-  const linhasPorPagina = Math.max(
-    1,
-    Math.floor((pagina.altura - margem * 2 - fonte) / leading) + 1
-  );
-  const linhasPrimeira = Math.max(
-    1,
-    Math.floor((pagina.altura - margem * 2 - fonte - logoH) / leading) + 1
-  );
-  const linhas = input.linhas.slice(0, linhasPorPagina * 20);
+  const linhas = linhasNoPapel(input.papel, input.linhas);
   const blocos: string[][] = [];
-  if (linhas.length === 0) {
-    blocos.push([]);
-  } else {
-    blocos.push(linhas.slice(0, linhasPrimeira));
-    for (let i = linhasPrimeira; i < linhas.length; i += linhasPorPagina) {
-      blocos.push(linhas.slice(i, i + linhasPorPagina));
+  const alturas: number[] = [];
+
+  if (input.papel === "a4") {
+    const linhasPorPagina = Math.max(
+      1,
+      Math.floor((pagina.alturaPt - margem * 2 - fonte) / leading) + 1
+    );
+    const linhasPrimeira = Math.max(
+      1,
+      Math.floor((pagina.alturaPt - margem * 2 - fonte - logoH) / leading) + 1
+    );
+    if (linhas.length === 0) {
+      blocos.push([]);
+    } else {
+      blocos.push(linhas.slice(0, linhasPrimeira));
+      for (let i = linhasPrimeira; i < linhas.length; i += linhasPorPagina) {
+        blocos.push(linhas.slice(i, i + linhasPorPagina));
+      }
     }
+    for (let i = 0; i < blocos.length; i += 1) {
+      alturas.push(pagina.alturaPt);
+    }
+  } else if (linhas.length === 0) {
+    blocos.push([]);
+    alturas.push(
+      alturaTermica({
+        linhas: 1,
+        margem,
+        leading,
+        logoH,
+        minima: pagina.alturaPt,
+      })
+    );
+  } else {
+    blocos.push(linhas.slice(0, LINHAS_POR_PAGINA_TERMICA));
+    for (
+      let i = LINHAS_POR_PAGINA_TERMICA;
+      i < linhas.length;
+      i += LINHAS_POR_PAGINA_TERMICA
+    ) {
+      blocos.push(linhas.slice(i, i + LINHAS_POR_PAGINA_TERMICA));
+    }
+    blocos.forEach((bloco, indice) => {
+      alturas.push(
+        alturaTermica({
+          linhas: bloco.length,
+          margem,
+          leading,
+          logoH: indice === 0 ? logoH : 0,
+          minima: pagina.alturaPt,
+        })
+      );
+    });
   }
 
-  const logoGeom = caixa
-    ? {
-        x: caixa.x,
-        y: pagina.altura - margem - caixa.h,
-        w: caixa.w,
-        h: caixa.h,
-      }
-    : null;
-
-  const streams = blocos.map((bloco, indice) =>
-    streamPagina({
+  const streams = blocos.map((bloco, indice) => {
+    const altura = alturas[indice] ?? pagina.alturaPt;
+    const logoGeom =
+      caixa && indice === 0
+        ? {
+            x: caixa.x,
+            y: altura - margem - caixa.h,
+            w: caixa.w,
+            h: caixa.h,
+          }
+        : null;
+    return streamPagina({
       linhas: bloco,
-      largura: pagina.largura,
-      altura: pagina.altura,
+      largura: pagina.larguraPt,
+      altura,
       fonte,
       margem,
       leading,
-      logo: indice === 0 ? logoGeom : null,
-    })
-  );
+      logo: logoGeom,
+    });
+  });
 
   const n = streams.length;
   const kids = streams.map((_, i) => `${3 + i} 0 R`).join(" ");
@@ -158,9 +211,10 @@ export function gerarPdfSimples(input: {
     const conteudoId = 3 + n + i;
     const xobject =
       imagem && i === 0 ? ` /XObject << /Im1 ${imagemId} 0 R >>` : "";
+    const altura = alturas[i] ?? pagina.alturaPt;
     objetos.push(
       Buffer.from(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pagina.largura} ${pagina.altura}] /Contents ${conteudoId} 0 R /Resources << /Font << /F1 ${fonteId} 0 R >>${xobject} >> >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pagina.larguraPt} ${altura}] /Contents ${conteudoId} 0 R /Resources << /Font << /F1 ${fonteId} 0 R >>${xobject} >> >>`,
         "latin1"
       )
     );

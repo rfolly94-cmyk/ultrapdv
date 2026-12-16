@@ -1,9 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
-import { ControlesImpressao } from "@/components/impressao/controles-impressao";
-import { ReciboTermico } from "@/components/impressao/recibo-termico";
+import { PainelReciboImpressao } from "@/components/impressao/painel-recibo-impressao";
 import { carregarReciboVendaDaEmpresaAtiva } from "@/lib/impressao/carregar-recibo";
-import { montarReciboVenda, urlLogoReciboEfetiva } from "@/lib/impressao/recibo-layout";
 import { carregarLayoutReciboDaEmpresaAtiva } from "@/lib/impressao/recibo-layout-servidor";
 import { createClient } from "@/lib/supabase/server";
 
@@ -52,26 +50,14 @@ export default async function ReciboVendaPage({
   const layout = await carregarLayoutReciboDaEmpresaAtiva({
     empresaId: vinculo.empresa_id,
   });
-  const montado = montarReciboVenda(recibo, layout);
 
   return (
     <main className="min-h-screen bg-zinc-100 px-3 py-4">
-      <div className="mx-auto w-full" style={{ maxWidth: montado.papel === "58mm" ? "58mm" : "80mm" }}>
-        <ControlesImpressao
-          autoPrint={auto === "1"}
-          voltarHref={`/vendas/${recibo.vendaId}`}
-          pdfUrl={`/api/impressao/recibo/${recibo.vendaId}?papel=${montado.papel}`}
-          tipoDocumento="recibo"
-          papel={montado.papel}
-        />
-        <div className="mt-3">
-          <ReciboTermico
-            blocos={montado.blocos}
-            papel={montado.papel}
-            logoUrl={urlLogoReciboEfetiva(layout, recibo.empresa)}
-          />
-        </div>
-      </div>
+      <PainelReciboImpressao
+        recibo={recibo}
+        layout={layout}
+        autoPrint={auto === "1"}
+      />
     </main>
   );
 }

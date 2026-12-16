@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { linhasRelatorioPdf } from "@/lib/impressao/linhas-relatorio";
 import { gerarPdfSimples } from "@/lib/impressao/pdf-simples";
+import { ehPapelImpressao } from "@/lib/impressao/regras";
 import { respostaPdf } from "@/lib/impressao/resposta-pdf";
 import {
   exigirOperacaoRelatorio,
@@ -37,8 +38,10 @@ export async function GET(request: Request) {
 
   const janela = resolverPeriodoRelatorio(filtros.periodo, filtros.de, filtros.ate);
   const relatorio = await carregarRelatorio(filtros);
+  const papelParam = url.searchParams.get("papel");
+  const papel = ehPapelImpressao(papelParam) ? papelParam : "a4";
   const pdf = gerarPdfSimples({
-    papel: "a4",
+    papel,
     linhas: linhasRelatorioPdf({
       empresaNome: ctx.empresaNome,
       periodo: janela.rotulo,

@@ -787,9 +787,9 @@ export function CarteiraClienteWorkspace({
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <BotaoImprimirConector
-              pdfUrl={`/api/impressao/carteira-abertos/${cliente.id}?papel=80mm`}
+              pdfUrl={`/api/impressao/carteira-abertos/${cliente.id}`}
               tipoDocumento="recibo"
-              papel="80mm"
+              configuracaoTipo="recibo"
               label="Imprimir itens em aberto"
               className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700"
             />

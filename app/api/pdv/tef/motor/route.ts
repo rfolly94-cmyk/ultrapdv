@@ -14,7 +14,7 @@ import { lerPerfilHomologacaoEmpresa, lerServidoresPayGoEmpresa } from "@/lib/pd
 
 export const dynamic = "force-dynamic";
 
-const COMANDOS = new Set(["vender", "instalar", "configurar", "cancelar", "confirmar", "recuperar", "responder", "situacao", "pinpad", "vincular", "pendencias", "administrar", "encerrar_pendencia_administrativa"]);
+const COMANDOS = new Set(["vender", "instalar", "configurar", "cancelar", "confirmar", "recuperar", "recuperar_interrupcao", "responder", "situacao", "pinpad", "vincular", "pendencias", "administrar", "encerrar_pendencia_administrativa"]);
 
 export async function POST(request: Request) {
   const sessao = await obterPermissoesSessao();
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
       erro: "A chave não pertence ao menu administrativo. Nenhuma transação foi iniciada.",
     }));
   }
-  if ((comando === "situacao" || comando === "administrar" || comando === "encerrar_pendencia_administrativa") && config.ambiente === "producao") {
+  if ((comando === "situacao" || comando === "administrar" || comando === "encerrar_pendencia_administrativa" || comando === "recuperar_interrupcao") && config.ambiente === "producao") {
     ambiente = 0;
     finalidade = comando === "administrar" ? "administracao_producao" : "consulta_producao";
   }
@@ -103,10 +103,31 @@ export async function POST(request: Request) {
     const inicioCobranca = avaliarInicioCobranca(carregado.config, sinaisDaCobranca);
     const liberada = inicioCobranca.pode;
     if (comando === "vender" && haPendenciaFinanceiraNativa(`${carregado.producao?.erro ?? ""} ${carregado.consulta?.erro ?? ""}`)) {
-      return Response.json(interpretarRespostaMotor({
-        codigo: "venda_pendente",
-        erro: "Há confirmação financeira pendente ou resultado desconhecido. Nenhuma nova cobrança foi iniciada.",
-      }));
+      try {
+        await fetch(new URL("/tef/csharp", url), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            comando: "recuperar_interrupcao",
+            empresaId: sessao.empresaId,
+            ambiente: 0,
+            finalidade: "consulta_producao",
+          }),
+          signal: AbortSignal.timeout(120000),
+        });
+      } catch {
+        return Response.json(interpretarRespostaMotor({
+          codigo: "resultado_desconhecido",
+          erro: "Não foi possível determinar o resultado financeiro. Tentar recuperação novamente.",
+        }));
+      }
+      const repetido = await carregarSinaisCobranca(origem, sessao.empresaId);
+      if (haPendenciaFinanceiraNativa(`${repetido.producao?.erro ?? ""} ${repetido.consulta?.erro ?? ""}`)) {
+        return Response.json(interpretarRespostaMotor({
+          codigo: "venda_pendente",
+          erro: "Não foi possível determinar o resultado financeiro. Tentar recuperação novamente.",
+        }));
+      }
     }
     const destino = decidirAmbienteCobranca({ ambienteEmpresa: "producao", liberada, comando });
     if (!destino.ok) {

@@ -278,7 +278,10 @@ test("preview só mostra logo HTTP da empresa ativa e esconde imagem quebrada", 
   assert.match(preview, /object-contain/);
   assert.match(preview, /justify-start/);
   assert.match(preview, /justify-end/);
-  assert.match(fonte("app/pdv/imprimir/recibo/[id]/page.tsx"), /urlLogoReciboEfetiva/);
+  assert.match(
+    fonte("components/impressao/painel-recibo-impressao.tsx"),
+    /urlLogoReciboEfetiva/
+  );
   assert.match(
     fonte("components/impressao/recibo-layout-workspace.tsx"),
     /urlLogoReciboEfetiva/

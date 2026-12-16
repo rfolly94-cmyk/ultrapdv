@@ -15,6 +15,7 @@ import {
   promptValorVisivel,
   valorEnviadoPeloMenu,
   valorSemCaracteresEspeciais,
+  viasParaImprimir,
 } from "./menu-administrativo";
 
 const componente = readFileSync(
@@ -70,6 +71,12 @@ test("valor original aparece sem a máscara da biblioteca", () => {
   assert.equal(valorEnviadoPeloMenu(0x60, "200"), "200");
   assert.equal(valorEnviadoPeloMenu(0x60, "2,00"), "200");
   assert.equal(valorEnviadoPeloMenu(0x78, "00052"), "00052");
+  const via = "VIA LOJA\nCANCELAMENTO\nREF:52";
+  assert.deepEqual(viasParaImprimir({ codigo: "administrativa", pagamentoRecebido: false, viasCancelamento: [via, via] }), [via]);
+  assert.deepEqual(viasParaImprimir({ codigo: "administrativa", pagamentoRecebido: true, viasCancelamento: [via] }), []);
+  assert.deepEqual(viasParaImprimir({ codigo: "recusada", pagamentoRecebido: false, viasCancelamento: [via] }), []);
+  assert.match(componente, /imprimirViaCancelamento/);
+  assert.match(componente, /Imprimir/);
   assert.equal(capturaDeValor(0x49), true);
   assert.match(componente, /promptTemMascaraDeValor/);
   assert.match(componente, /promptValorVisivel/);

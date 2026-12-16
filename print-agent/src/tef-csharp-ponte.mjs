@@ -100,9 +100,25 @@ export function normalizarRespostaMotor(bruto, sessao) {
     fiscal: fiscalDoMotor(resposta.fiscal),
     comprovantes: comprovantesDoMotor(resposta, recebido),
     comprovanteInstalacao: textoComprovanteInstalacao(resposta.comprovanteInstalacao),
+    viasCancelamento: viasCancelamentoDoMotor(resposta, recebido),
     qrcode: textoVia(resposta.qrCode),
     captura: captura ? capturaNativa(resposta) : null,
   };
+}
+
+function viasCancelamentoDoMotor(resposta, pagamentoRecebido) {
+  if (pagamentoRecebido || resposta?.codigo !== "administrativa" || !Array.isArray(resposta.viasCancelamento)) return [];
+  const vistas = new Set();
+  const vias = [];
+  for (const item of resposta.viasCancelamento) {
+    if (typeof item !== "string") continue;
+    const texto = item.replace(/\0/g, "");
+    if (!texto.trim() || texto.length > 4096 || vistas.has(texto)) continue;
+    vistas.add(texto);
+    vias.push(texto);
+    if (vias.length === 2) break;
+  }
+  return vias;
 }
 
 function textoComprovanteInstalacao(valor) {
@@ -247,7 +263,7 @@ export function pedidoLocalDoMotor(corpo, caminhos) {
       (finalidade === "instalacao_producao" && comando === "instalar") ||
       (finalidade === "configuracao_producao" && comando === "configurar") ||
       (finalidade === "pinpad_producao" && comando === "pinpad") ||
-      (finalidade === "consulta_producao" && (comando === "situacao" || comando === "encerrar_pendencia_administrativa")) ||
+      (finalidade === "consulta_producao" && (comando === "situacao" || comando === "encerrar_pendencia_administrativa" || comando === "recuperar_interrupcao")) ||
       (finalidade === "vinculo_producao" && comando === "vincular") ||
       (finalidade === "administracao_producao" && comando === "administrar") ||
       vendaAutorizada;
@@ -285,7 +301,7 @@ export function pedidoLocalDoMotor(corpo, caminhos) {
       },
     };
   }
-  if (!COMANDOS_FINANCEIROS.has(pedido.comando) && pedido.comando !== "recuperar" && pedido.comando !== "situacao" && pedido.comando !== "pinpad" && pedido.comando !== "vincular" && pedido.comando !== "encerrar_pendencia_administrativa") {
+  if (!COMANDOS_FINANCEIROS.has(pedido.comando) && pedido.comando !== "recuperar" && pedido.comando !== "recuperar_interrupcao" && pedido.comando !== "situacao" && pedido.comando !== "pinpad" && pedido.comando !== "vincular" && pedido.comando !== "encerrar_pendencia_administrativa") {
     return { bloqueado: false, pedido };
   }
   const locais = diretorioEmpresaTef(caminhos.raiz, pedido.empresaId, pedido.terminalId);

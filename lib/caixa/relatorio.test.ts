@@ -197,7 +197,10 @@ test("27. PDF de Caixa aberto", () => {
   const texto = linhas.join("\n");
   assert.match(texto, /Caixa #7/);
   assert.match(texto, /Status: aberto/);
-  assert.match(fonte("app/api/impressao/caixa/[id]/route.ts"), /papel: "a4"/);
+  assert.match(
+    fonte("app/api/impressao/caixa/[id]/route.ts"),
+    /ehPapelImpressao\(papelParam\) \? papelParam : "a4"/
+  );
 });
 
 test("28. PDF de Caixa fechado", () => {
@@ -407,7 +410,7 @@ test("41. Empresa B não baixa PDF da Empresa A", () => {
 test("42-43. impressão usa impressora selecionada e Conector indisponível é amigável", () => {
   const ui = fonte("components/caixa/caixa-relatorio-acoes.tsx");
   assert.match(ui, /impressora=\{impressora \|\| null\}/);
-  assert.match(ui, /configDoTipo\(configs\.configs, "danfe_nfe"\)/);
+  assert.match(ui, /configDoTipo\(configs\.configs, "recibo"\)/);
   assert.match(ui, /lastPrinter/);
   assert.match(ui, /MENSAGEM_CONECTOR_AUSENTE/);
   assert.match(ui, /BotaoImprimirConector/);

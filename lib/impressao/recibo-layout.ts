@@ -1,4 +1,5 @@
 import { logoUrlUtilizavel } from "@/lib/empresa/logo-url";
+import { colunasPapel, separadorTermico } from "./dimensoes-papel";
 import {
   alinhamentoLogoRecibo,
   fonteLogoRecibo,
@@ -24,10 +25,6 @@ export type PresetRecibo = (typeof PRESETS_RECIBO)[number];
 export const MENSAGEM_LAYOUT_RECIBO_INVALIDO =
   "A configuração do recibo é inválida.";
 
-const LARGURA_CHARS: Record<PapelRecibo, number> = {
-  "80mm": 42,
-  "58mm": 32,
-};
 
 export type ReciboLayoutConfig = {
   versao: number;
@@ -567,8 +564,7 @@ export function sanitizarLayoutRecibo(
 }
 
 export function larguraCharsRecibo(papel: unknown): number {
-  const chave = papel === "58mm" ? "58mm" : "80mm";
-  return LARGURA_CHARS[chave];
+  return colunasPapel(papel === "58mm" ? "58mm" : "80mm");
 }
 
 export function quebrarLinhaRecibo(texto: string, largura: number) {
@@ -639,8 +635,8 @@ function formatarDocumento(valor: string) {
   return String(valor ?? "").trim();
 }
 
-function sep(largura: number) {
-  return "-".repeat(Math.min(largura, 42));
+function sep(papel: PapelRecibo) {
+  return separadorTermico(papel);
 }
 
 function empurrar(
@@ -789,13 +785,18 @@ export function montarReciboVenda(
     const meio =
       qtd && unit ? `${qtd} x ${unit}` : qtd || unit;
     if (meio && total) {
-      const espaco = Math.max(1, largura - meio.length - total.length);
-      empurrar(
-        blocos,
-        `${meio}${" ".repeat(espaco)}${total}`.slice(0, largura),
-        largura,
-        "esquerda"
-      );
+      const espaco = largura - meio.length - total.length;
+      if (espaco >= 1) {
+        empurrar(
+          blocos,
+          `${meio}${" ".repeat(espaco)}${total}`,
+          largura,
+          "esquerda"
+        );
+      } else {
+        empurrar(blocos, meio, largura, "esquerda");
+        empurrar(blocos, total, largura, "esquerda");
+      }
     } else if (meio || total) {
       empurrar(blocos, meio || total, largura, "esquerda");
     }
@@ -1033,7 +1034,7 @@ export function montarReciboVenda(
 
   const linhasPdf = blocos.flatMap((bloco) => {
     if (bloco.tipo === "sep") {
-      return [sep(largura)];
+      return [sep(papel)];
     }
     if (bloco.tipo === "logo" || bloco.tipo === "qr") {
       return [];

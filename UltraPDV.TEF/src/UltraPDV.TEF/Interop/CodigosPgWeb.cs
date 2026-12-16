@@ -11,7 +11,10 @@ public static class CodigosPgWeb
     public const short Ok = 0;
     public const short FromHostPendTrn = -2599;
     public const short FromHost = -2596;
+    public const short HostTimeout = -2585;
     public const short ConfigRequired = -2584;
+    public const short HostConnErr = -2583;
+    public const short HostConnLost = -2582;
     public const short InvParam = -2499;
     public const short NotInst = -2498;
     public const short MoreData = -2497;
@@ -148,6 +151,18 @@ public static class InformacaoPgWeb
     public const ushort CodigoBarras = 0xEA;
     public const ushort UsaPinPad = 0x7F01;
     public const ushort PortaPinPad = 0x7F02;
+    /// <summary>PWINFO_PNDAUTHSYST. Provedor da transação pendente de confirmação.</summary>
+    public const ushort PendenteAutorizador = 0x7F05;
+    /// <summary>PWINFO_PNDVIRTMERCH. Estabelecimento da transação pendente.</summary>
+    public const ushort PendenteEstabelecimento = 0x7F06;
+    /// <summary>PWINFO_PNDREQNUM. Requisição da transação pendente.</summary>
+    public const ushort PendenteRequisicao = 0x7F07;
+    /// <summary>PWINFO_PNDAUTLOCREF. Referência PayGo da transação pendente.</summary>
+    public const ushort PendenteReferenciaLocal = 0x7F08;
+    /// <summary>PWINFO_PNDAUTEXTREF. Referência do provedor da transação pendente.</summary>
+    public const ushort PendenteReferenciaExterna = 0x7F09;
+    /// <summary>PWINFO_SERVERPND. Indica servidor com pendência de confirmação.</summary>
+    public const ushort ServidorPendente = 0x7F0B;
 
     /// <summary>
     /// PWINFO_LOCALINFO2. Menu de PWOPER_ADMIN devolvido à automação, no formato de PW_iGetOperationsEx.

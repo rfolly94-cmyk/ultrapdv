@@ -33,9 +33,7 @@ export function linhasCartaCorrecao(input: {
     `Data: ${input.data}`,
     "",
     "Texto da correcao:",
-    ...String(input.texto || "-")
-      .split(/\r?\n/)
-      .map((linha) => linha.slice(0, 86)),
+    ...String(input.texto || "-").split(/\r?\n/),
   ];
 }
 

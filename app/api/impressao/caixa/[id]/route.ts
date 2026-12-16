@@ -11,6 +11,7 @@ import { carregarEmpresaRelatorioCaixa } from "@/lib/caixa/relatorio-servidor";
 import { uuidCaixaValido } from "@/lib/caixa/valor";
 import { buscarVinculoEmpresaAtiva } from "@/lib/empresa/empresa-ativa";
 import { gerarPdfSimples } from "@/lib/impressao/pdf-simples";
+import { ehPapelImpressao } from "@/lib/impressao/regras";
 import { respostaPdf } from "@/lib/impressao/resposta-pdf";
 import { ErroPermissao } from "@/lib/permissoes/erro";
 import { ErroEntitlement } from "@/lib/plataforma/entitlements/erro";
@@ -83,13 +84,16 @@ export async function GET(request: Request, context: RouteContext) {
     return jsonErro("Caixa não encontrado.", 404);
   }
 
-  const baixar = new URL(request.url).searchParams.get("download") === "1";
+  const url = new URL(request.url);
+  const baixar = url.searchParams.get("download") === "1";
+  const papelParam = url.searchParams.get("papel");
+  const papel = ehPapelImpressao(papelParam) ? papelParam : "a4";
   const nome = nomeArquivoRelatorioCaixa({
     numero: caixa.numero,
     aberto_em: caixa.aberto_em,
   });
   const pdf = gerarPdfSimples({
-    papel: "a4",
+    papel,
     linhas: linhasRelatorioCaixaPdf({
       empresa,
       caixa,

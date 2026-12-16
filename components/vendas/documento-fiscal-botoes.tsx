@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { lerDestinoImpressao } from "@/lib/impressao/destino-local";
 import { imprimirUrlPdfNoUltraPdvConector } from "@/lib/impressao/imprimir-pdf";
 
 type Props = {
@@ -92,10 +93,14 @@ export function DocumentoFiscalBotoes({
     setCarregando("imprimir");
     setErro(null);
     setOk(null);
+    const tipo = modelo === "55" ? "danfe_nfe" : "danfe_nfce";
+    const destino = await lerDestinoImpressao(tipo);
     const resultado = await imprimirUrlPdfNoUltraPdvConector({
       url: `/api/impressao/danfe/${emissaoId}`,
-      tipoDocumento: modelo === "55" ? "danfe_nfe" : "danfe_nfce",
-      papel: modelo === "55" ? "a4" : "80mm",
+      tipoDocumento: tipo,
+      papel: destino.definido ? destino.papel : modelo === "55" ? "a4" : "80mm",
+      copias: destino.copias,
+      impressora: destino.impressora,
     });
     if (resultado.ok) {
       setOk(resultado.mensagem);

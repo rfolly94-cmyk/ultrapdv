@@ -287,6 +287,18 @@ test("instalação confirmada pela biblioteca não vira pagamento", () => {
   assert.equal(comVia.pagamentoRecebido, false);
   assert.equal(comVia.comprovantes, null);
   assert.equal(comVia.comprovanteInstalacao, "VIA LOJA\nINSTALACAO");
+  assert.deepEqual(comVia.viasCancelamento, []);
+  const cancelada = interpretarRespostaMotor({
+    fase: "resultado",
+    codigo: "administrativa",
+    nativo: true,
+    confirmada: false,
+    pagamentoRecebido: false,
+    viasCancelamento: ["VIA LOJA\nCANCELAMENTO\nREF:52", "VIA LOJA\nCANCELAMENTO\nREF:52", "VIA CLIENTE\nCANCELAMENTO"],
+  });
+  assert.equal(cancelada.pagamentoRecebido, false);
+  assert.equal(cancelada.ok, false);
+  assert.deepEqual(cancelada.viasCancelamento, ["VIA LOJA\nCANCELAMENTO\nREF:52", "VIA CLIENTE\nCANCELAMENTO"]);
 });
 
 test("as vias só seguem depois da confirmação e permanecem separadas", () => {

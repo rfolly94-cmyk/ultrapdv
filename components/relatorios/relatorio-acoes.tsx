@@ -21,8 +21,9 @@ export function RelatorioAcoes({
       ) : null}
       <BotaoImprimirConector
         pdfUrl={printHref}
-        tipoDocumento="danfe_nfe"
-        papel="a4"
+        tipoDocumento="recibo"
+        configuracaoTipo="recibo"
+        aplicarPapelConfigurado
         label="Imprimir"
         className="updv-btn updv-btn-ghost"
       />

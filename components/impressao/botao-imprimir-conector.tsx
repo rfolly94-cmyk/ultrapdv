@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 
+import { lerDestinoImpressao } from "@/lib/impressao/destino-local";
+import { aplicarPapelNaUrl } from "@/lib/impressao/dimensoes-papel";
 import { imprimirUrlPdfNoUltraPdvConector } from "@/lib/impressao/imprimir-pdf";
 import { MENSAGEM_CONECTOR_AUSENTE, MENSAGEM_CONECTOR_NAO_CONTRATADO } from "@/lib/impressao/mensagens";
+import { ehTipoDocumentoImpressao } from "@/lib/impressao/regras";
 import { useRecursoLiberado } from "@/lib/plataforma/entitlements/contexto-ui";
 
 type Props = {
@@ -15,6 +18,8 @@ type Props = {
   label?: string;
   className?: string;
   onResultado?: (ok: boolean, mensagem: string) => void;
+  configuracaoTipo?: string;
+  aplicarPapelConfigurado?: boolean;
 };
 
 export function BotaoImprimirConector({
@@ -26,6 +31,8 @@ export function BotaoImprimirConector({
   label = "Imprimir",
   className,
   onResultado,
+  configuracaoTipo,
+  aplicarPapelConfigurado = false,
 }: Props) {
   const [status, setStatus] = useState<"idle" | "imprimindo" | "ok" | "falha">(
     "idle"
@@ -43,12 +50,25 @@ export function BotaoImprimirConector({
 
     setStatus("imprimindo");
     setMensagem(null);
+    let url = pdfUrl;
+    let papelEnvio = papel;
+    let copiasEnvio = copias;
+    let impressoraEnvio = impressora;
+    if (ehTipoDocumentoImpressao(configuracaoTipo)) {
+      const destino = await lerDestinoImpressao(configuracaoTipo);
+      copiasEnvio = destino.copias;
+      impressoraEnvio = destino.impressora ?? impressora;
+      if (destino.definido || aplicarPapelConfigurado) {
+        papelEnvio = destino.papel;
+        url = aplicarPapelNaUrl(pdfUrl, destino.papel);
+      }
+    }
     const resultado = await imprimirUrlPdfNoUltraPdvConector({
-      url: pdfUrl,
+      url,
       tipoDocumento,
-      papel,
-      copias,
-      impressora,
+      papel: papelEnvio,
+      copias: copiasEnvio,
+      impressora: impressoraEnvio,
     });
     if (resultado.ok) {
       setStatus("ok");

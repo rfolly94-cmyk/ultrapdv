@@ -57,12 +57,15 @@ export async function GET(request: Request, context: RouteContext) {
   }
 
   const papelParam = new URL(request.url).searchParams.get("papel");
-  const papel = ehPapelImpressao(papelParam) ? papelParam : "80mm";
+  const papelPedido = ehPapelImpressao(papelParam) ? papelParam : null;
   const layout = await carregarLayoutReciboDaEmpresaAtiva({
     empresaId: vinculo.empresa_id,
   });
+  const papelRecibo =
+    papelPedido === "58mm" || papelPedido === "80mm" ? papelPedido : layout.papel;
+  const papel = papelPedido === "a4" ? "a4" : papelRecibo;
   const montado = montarReciboVenda(recibo, layout, {
-    papel: papel === "58mm" ? "58mm" : "80mm",
+    papel: papelRecibo,
   });
   const pdf = await gerarPdfReciboEmpresa({
     supabase,

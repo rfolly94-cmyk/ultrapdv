@@ -50,6 +50,43 @@ static RespostaHost Executar(ComandoHost comando, JsonSerializerOptions json)
         };
     }
 
+    if (comando.Comando == "recuperar_interrupcao")
+    {
+        if (comando.EmpresaId is null || comando.TerminalId is null || string.IsNullOrWhiteSpace(comando.Diretorio))
+        {
+            return new RespostaHost("resultado", false, false, false, "EMPRESA_AUSENTE", "A empresa, o terminal e o diretório precisam ser resolvidos pelo UltraPDV. Nenhuma cobrança foi iniciada.", false, false, null, null, false, null);
+        }
+
+        var ambienteRecuperacao = comando.Ambiente ?? CodigosPgWeb.AmbienteTeste;
+        if (ambienteRecuperacao == CodigosPgWeb.AmbienteProducao && !PoliticaComandoProducao.DiretorioIsolado(comando.Diretorio))
+        {
+            return new RespostaHost("resultado", false, false, false, "PRODUCAO_NAO_AUTORIZADA", "A recuperação de produção exige o diretório isolado. Nenhuma cobrança foi iniciada.", false, false, null, null, false, null);
+        }
+
+        var contextoRecuperacao = new ContextoEmpresa("connector", comando.EmpresaId.Value, comando.TerminalId.Value, "", ambienteRecuperacao, "", ambienteRecuperacao == CodigosPgWeb.AmbienteProducao ? "producao" : "homologacao", comando.Diretorio);
+        var motorRecuperacao = new MotorPayGo(new RepositorioJournal(comando.RaizJournals ?? @"C:\ProgramData\UltraPDV\tef-empresas"), new CoordenadorSessao());
+        var bibliotecaRecuperacao = new BibliotecaNativaPgWeb();
+        if (ambienteRecuperacao == CodigosPgWeb.AmbienteProducao)
+        {
+            bibliotecaRecuperacao.AutorizarVendaProducao(BibliotecaNativaPgWeb.FraseVendaProducao);
+        }
+        else
+        {
+            bibliotecaRecuperacao.AutorizarHomologacao(BibliotecaNativaPgWeb.FraseHomologacao);
+        }
+
+        try
+        {
+            var recuperacao = motorRecuperacao.RecuperarInterrupcoes(contextoRecuperacao, bibliotecaRecuperacao);
+            return new RespostaHost("resultado", false, false, true, recuperacao.Situacao, recuperacao.Mensagem, false, false, null, null, false, null);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.GetType().Name);
+            return new RespostaHost("resultado", false, false, true, "resultado_desconhecido", "Não foi possível determinar o resultado financeiro. Tentar recuperação novamente.", false, false, null, null, false, null);
+        }
+    }
+
     if (comando.Comando == "encerrar_pendencia_administrativa")
     {
         if (comando.EmpresaId is null || comando.TerminalId is null)
@@ -211,12 +248,16 @@ static RespostaHost Executar(ComandoHost comando, JsonSerializerOptions json)
     var comprovanteInstalacao = resultado.Situacao == "instalada" && !resultado.PagamentoRecebido
         ? motor.ComprovanteInstalacao(contexto, pedido.ChaveIdempotencia)
         : null;
+    var viasCancelamento = resultado.Situacao == "administrativa" && !resultado.PagamentoRecebido
+        ? motor.ViasCancelamento(contexto, pedido.ChaveIdempotencia)
+        : Array.Empty<string>();
     return new RespostaHost("resultado", recebido, resultado.ConfirmacaoChamada, biblioteca.EhNativa, resultado.Situacao, resultado.Mensagem, false, confirmada, null, null, false, pedido.ChaveIdempotencia)
     {
         ServidorValidado = resultado.ServidorValidado,
         CodigoNativo = resultado.Codigo,
         Comprovantes = comprovantes,
         ComprovanteInstalacao = comprovanteInstalacao,
+        ViasCancelamento = viasCancelamento,
     };
 }
 
@@ -264,6 +305,7 @@ internal sealed record RespostaHost(
     public DadosFiscaisVenda? Fiscal { get; init; }
     public ComprovantesTef? Comprovantes { get; init; }
     public string? ComprovanteInstalacao { get; init; }
+    public IReadOnlyList<string> ViasCancelamento { get; init; } = Array.Empty<string>();
 }
 
 file sealed class CapturaLinha : ICapturaOperador

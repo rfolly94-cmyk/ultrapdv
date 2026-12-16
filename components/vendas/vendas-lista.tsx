@@ -15,6 +15,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { CancelarVendaComercial } from "@/components/vendas/cancelar-venda-comercial";
 import { VendasModuleTabs } from "@/components/vendas/vendas-module-tabs";
 import { VendasPeriodoFiltro } from "@/components/vendas/vendas-periodo-filtro";
+import { lerDestinoImpressao } from "@/lib/impressao/destino-local";
 import { imprimirUrlPdfNoUltraPdvConector } from "@/lib/impressao/imprimir-pdf";
 import { useRecursoLiberado } from "@/lib/plataforma/entitlements/contexto-ui";
 import {
@@ -243,12 +244,29 @@ export function VendasLista({
   } | null>(null);
   const [impressaoLista, setImpressaoLista] = useState<string | null>(null);
 
-  async function imprimirPeloConector(url: string, tipoDocumento: string, papel: string) {
+  async function imprimirDanfe(emissaoId: string, modelo: "55" | "65") {
     setImpressaoLista("Enviando para o UltraPDV Conector...");
+    const tipo = modelo === "55" ? "danfe_nfe" : "danfe_nfce";
+    const destino = await lerDestinoImpressao(tipo);
     const resultado = await imprimirUrlPdfNoUltraPdvConector({
-      url,
-      tipoDocumento,
-      papel,
+      url: `/api/impressao/danfe/${emissaoId}`,
+      tipoDocumento: tipo,
+      papel: destino.definido ? destino.papel : modelo === "55" ? "a4" : "80mm",
+      copias: destino.copias,
+      impressora: destino.impressora,
+    });
+    setImpressaoLista(resultado.ok ? resultado.mensagem : resultado.erro);
+  }
+
+  async function imprimirPeloConector(vendaId: string) {
+    setImpressaoLista("Enviando para o UltraPDV Conector...");
+    const destino = await lerDestinoImpressao("recibo");
+    const resultado = await imprimirUrlPdfNoUltraPdvConector({
+      url: `/api/impressao/recibo/${vendaId}?papel=${destino.papel}`,
+      tipoDocumento: "recibo",
+      papel: destino.papel,
+      copias: destino.copias,
+      impressora: destino.impressora,
     });
     setImpressaoLista(resultado.ok ? resultado.mensagem : resultado.erro);
   }
@@ -512,12 +530,7 @@ export function VendasLista({
                     },
                     {
                       label: "Imprimir comprovante de venda",
-                      onClick: () =>
-                        void imprimirPeloConector(
-                          `/api/impressao/recibo/${venda.id}?papel=80mm`,
-                          "recibo",
-                          "80mm"
-                        ),
+                      onClick: () => void imprimirPeloConector(venda.id),
                       hidden: venda.status !== "finalizada",
                     },
                     {
@@ -542,12 +555,9 @@ export function VendasLista({
                         if (!venda.fiscal) {
                           return;
                         }
-                        void imprimirPeloConector(
-                          `/api/impressao/danfe/${venda.fiscal.id}`,
-                          venda.fiscal.modelo === "55"
-                            ? "danfe_nfe"
-                            : "danfe_nfce",
-                          venda.fiscal.modelo === "55" ? "a4" : "80mm"
+                        void imprimirDanfe(
+                          venda.fiscal.id,
+                          venda.fiscal.modelo === "55" ? "55" : "65"
                         );
                       },
                       hidden:

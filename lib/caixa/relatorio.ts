@@ -128,9 +128,20 @@ export function nomeArquivoRelatorioCaixa(input: {
   return `caixa-${input.numero}${data ? `-${data}` : ""}.pdf`;
 }
 
-export function urlPdfRelatorioCaixa(caixaId: string, download = false) {
-  const qs = download ? "?download=1" : "";
-  return `/api/impressao/caixa/${caixaId}${qs}`;
+export function urlPdfRelatorioCaixa(
+  caixaId: string,
+  download = false,
+  papel?: string
+) {
+  const params = new URLSearchParams();
+  if (download) {
+    params.set("download", "1");
+  }
+  if (papel === "58mm" || papel === "80mm" || papel === "a4") {
+    params.set("papel", papel);
+  }
+  const qs = params.toString();
+  return `/api/impressao/caixa/${caixaId}${qs ? `?${qs}` : ""}`;
 }
 
 export function linhasRelatorioCaixaPdf(input: {

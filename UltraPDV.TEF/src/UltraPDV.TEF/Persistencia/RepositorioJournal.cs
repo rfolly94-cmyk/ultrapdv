@@ -35,9 +35,7 @@ public sealed class RepositorioJournal
             return existente;
         }
 
-        var temporario = destino + ".tmp";
-        File.WriteAllText(temporario, JsonSerializer.Serialize(journal, Json));
-        File.Move(temporario, destino);
+        GravarAtomico(destino, JsonSerializer.Serialize(journal, Json));
         return journal;
     }
 
@@ -55,9 +53,7 @@ public sealed class RepositorioJournal
             throw new InvalidOperationException("A atualização tentou cruzar journals de empresas ou terminais.");
         }
 
-        var temporario = destino + ".tmp";
-        File.WriteAllText(temporario, JsonSerializer.Serialize(journal, Json));
-        File.Move(temporario, destino, overwrite: true);
+        GravarAtomico(destino, JsonSerializer.Serialize(journal, Json));
         return journal;
     }
 
@@ -97,6 +93,20 @@ public sealed class RepositorioJournal
     {
         var material = Encoding.UTF8.GetBytes(empresaId.ToString("N") + "|" + terminalId.ToString("N") + "|" + chave);
         return Convert.ToHexString(SHA256.HashData(material)) + ".json";
+    }
+
+    private static void GravarAtomico(string destino, string json)
+    {
+        var temporario = destino + ".tmp";
+        using (var fluxo = new FileStream(temporario, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        using (var escritor = new StreamWriter(fluxo, new UTF8Encoding(false)))
+        {
+            escritor.Write(json);
+            escritor.Flush();
+            fluxo.Flush(true);
+        }
+
+        File.Move(temporario, destino, overwrite: true);
     }
 
     private static JournalOperacao LerArquivo(string caminho)

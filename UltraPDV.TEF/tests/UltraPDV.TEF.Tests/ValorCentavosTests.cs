@@ -219,6 +219,93 @@ public class ValorCentavosTests : IDisposable
         Assert.DoesNotContain(biblioteca.Parametros, item => item.Valor == "20000" || item.Valor == "18112026");
     }
 
+    [Fact]
+    public void Cancelamento_concluido_devolve_as_vias_originais_sem_pagamento()
+    {
+        var loja = "VIA LOJA\nCANCELAMENTO\nREF:52";
+        var cliente = "VIA CLIENTE\nCANCELAMENTO\nREF:52";
+        var journals = new RepositorioJournal(_raiz);
+        journals.Gravar(new JournalOperacao(_empresa, _terminal, null, "ponto", "instala-via", "instalada", 0, false, false, DateTimeOffset.UtcNow, Operacao: "instalacao"));
+        var biblioteca = BibliotecaAdministrativa(new[]
+        {
+            new BibliotecaRoteiro.PassoCaptura
+            {
+                Tipo = TipoDadoPgWeb.Menu,
+                Identificador = InformacaoPgWeb.LocalInfo2,
+                Valores = new[] { "34" },
+                Textos = new[] { "CANCELAMENTO" },
+            },
+        });
+        biblioteca.Resultados[InformacaoPgWeb.ComprovanteEstabelecimento] = loja;
+        biblioteca.Resultados[InformacaoPgWeb.ComprovanteCliente] = cliente;
+        var motor = new MotorPayGo(journals, new CoordenadorSessao());
+        var pedido = Pedido("adm:via-cancel");
+
+        var resultado = motor.Administrar(pedido, biblioteca, new CapturaPorCampo(new Dictionary<ushort, string> { [InformacaoPgWeb.LocalInfo2] = "34" }));
+
+        Assert.Equal("administrativa", resultado.Situacao);
+        Assert.False(resultado.PagamentoRecebido);
+        Assert.Equal(new[] { loja, cliente }, motor.ViasCancelamento(pedido.Contexto, pedido.ChaveIdempotencia));
+        Assert.Equal(loja, journals.Buscar(_empresa, _terminal, pedido.ChaveIdempotencia)?.ViaEstabelecimento);
+        Assert.Equal(cliente, journals.Buscar(_empresa, _terminal, pedido.ChaveIdempotencia)?.ViaCliente);
+    }
+
+    [Fact]
+    public void Via_igual_de_cancelamento_nao_e_repetida()
+    {
+        var via = "CANCELAMENTO\nREF:00052";
+        var journals = new RepositorioJournal(_raiz);
+        journals.Gravar(new JournalOperacao(_empresa, _terminal, null, "ponto", "instala-via-unica", "instalada", 0, false, false, DateTimeOffset.UtcNow, Operacao: "instalacao"));
+        var biblioteca = BibliotecaAdministrativa(new[]
+        {
+            new BibliotecaRoteiro.PassoCaptura
+            {
+                Tipo = TipoDadoPgWeb.Menu,
+                Identificador = InformacaoPgWeb.LocalInfo2,
+                Valores = new[] { "34" },
+                Textos = new[] { "CANCELAMENTO" },
+            },
+        });
+        biblioteca.Resultados[InformacaoPgWeb.ComprovanteEstabelecimento] = via;
+        biblioteca.Resultados[InformacaoPgWeb.ComprovanteCliente] = via;
+        var motor = new MotorPayGo(journals, new CoordenadorSessao());
+        var pedido = Pedido("adm:via-unica");
+
+        motor.Administrar(pedido, biblioteca, new CapturaPorCampo(new Dictionary<ushort, string> { [InformacaoPgWeb.LocalInfo2] = "34" }));
+
+        var vias = motor.ViasCancelamento(pedido.Contexto, pedido.ChaveIdempotencia);
+        Assert.Single(vias);
+        Assert.Equal(via, vias[0]);
+    }
+
+    [Fact]
+    public void Relatorio_administrativo_nao_devolve_via_de_cancelamento()
+    {
+        var journals = new RepositorioJournal(_raiz);
+        journals.Gravar(new JournalOperacao(_empresa, _terminal, null, "ponto", "instala-relatorio", "instalada", 0, false, false, DateTimeOffset.UtcNow, Operacao: "instalacao"));
+        var biblioteca = BibliotecaAdministrativa(
+            new[]
+            {
+                new BibliotecaRoteiro.PassoCaptura
+                {
+                    Tipo = TipoDadoPgWeb.Menu,
+                    Identificador = InformacaoPgWeb.LocalInfo2,
+                    Valores = new[] { "14" },
+                    Textos = new[] { "TESTE COMUNICACAO" },
+                },
+            },
+            new OperacaoDisponivel(0x14, "TESTE COMUNICACAO", "", "14", false, 0));
+        biblioteca.Resultados[InformacaoPgWeb.ComprovanteEstabelecimento] = "RELATORIO\nCOMUNICACAO";
+        var motor = new MotorPayGo(journals, new CoordenadorSessao());
+        var pedido = Pedido("adm:relatorio");
+
+        var resultado = motor.Administrar(pedido, biblioteca, new CapturaPorCampo(new Dictionary<ushort, string> { [InformacaoPgWeb.LocalInfo2] = "14" }));
+
+        Assert.Equal("administrativa", resultado.Situacao);
+        Assert.False(resultado.PagamentoRecebido);
+        Assert.Empty(motor.ViasCancelamento(pedido.Contexto, pedido.ChaveIdempotencia));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_raiz))
@@ -227,13 +314,13 @@ public class ValorCentavosTests : IDisposable
         }
     }
 
-    private static BibliotecaRoteiro BibliotecaAdministrativa(BibliotecaRoteiro.PassoCaptura[] passos)
+    private static BibliotecaRoteiro BibliotecaAdministrativa(BibliotecaRoteiro.PassoCaptura[] passos, OperacaoDisponivel? operacao = null)
     {
         return new BibliotecaRoteiro
         {
             EhNativa = true,
             OperacaoFinanceiraAutorizada = true,
-            OperacoesListadas = new List<OperacaoDisponivel> { new(0x22, "CANCELAMENTO", "", "34", false, 0) },
+            OperacoesListadas = new List<OperacaoDisponivel> { operacao ?? new OperacaoDisponivel(0x22, "CANCELAMENTO", "", "34", false, 0) },
             Sequencia = new Queue<BibliotecaRoteiro.PassoCaptura>(passos),
             Resultados =
             {
