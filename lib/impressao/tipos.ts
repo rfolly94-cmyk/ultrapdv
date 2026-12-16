@@ -66,6 +66,7 @@ export type StatusAgenteImpressao = {
     tipo?: string | null;
     caminho?: string | null;
   };
+  recursos?: string[];
   motivoDescoberta?: "ausente" | "timeout" | "bloqueado" | "invalido" | "sem_porta";
 };
 

@@ -200,6 +200,7 @@ test("/health sem motor PDF", async () => {
       assert.equal(typeof body.port, "number");
       assert.equal(body.version, "1.2.0");
       assert.equal(body.motorImpressao.tipo, null);
+      assert.deepEqual(body.recursos, ["tef-nuvem-pareamento-v1"]);
     }
   );
 });

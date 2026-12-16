@@ -4,6 +4,7 @@ import { ConfiguracoesModuleTabs } from "@/components/configuracoes/configuracoe
 import { PageShell } from "@/components/layout/page-shell";
 import { RecursoNaoContratado } from "@/components/plataforma/recurso-nao-contratado";
 import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
+import { TefCaixasPareados } from "@/components/pdv/tef-caixas-pareados";
 import { TefConfiguracaoEmpresa } from "@/components/pdv/tef-configuracao-empresa";
 import { TefMenuAdministrativo } from "@/components/pdv/tef-menu-administrativo";
 import { TefMotorCsharpPainel } from "@/components/pdv/tef-motor-csharp";
@@ -115,6 +116,7 @@ export default async function ConfiguracaoTefPage() {
                 credenciamentoInicial={motor.credenciamentoComprovado}
               />
             ) : null}
+            {plano.permitido ? <TefCaixasPareados administrador={sessao.perfil.trim().toLowerCase() === "administrador"} /> : null}
             {plano.permitido && motor.ambiente !== "producao" ? <TefMotorCsharpPainel /> : null}
             {plano.permitido ? <TefMenuAdministrativo homologacao={motor.ambiente !== "producao"} /> : null}
           </section>

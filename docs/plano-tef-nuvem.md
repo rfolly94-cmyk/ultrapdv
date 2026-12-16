@@ -1,6 +1,6 @@
 # Plano técnico: TEF com o UltraPDV na nuvem
 
-Versão de 16/12/2026. **Arquitetura aprovada pelo responsável em 16/12/2026.** As fases 0 e 1 estão no código, sem commit, instalador ou deploy. As migrations da fase 1 estão escritas e **não foram aplicadas**. As fases 2 a 6 não foram iniciadas. O problema está descrito em [tef-comunicacao-vercel-connector.md](tef-comunicacao-vercel-connector.md).
+Versão de 16/12/2026. **Arquitetura aprovada pelo responsável em 16/12/2026.** As fases 0 e 1 estão no código. A fase 2 está escrita e testada localmente, mas **falta validá-la em endereço público de homologação**. Não houve instalador nem deploy, e as migrations da fase 1 **não foram aplicadas**. As fases 3 a 6 não foram iniciadas. O problema está descrito em [tef-comunicacao-vercel-connector.md](tef-comunicacao-vercel-connector.md).
 
 ## 1. Resumo
 
@@ -230,7 +230,7 @@ As rotas atuais continuam iguais para empresas no modo local.
 
 A versão do Connector sobe nos quatro arquivos que precisam coincidir.
 
-### Banco (proposta; nenhuma migration foi criada)
+### Banco (migrations escritas na fase 1, não aplicadas)
 
 | Tabela | Conteúdo | Restrições principais |
 |---|---|---|
@@ -259,7 +259,16 @@ Fontes: [Chrome, acesso à rede local](https://developer.chrome.com/docs/modern-
 - **Produção por caixa:** a aprovação vale para um terminal, um computador e uma instalação. Validar outro servidor comercial exige nova aprovação em todos os caixas. Sem a migration aplicada, vale a regra anterior, por empresa.
 - **Migrations:** `20261216120000_tef_producao_por_terminal.sql` e `20261216121000_tef_nuvem_operacoes.sql`. Aplicar antes de publicar o código e, entre uma coisa e outra, não instalar nem aprovar caixas.
 
-**Exigência para a fase 2:** antes de assinar `sem_journal`, o Connector precisa cancelar os desafios ainda válidos daquela chave. Sem isso, uma autorização em trânsito poderia cobrar depois de o servidor considerar a operação expirada.
+## 9.2 O que a fase 2 definiu
+
+- **Onde está:** `app/api/pdv/tef/nuvem/pareamento` e `situacao`, `lib/pdv/tef/nuvem/`, `print-agent/src/tef-nuvem.mjs`, `ComandosNuvem.cs` e o bloco "Caixas pareados" em Configurações > Financeiro > TEF. A cobrança continua no modo atual.
+- **Chave do caixa:** criada no armazenamento de chaves do Windows, não exportável, uma por empresa e terminal. Ela pertence ao **usuário do Windows** que pareou. Outro usuário do mesmo computador aparece como não pareado, e parear nele substitui a chave anterior.
+- **Consulta:** mensagem assinada do tipo `situacao`, com os dois ambientes lidos dos journals, sem carregar a PGWebLib nem alterar arquivos. Journal ilegível interrompe a consulta. O desafio vale um minuto, para o mesmo usuário e empresa, e não serve para cobrança.
+- **Acesso:** só o administrador pareia, lista e revoga. Parear exige o plano; revogar e consultar não. Quem pode finalizar venda pode consultar o caixa.
+- **Revogação:** impede cobrança nova a partir da fase 3, quando o servidor passar a autorizar as cobranças. **No modo atual ela ainda não bloqueia o caixa.** O caixa revogado continua comprovando a própria situação.
+- **Connector antigo:** o `/health` novo informa `tef-nuvem-pareamento-v1`. Sem isso, a tela pede a atualização.
+
+**Exigência para a fase 3:** o resultado de uma venda ainda não é assinado em nenhum comando. Antes de assinar `sem_journal`, o Connector precisa cancelar os desafios ainda válidos daquela chave. Sem isso, uma autorização em trânsito poderia cobrar depois de o servidor considerar a operação expirada.
 
 ## 10. Fases
 
@@ -310,4 +319,5 @@ Antes da fase 5, verificar com a PayGo se a mudança na automação exige nova h
 - Quais versões do Connector estão instaladas nos clientes.
 - O plano contratado na Vercel.
 - As exigências atuais da PayGo para essa mudança.
-- O uso da chave não exportável em computadores com mais de um usuário do Windows; será validado na fase 2.
+- O uso da chave não exportável com um segundo usuário do Windows no mesmo computador. O comportamento descrito em 9.2 vem do projeto, não de um teste.
+- O pedido de permissão de rede local do Chrome e do Edge a partir de um endereço público, e a aparência da tela de pareamento no navegador.

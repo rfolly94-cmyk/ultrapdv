@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using UltraPDV.TEF.Interop;
 using UltraPDV.TEF.Nucleo;
+using UltraPDV.TEF.Nuvem;
 using UltraPDV.TEF.Persistencia;
 using UltraPDV.TEF.Transacoes;
 
@@ -23,6 +24,11 @@ static RespostaHost Executar(ComandoHost comando, JsonSerializerOptions json)
     if (comando.Comando == "status")
     {
         return new RespostaHost("resultado", false, false, false, "MOTOR_CSHARP_PRONTO", "O motor C# está pronto. Nenhuma cobrança foi iniciada.", false, false, null, null, false, null);
+    }
+
+    if (ComandosNuvem.Executar(comando) is { } nuvem)
+    {
+        return nuvem;
     }
 
     if (PoliticaComandoProducao.Bloqueado(comando.Comando, comando.Ambiente, comando.AutorizaPinPadProducao, comando.Diretorio, comando.AutorizaVendaProducao))
@@ -282,6 +288,8 @@ internal sealed record ComandoHost(string Comando, Guid? EmpresaId, Guid? Termin
     public string? EnderecoComercial { get; init; }
     public string? OperacaoNativa { get; init; }
     public string? RaizJournalsAlheia { get; init; }
+    public Guid? DispositivoId { get; init; }
+    public string? Codigo { get; init; }
 }
 
 internal sealed record RespostaHost(
@@ -306,6 +314,8 @@ internal sealed record RespostaHost(
     public ComprovantesTef? Comprovantes { get; init; }
     public string? ComprovanteInstalacao { get; init; }
     public IReadOnlyList<string> ViasCancelamento { get; init; } = Array.Empty<string>();
+    public EnvelopeAssinado? Envelope { get; init; }
+    public string? ChavePublica { get; init; }
 }
 
 file sealed class CapturaLinha : ICapturaOperador

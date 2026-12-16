@@ -143,6 +143,9 @@ function mapearSaude(data: StatusAgenteImpressao): StatusAgenteImpressao {
           caminho: data.motorImpressao.caminho ?? null,
         }
       : undefined,
+    recursos: Array.isArray(data.recursos)
+      ? data.recursos.filter((recurso) => typeof recurso === "string")
+      : [],
   };
 }
 

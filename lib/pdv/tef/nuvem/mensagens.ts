@@ -187,3 +187,50 @@ export function conferirPareamento(
 export function identificadorDaChave(chavePublica: string) {
   return createHash("sha256").update(Buffer.from(chavePublica, "base64")).digest("base64url");
 }
+
+export type SituacaoAmbiente = {
+  pontoInstalado: boolean;
+  instalacao: string | null;
+  pendencia: "resultado_desconhecido" | "executando" | "aguardando_confirmacao" | null;
+  pagamentosSemVenda: number;
+};
+
+export type SituacaoNuvem = {
+  empresaId: string;
+  terminalId: string;
+  dispositivoId: string;
+  homologacao: SituacaoAmbiente;
+  producao: SituacaoAmbiente;
+  nonce: string;
+};
+
+const CAMPOS_SITUACAO = ["dispositivoId", "empresaId", "homologacao", "nonce", "producao", "terminalId"];
+const CAMPOS_SITUACAO_AMBIENTE = ["instalacao", "pagamentosSemVenda", "pendencia", "pontoInstalado"];
+const PENDENCIAS = new Set([null, "resultado_desconhecido", "executando", "aguardando_confirmacao"]);
+
+function situacaoAmbienteValida(valor: unknown): valor is SituacaoAmbiente {
+  if (!valor || typeof valor !== "object" || !mesmosCampos(valor, CAMPOS_SITUACAO_AMBIENTE)) return false;
+  const s = valor as SituacaoAmbiente;
+  return typeof s.pontoInstalado === "boolean"
+    && (s.instalacao === null || (s.pontoInstalado && typeof s.instalacao === "string" && s.instalacao.length <= 200))
+    && PENDENCIAS.has(s.pendencia)
+    && inteiro(s.pagamentosSemVenda, 0, VALOR_MAXIMO);
+}
+
+/** `terminal` é o cadastro pareado lido do banco para a empresa da sessão. */
+export function conferirSituacao(
+  envelope: unknown,
+  terminal: { chaveId: string; chavePublica: string },
+  esperado: { empresaId: string; terminalId: string; dispositivoId: string; nonce: string },
+): Conferencia<SituacaoNuvem> {
+  const aberto = abrirEnvelope(envelope, "situacao", (kid) => (kid === terminal.chaveId ? terminal.chavePublica : null));
+  if (!aberto.ok) return { ok: false, motivo: aberto.motivo };
+  const s = aberto.corpo as SituacaoNuvem;
+  if (!mesmosCampos(s, CAMPOS_SITUACAO) || !situacaoAmbienteValida(s.homologacao) || !situacaoAmbienteValida(s.producao)) {
+    return { ok: false, motivo: "conteudo" };
+  }
+  for (const campo of ["empresaId", "terminalId", "dispositivoId", "nonce"] as const) {
+    if (s[campo] !== esperado[campo]) return { ok: false, motivo: campo };
+  }
+  return { ok: true, valor: s };
+}

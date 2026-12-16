@@ -13,6 +13,7 @@ import { continuarCaptura, normalizarRespostaMotor, pedidoLocalDoMotor, resposta
 import { listarPedidosRecuperacao } from "./tef-recuperacao-arranque.mjs";
 import { lerPendenciasNoDisco, resumirPendencias } from "./tef-pendencias-ambiente.mjs";
 import { lerTerminalEmpresa, obterTerminalEmpresa } from "./tef-terminal.mjs";
+import { ehComandoNuvem, prepararPedidoNuvem, RECURSO_PAREAMENTO, respostaNuvem } from "./tef-nuvem.mjs";
 import { candidatosExecutavelMotor, resolverExecutavelMotor } from "./tef-motor-caminho.mjs";
 import {
   escolherImpressora,
@@ -421,7 +422,35 @@ export function criarServidor(deps = {}) {
     }
   }
 
+  /** Pareamento e consulta assinada: não abrem operação, não cobram e não ocupam o motor. */
+  async function executarNuvem(corpo) {
+    const raiz = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
+    const exe = caminhoMotorCsharp();
+    if (!exe) {
+      return { ok: false, pagamentoRecebido: false, codigo: "MOTOR_LOCAL_AUSENTE", erro: "O motor TEF não está disponível neste Connector. Nada foi alterado." };
+    }
+    let preparado;
+    try {
+      preparado = prepararPedidoNuvem(corpo, { raiz, dispositivoId: await obterId() });
+    } catch {
+      return { ok: false, pagamentoRecebido: false, codigo: "TERMINAL_INDISPONIVEL", erro: "A identificação deste caixa não pôde ser preparada. Nenhuma cobrança foi iniciada." };
+    }
+    if (!preparado.ok) return preparado.resposta;
+    const sessao = abrirSessaoMotor(exe);
+    sessoesMotorCsharp.delete(sessao.id);
+    sessao.child.stdin.on("error", () => {});
+    sessao.child.stdin.write(`${JSON.stringify(preparado.pedido)}\n`);
+    try {
+      return respostaNuvem(await lerLinhaProtocolo(sessao, Date.now() + 20000));
+    } finally {
+      sessao.child.kill();
+    }
+  }
+
   async function executarMotorCsharp(corpo) {
+    if (ehComandoNuvem(corpo?.comando)) {
+      return executarNuvem(corpo);
+    }
     if (corpo?.comando === "pendencias") {
       const raiz = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
       const empresaId = typeof corpo?.empresaId === "string" ? corpo.empresaId : "";
@@ -671,6 +700,7 @@ export function criarServidor(deps = {}) {
             drawerEnabled: sanitizarGavetaHabilitada(cfg.drawerEnabled),
             drawerPin: sanitizarPinoGaveta(cfg.drawerPin),
             motorImpressao: motorParaHealth(motor),
+            recursos: [RECURSO_PAREAMENTO],
           },
           origemCheck.origem,
           origens

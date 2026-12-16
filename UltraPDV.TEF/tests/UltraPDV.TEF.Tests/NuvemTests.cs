@@ -7,6 +7,7 @@ using UltraPDV.TEF.Persistencia;
 
 namespace UltraPDV.TEF.Tests;
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class NuvemTests
 {
     private const string Empresa = "11111111-1111-4111-8111-111111111111";
@@ -112,6 +113,70 @@ public sealed class NuvemTests
             Assert.Equal("2026-12-16T13:00:00.0000000Z", confirmado.JournalEm);
             Assert.True(confirmado.Nativo);
             Assert.Throws<InvalidOperationException>(() => Ler("producao"));
+        }
+        finally
+        {
+            Directory.Delete(raiz, true);
+        }
+    }
+
+    [Fact]
+    public void ChaveDoTerminalEPersistenteNaoExportavelEIsolada()
+    {
+        var empresa = Guid.NewGuid();
+        var terminal = Guid.NewGuid();
+        var nome = ChaveTerminal.Nome(empresa, terminal);
+        try
+        {
+            Assert.Null(ChaveTerminal.Abrir(empresa, terminal));
+            string publica;
+            using (var criada = ChaveTerminal.AbrirOuCriar(empresa, terminal))
+            {
+                publica = Convert.ToBase64String(criada.ExportSubjectPublicKeyInfo());
+                Assert.ThrowsAny<CryptographicException>(() => criada.ExportParameters(true));
+                Assert.ThrowsAny<CryptographicException>(() => criada.ExportPkcs8PrivateKey());
+            }
+
+            using var reaberta = ChaveTerminal.AbrirOuCriar(empresa, terminal);
+            Assert.Equal(publica, Convert.ToBase64String(reaberta.ExportSubjectPublicKeyInfo()));
+            Assert.Null(ChaveTerminal.Abrir(Guid.NewGuid(), terminal));
+            var envelope = PareamentoNuvem.Assinar(Aleatorio, empresa, terminal, Guid.Parse(Dispositivo), reaberta);
+            Assert.NotNull(EnvelopeAssinado.Abrir(envelope, EnvelopeAssinado.Pareamento, _ => Convert.FromBase64String(publica), out _));
+        }
+        finally
+        {
+            if (CngKey.Exists(nome))
+            {
+                using var chave = CngKey.Open(nome);
+                chave.Delete();
+            }
+        }
+    }
+
+    [Fact]
+    public void SituacaoSeparaAmbientesENaoAlteraJournals()
+    {
+        var raiz = Directory.CreateTempSubdirectory("ultrapdv-nuvem-").FullName;
+        try
+        {
+            var empresa = Guid.Parse(Empresa);
+            var terminal = Guid.Parse(Terminal);
+            SituacaoNuvem Ler() => SituacaoNuvem.Ler(raiz, empresa, terminal, Guid.Parse(Dispositivo), Aleatorio);
+            Assert.Equal(new SituacaoAmbiente(false, null, null, 0), Ler().Producao);
+
+            var agora = DateTimeOffset.UtcNow;
+            new RepositorioJournal(raiz).Gravar(new JournalOperacao(empresa, terminal, null, "inst-h", "ins:1", "instalada", 0, false, false, agora, Operacao: "instalacao"));
+            var producao = new RepositorioJournal(Path.Combine(raiz, "producao"));
+            producao.Gravar(new JournalOperacao(empresa, terminal, null, "v1", Chave, "confirmada", 12345, true, true, agora, Operacao: "venda"));
+            producao.Gravar(new JournalOperacao(empresa, terminal, null, "v2", Operacao + ":debito:10", "resultado_desconhecido", 10, false, false, agora, Operacao: "venda"));
+            var arquivos = Directory.GetFiles(raiz, "*", SearchOption.AllDirectories).ToDictionary(arquivo => arquivo, File.ReadAllText);
+
+            Assert.Equal(new SituacaoAmbiente(true, "inst-h", null, 0), Ler().Homologacao);
+            Assert.Equal(new SituacaoAmbiente(false, null, "resultado_desconhecido", 1), Ler().Producao);
+            Assert.Equal(arquivos, Directory.GetFiles(raiz, "*", SearchOption.AllDirectories).ToDictionary(arquivo => arquivo, File.ReadAllText));
+
+            File.WriteAllText(arquivos.Keys.First(arquivo => arquivo.Contains("producao")), "{");
+            Assert.ThrowsAny<Exception>(() => Ler());
         }
         finally
         {
