@@ -15,8 +15,8 @@ function ler(relativo) {
   return readFileSync(path.join(raizPacote, relativo), "utf8");
 }
 
-test("a versão 1.3.58 distribui a PGWebLib x64, o motor C# e não distribui o agente Pascal", () => {
-  assert.equal(versao, "1.3.58");
+test("a versão 1.3.59 distribui a PGWebLib x64, o motor C# e não distribui o agente Pascal", () => {
+  assert.equal(versao, "1.3.59");
   const pacote = JSON.parse(ler("tef-pacote.json"));
   const manifesto = JSON.parse(ler("version.json"));
   assert.equal(pacote.executavel, undefined);

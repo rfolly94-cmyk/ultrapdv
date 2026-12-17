@@ -196,6 +196,136 @@ public static class RecuperacaoFinanceira
         return Interromper;
     }
 
+    /// <summary>
+    /// Descobre a quem pertence a transação que a PayGo informou como pendente, entre todos os journals do terminal.
+    /// Conhecida e aceita pela automação: confirmar. Conhecida e desfeita ou recusada: desfazer.
+    /// Desconhecida: desfazer. Identificação parcial: bloquear, porque desfazer poderia anular uma venda paga.
+    /// </summary>
+    public static (string Acao, JournalOperacao? Dono) DecidirPendencia(IEnumerable<JournalOperacao> journals, SondaPendencia pendencia)
+    {
+        if (!pendencia.HaReferencias)
+        {
+            return (Bloquear, null);
+        }
+
+        var donos = new List<JournalOperacao>();
+        foreach (var journal in journals)
+        {
+            var identidade = CompararIdentidade(journal, pendencia);
+            if (identidade is null)
+            {
+                return (Bloquear, null);
+            }
+
+            if (identidade.Value)
+            {
+                donos.Add(journal);
+            }
+        }
+
+        if (donos.Count == 0)
+        {
+            return (Desfazer, null);
+        }
+
+        var aceita = AceitaPelaAutomacao(donos[0]);
+        return donos.All(dono => AceitaPelaAutomacao(dono) == aceita)
+            ? (aceita ? Confirmar : Desfazer, donos[0])
+            : (Bloquear, null);
+    }
+
+    /// <summary>
+    /// true: é a mesma transação. false: é outra. null: não dá para afirmar.
+    /// A requisição sozinha não basta, porque a numeração pode recomeçar depois de uma reinstalação.
+    /// </summary>
+    private static bool? CompararIdentidade(JournalOperacao journal, SondaPendencia pendencia)
+    {
+        if (string.IsNullOrWhiteSpace(journal.NumeroRequisicao))
+        {
+            return OperacaoFinanceira(journal) && AceitaPelaAutomacao(journal) ? null : false;
+        }
+
+        var iguais = 0;
+        var diferentes = 0;
+        foreach (var (gravado, informado) in new[]
+        {
+            (journal.NumeroRequisicao, pendencia.Requisicao),
+            (journal.ReferenciaLocal, pendencia.ReferenciaLocal),
+            (journal.ReferenciaExterna, pendencia.ReferenciaExterna),
+        })
+        {
+            if (string.IsNullOrWhiteSpace(gravado))
+            {
+                continue;
+            }
+
+            if (string.Equals(gravado.Trim(), informado.Trim(), StringComparison.Ordinal))
+            {
+                iguais++;
+            }
+            else
+            {
+                diferentes++;
+            }
+        }
+
+        if (iguais == 0)
+        {
+            return false;
+        }
+
+        if (diferentes == 0)
+        {
+            return iguais >= 2 ? true : null;
+        }
+
+        return iguais == 1 && diferentes == 2 ? false : null;
+    }
+
+    private static bool AceitaPelaAutomacao(JournalOperacao journal)
+    {
+        if (journal.VendaId is not null || journal.PagamentoRecebido)
+        {
+            return true;
+        }
+
+        return journal.Status switch
+        {
+            "confirmada" or "cancelada" or "aprovada_sem_confirmacao" or "administrativa" or "instalada" or "desinstalada" or "configurada" => true,
+            "interrompida" => false,
+            _ => journal.ConfirmacaoChamada || journal.Etapa is EtapasTef.ConfirmacaoEnviada or EtapasTef.ConfirmacaoConcluida,
+        };
+    }
+
+    /// <summary>
+    /// Responde à PayGo com os dados recebidos e registra a resposta no histórico do journal dono.
+    /// Não altera a situação nem a data da venda original.
+    /// </summary>
+    public static short ResponderPendencia(
+        RepositorioJournal journals,
+        IBibliotecaPgWeb biblioteca,
+        SondaPendencia pendencia,
+        string acao,
+        JournalOperacao? dono)
+    {
+        var codigo = biblioteca.Confirmar(
+            acao == Confirmar ? ConfirmacaoPgWeb.Automatica : ConfirmacaoPgWeb.DesfazimentoEnergia,
+            pendencia.Requisicao,
+            pendencia.ReferenciaLocal,
+            pendencia.ReferenciaExterna,
+            pendencia.Estabelecimento,
+            pendencia.Autorizador);
+        if (dono is not null)
+        {
+            var etapa = codigo != CodigosPgWeb.Ok
+                ? "pendencia_sem_resposta"
+                : acao == Confirmar ? "pendencia_confirmada" : "pendencia_desfeita";
+            journals.Atualizar(dono with { Historico = EtapasTef.AcrescentarHistorico(dono.Historico, etapa, DateTimeOffset.UtcNow) });
+        }
+
+        return codigo;
+    }
+
     public static bool LegadoCabeNaHomologacao(string diretorioHomologacao, DateTimeOffset journalEm)
     {
         var producao = DiretorioProducaoIrmao(diretorioHomologacao);
@@ -225,7 +355,18 @@ public static class RecuperacaoFinanceira
             return new SondaPendencia(inicio, short.MinValue, false, "", "", "", "", "", false);
         }
 
-        var nova = biblioteca.NovaTransacao(OperacaoPgWeb.Venda);
+        return SondarIniciada(biblioteca);
+    }
+
+    private static SondaPendencia SondarIniciada(IBibliotecaPgWeb biblioteca)
+    {
+        return LerPendencia(biblioteca, biblioteca.NovaTransacao(OperacaoPgWeb.Venda));
+    }
+
+    /// <summary>Lê os PWINFO_PND* da transação que a biblioteca acabou de informar como pendente.</summary>
+    public static SondaPendencia LerPendencia(IBibliotecaPgWeb biblioteca, short nova)
+    {
+        const short inicio = CodigosPgWeb.Ok;
         if (nova != CodigosPgWeb.Ok && nova != CodigosPgWeb.FromHostPendTrn)
         {
             return new SondaPendencia(inicio, nova, false, "", "", "", "", "", false);
@@ -325,6 +466,29 @@ public static class RecuperacaoFinanceira
         }
 
         var sonda = Sondar(biblioteca, contexto.DiretorioDados);
+        for (var tentativa = 0; sonda.HaReferencias; tentativa++)
+        {
+            var (acaoPendencia, dono) = DecidirPendencia(journals.Listar(contexto.EmpresaId, contexto.TerminalId), sonda);
+            var pertenceAoAberto = acaoPendencia != Bloquear
+                && (dono is null
+                    ? abertos.Any(journal => string.IsNullOrWhiteSpace(journal.NumeroRequisicao))
+                    : abertos.Any(journal => journal.ChaveIdempotencia == dono.ChaveIdempotencia));
+            if (pertenceAoAberto)
+            {
+                break;
+            }
+
+            if (acaoPendencia == Bloquear
+                || tentativa >= 5
+                || ResponderPendencia(journals, biblioteca, sonda, acaoPendencia, dono) != CodigosPgWeb.Ok)
+            {
+                sonda = new SondaPendencia(CodigosPgWeb.Ok, CodigosPgWeb.FromHostPendTrn, false, "", "", "", "", "", false);
+                break;
+            }
+
+            sonda = SondarIniciada(biblioteca);
+        }
+
         var situacao = "sem_interrupcao";
         var mensagem = "Não há operação interrompida. Nenhuma cobrança foi iniciada.";
         foreach (var journal in abertos)

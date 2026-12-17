@@ -1,6 +1,6 @@
 # Plano técnico: TEF com o UltraPDV na nuvem
 
-Versão de 16/12/2026. **Arquitetura aprovada pelo responsável em 16/12/2026.** As fases 0 e 1 estão no código. A fase 2 está escrita e testada localmente, mas **falta validá-la em endereço público de homologação**. Não houve instalador nem deploy, e as migrations da fase 1 **não foram aplicadas**. As fases 3 a 6 não foram iniciadas. O problema está descrito em [tef-comunicacao-vercel-connector.md](tef-comunicacao-vercel-connector.md).
+Versão de 16/12/2026. **Arquitetura aprovada pelo responsável em 16/12/2026.** As fases 0 e 1 estão no código. A fase 2 está escrita e testada localmente, mas **falta validá-la em endereço público de homologação**. Não houve instalador nem deploy. As duas migrations da fase 1 foram aplicadas ao banco em 17/12/2026, com autorização do responsável, após cópia completa e ensaio de restauração. As fases 3 a 6 não foram iniciadas. O problema está descrito em [tef-comunicacao-vercel-connector.md](tef-comunicacao-vercel-connector.md).
 
 ## 1. Resumo
 
@@ -230,7 +230,7 @@ As rotas atuais continuam iguais para empresas no modo local.
 
 A versão do Connector sobe nos quatro arquivos que precisam coincidir.
 
-### Banco (migrations escritas na fase 1, não aplicadas)
+### Banco (migrations da fase 1, aplicadas em 17/12/2026)
 
 | Tabela | Conteúdo | Restrições principais |
 |---|---|---|

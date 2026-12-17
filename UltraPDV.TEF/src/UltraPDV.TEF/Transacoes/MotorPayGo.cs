@@ -75,6 +75,9 @@ public sealed class MotorPayGo
 {
     public const short CodigoEsperaLocal = 1;
 
+    /// <summary>Versão do próprio motor, a mesma do Connector. É a que a PayGo lê nos logs.</summary>
+    public static readonly string VersaoAutomacao = typeof(MotorPayGo).Assembly.GetName().Version!.ToString(3);
+
     private const string PrefixoCancelamento = "cancelamento:";
     private readonly RepositorioJournal _journals;
     private readonly CoordenadorSessao _sessoes;
@@ -722,6 +725,11 @@ public sealed class MotorPayGo
         var transacao = biblioteca.NovaTransacao(operacao);
         if (transacao != CodigosPgWeb.Ok)
         {
+            if (transacao == CodigosPgWeb.FromHostPendTrn)
+            {
+                return TratarPendenciaInformada(emCurso, biblioteca, pedido, transacaoIniciada: false);
+            }
+
             return Falha(emCurso, biblioteca, transacao, "transacao_recusada", pedido);
         }
 
@@ -866,7 +874,12 @@ public sealed class MotorPayGo
                 return ConcluirExecucao(emCurso, biblioteca, pedido, operacao);
             }
 
-            var desconhecido = execucao is CodigosPgWeb.PpComErr or CodigosPgWeb.Timeout or CodigosPgWeb.FromHost or CodigosPgWeb.FromHostPendTrn;
+            if (execucao == CodigosPgWeb.FromHostPendTrn)
+            {
+                return TratarPendenciaInformada(emCurso, biblioteca, pedido, transacaoIniciada: true);
+            }
+
+            var desconhecido = execucao is CodigosPgWeb.PpComErr or CodigosPgWeb.Timeout or CodigosPgWeb.FromHost;
             if (operadorCancelou && !desconhecido)
             {
                 return RegistrarInterrupcao(emCurso, biblioteca, pedido, LerTexto(biblioteca, InformacaoPgWeb.MensagemResultado));
@@ -874,6 +887,49 @@ public sealed class MotorPayGo
 
             return Falha(emCurso, biblioteca, execucao, desconhecido ? "resultado_desconhecido" : "execucao_recusada", pedido);
         }
+    }
+
+    /// <summary>
+    /// PWRET_FROMHOSTPENDTRN: a PayGo negou esta operação porque há uma transação anterior sem resposta.
+    /// A resposta vale para a transação anterior e nunca é gravada como pagamento desta operação.
+    /// </summary>
+    private ResultadoMotor TratarPendenciaInformada(JournalOperacao emCurso, IBibliotecaPgWeb biblioteca, PedidoVenda pedido, bool transacaoIniciada)
+    {
+        var pendencia = RecuperacaoFinanceira.LerPendencia(biblioteca, CodigosPgWeb.FromHostPendTrn);
+        var (acao, dono) = RecuperacaoFinanceira.DecidirPendencia(
+            _journals.Listar(pedido.Contexto.EmpresaId, pedido.Contexto.TerminalId).Where(journal => journal.ChaveIdempotencia != emCurso.ChaveIdempotencia),
+            pendencia);
+        var resolvida = acao != RecuperacaoFinanceira.Bloquear
+            && RecuperacaoFinanceira.ResponderPendencia(_journals, biblioteca, pendencia, acao, dono) == CodigosPgWeb.Ok;
+        var confirmada = acao == RecuperacaoFinanceira.Confirmar;
+        var status = resolvida || !transacaoIniciada ? "recusada" : "resultado_desconhecido";
+        var situacao = resolvida
+            ? confirmada ? "pendencia_confirmada" : "pendencia_desfeita"
+            : transacaoIniciada ? "resultado_desconhecido" : "pendencia_nao_resolvida";
+        _journals.Atualizar(emCurso with
+        {
+            Status = status,
+            PagamentoRecebido = false,
+            ConfirmacaoChamada = false,
+            ProcessoId = null,
+            Historico = EtapasTef.AcrescentarHistorico(emCurso.Historico, resolvida ? situacao + "_anterior" : "pendencia_nao_resolvida", DateTimeOffset.UtcNow),
+            AtualizadoEm = DateTimeOffset.UtcNow,
+        });
+        if (status == "resultado_desconhecido")
+        {
+            _sessoes.MarcarPendencia(pedido.PinPadId, pedido.Contexto.EmpresaId);
+        }
+        else
+        {
+            _sessoes.Encerrar(pedido.Contexto.EmpresaId);
+        }
+
+        var mensagem = !resolvida
+            ? "A PayGo informou uma transação anterior pendente e não foi possível resolvê-la com segurança. Nenhuma transação foi confirmada ou desfeita por dedução e nenhuma nova cobrança foi feita."
+            : confirmada
+                ? "A PayGo informou uma transação anterior pendente. Ela já estava aprovada neste caixa e foi confirmada. Esta operação não foi realizada e nada foi cobrado agora. Inicie a operação novamente."
+                : "A PayGo informou uma transação anterior pendente que não vale neste caixa. Ela foi desfeita. Esta operação não foi realizada e nada foi cobrado agora. Inicie a operação novamente.";
+        return new ResultadoMotor(false, false, false, CodigosPgWeb.FromHostPendTrn, situacao, emCurso.Identificador, null, mensagem);
     }
 
     private bool ContinuarEspera(
@@ -1153,7 +1209,7 @@ public sealed class MotorPayGo
     {
         yield return (InformacaoPgWeb.Moeda, "986");
         yield return (InformacaoPgWeb.NomeAutomacao, "UltraPDV");
-        yield return (InformacaoPgWeb.VersaoAutomacao, "1.3.41");
+        yield return (InformacaoPgWeb.VersaoAutomacao, VersaoAutomacao);
         yield return (InformacaoPgWeb.DesenvolvedorAutomacao, "UltraPDV");
         yield return (InformacaoPgWeb.CapacidadeAutomacao, InformacaoPgWeb.CapacidadeComViasDiferenciadas);
         if (operacao == OperacaoPgWeb.Instalacao)
