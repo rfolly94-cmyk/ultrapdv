@@ -52,13 +52,31 @@ export async function avaliarTetoPagamentosNoServidor(params: {
         .map((item) => String(item.produtoId))
     ),
   ];
+  const formaIds = [
+    ...new Set(params.pagamentos.map((pagamento) => pagamento.formaPagamentoId)),
+  ];
+
+  // Preço e forma de pagamento não dependem um do outro: uma espera só.
+  const [consultaProdutos, consultaFormas] = await Promise.all([
+    produtoIds.length > 0
+      ? params.supabase
+          .from("produtos")
+          .select("id, preco_venda")
+          .eq("empresa_id", params.empresaId)
+          .in("id", produtoIds)
+      : null,
+    formaIds.length > 0
+      ? params.supabase
+          .from("formas_pagamento")
+          .select("id, permite_troco")
+          .eq("empresa_id", params.empresaId)
+          .in("id", formaIds)
+      : null,
+  ]);
+
   const precoPorId = new Map<string, number>();
-  if (produtoIds.length > 0) {
-    const { data: produtos, error: erroProdutos } = await params.supabase
-      .from("produtos")
-      .select("id, preco_venda")
-      .eq("empresa_id", params.empresaId)
-      .in("id", produtoIds);
+  if (consultaProdutos) {
+    const { data: produtos, error: erroProdutos } = consultaProdutos;
 
     if (erroProdutos || !produtos) {
       return {
@@ -112,20 +130,13 @@ export async function avaliarTetoPagamentosNoServidor(params: {
     acrescimoCentavos: params.acrescimoCentavos,
   });
 
-  const formaIds = [
-    ...new Set(params.pagamentos.map((pagamento) => pagamento.formaPagamentoId)),
-  ];
   const coberturaDuplicataCentavos = Math.max(
     0,
     Math.round(params.coberturaDuplicataCentavos ?? 0)
   );
   const permiteTrocoPorId = new Map<string, boolean>();
-  if (formaIds.length > 0) {
-    const { data: formas, error: erroFormas } = await params.supabase
-      .from("formas_pagamento")
-      .select("id, permite_troco")
-      .eq("empresa_id", params.empresaId)
-      .in("id", formaIds);
+  if (consultaFormas) {
+    const { data: formas, error: erroFormas } = consultaFormas;
 
     if (erroFormas || !formas) {
       return {

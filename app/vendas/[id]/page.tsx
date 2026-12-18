@@ -6,6 +6,8 @@ import {
 
 import { BotaoImprimirConector } from "@/components/impressao/botao-imprimir-conector";
 import { createClient } from "@/lib/supabase/server";
+import { TefCancelamentoDaVenda } from "@/components/pdv/tef-reimprimir-cancelamento";
+import { situacaoTefDasVendas } from "@/lib/pdv/tef/comprovante-cancelamento-servidor";
 import { CancelarVendaComercial } from "@/components/vendas/cancelar-venda-comercial";
 import { TransporteVendaForm } from "@/components/vendas/transporte-venda-form";
 import { ReservaFiscalPendente } from "@/components/vendas/reserva-fiscal-pendente";
@@ -597,6 +599,10 @@ export default async function VendaDetalhePage({
     .eq("venda_id", id)
     .in("modo_pix", ["local_manual", "geranet"]);
 
+  const situacaoTef = await situacaoTefDasVendas(supabase, String(vinculo.empresa_id), [
+    { id: String(venda.id), status: String(venda.status) },
+  ]);
+
   const confirmadoresIds = [
     ...new Set(
       (pixLocais ?? [])
@@ -1107,6 +1113,13 @@ export default async function VendaDetalhePage({
               )}
             </div>
           </div>
+        )}
+
+        {(situacaoTef.tef.has(venda.id) || situacaoTef.comComprovante.has(venda.id)) && (
+          <TefCancelamentoDaVenda
+            vendaId={venda.id}
+            disponivel={situacaoTef.comComprovante.has(venda.id)}
+          />
         )}
 
         {emissaoContingencia && (

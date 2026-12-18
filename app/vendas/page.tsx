@@ -14,6 +14,7 @@ import {
   STATUS_RASCUNHO_NFE55,
 } from "@/lib/fiscal/nfe55/rascunhos-nfe";
 import { createClient } from "@/lib/supabase/server";
+import { situacaoTefDasVendas } from "@/lib/pdv/tef/comprovante-cancelamento-servidor";
 import { pagamentoFinanceiramenteValido } from "@/lib/vendas/pagamentos-financeiros";
 import {
   dataColunaListaVenda,
@@ -335,6 +336,12 @@ export default async function VendasPage({
       (data ?? []) as PagamentoLinha[];
   }
 
+  const situacaoTef = await situacaoTefDasVendas(
+    supabase,
+    String(vinculo.empresa_id),
+    vendasSeguras.map((venda) => ({ id: String(venda.id), status: String(venda.status) }))
+  );
+
   type EmissaoFiscalLinha = {
     id: string;
     origem_id: string | null;
@@ -574,6 +581,8 @@ export default async function VendasPage({
             : "—",
         status:
           venda.status,
+        vendaTef: situacaoTef.tef.has(venda.id),
+        cancelamentoTef: situacaoTef.comComprovante.has(venda.id),
         tipoVenda:
           venda.tipo_venda,
         origem: resolverOrigemVendaComercial(

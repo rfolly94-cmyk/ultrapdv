@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { recebedorFiscal, type DadosFiscaisMotor } from "@/lib/pdv/tef/fiscal-motor";
+import { pagamentoParcelado, recebedorFiscal, type DadosFiscaisMotor } from "@/lib/pdv/tef/fiscal-motor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   iniciarOperacao,
@@ -351,6 +351,9 @@ export async function gravarFiscalMotorNaVenda(input: {
     if (modalidade !== "debito" && modalidade !== "credito") {
       continue;
     }
+    if (modalidade === "credito" && (item.fiscal.parcelas ?? 1) > 1) {
+      await registrarParcelasAutorizadas(cliente, input.empresaId, input.vendaId, item);
+    }
     if (!item.fiscal.autorizacao && !item.fiscal.bandeiraNome && !item.fiscal.cnpjCredenciadora) {
       continue;
     }
@@ -397,6 +400,44 @@ export async function gravarFiscalMotorNaVenda(input: {
       continue;
     }
     await cliente.from("tef_motor_fiscal").insert(linha);
+  }
+}
+
+/**
+ * O número de parcelas é escolhido no PinPad e só é conhecido depois da cobrança.
+ * Fica fora da RPC da venda: uma forma sem parcelamento não pode recusar venda já paga.
+ */
+async function registrarParcelasAutorizadas(
+  cliente: ReturnType<typeof admin>,
+  empresaId: string,
+  vendaId: string,
+  item: { chave: string; valorCentavos: number; fiscal: DadosFiscaisMotor }
+) {
+  const pagamentos = await cliente
+    .from("vendas_pagamentos")
+    .select("id, valor, autorizacao, quantidade_parcelas")
+    .eq("empresa_id", empresaId)
+    .eq("venda_id", vendaId)
+    .eq("codigo_fiscal", "03");
+  const alvo = pagamentos.error
+    ? null
+    : pagamentoParcelado((pagamentos.data ?? []) as Linha[], {
+        valorCentavos: item.valorCentavos,
+        autorizacao: item.fiscal.autorizacao,
+      });
+  if (alvo && Number(alvo.quantidade_parcelas) === item.fiscal.parcelas) {
+    return;
+  }
+  const gravacao = alvo
+    ? await cliente
+        .from("vendas_pagamentos")
+        .update({ quantidade_parcelas: item.fiscal.parcelas })
+        .eq("id", alvo.id)
+        .eq("empresa_id", empresaId)
+        .eq("venda_id", vendaId)
+    : null;
+  if (!gravacao || gravacao.error) {
+    console.error("PARCELAS TEF NAO REGISTRADAS NA VENDA:", vendaId, gravacao?.error?.code ?? "sem pagamento correspondente");
   }
 }
 
@@ -546,33 +587,35 @@ export async function lerHabilitacaoTef(
   supabase: ClienteLeitura,
   empresaId: string
 ) {
-  const plataforma = await supabase
-    .from("tef_plataforma")
-    .select("habilitada")
-    .eq("id", true)
-    .maybeSingle();
+  const [plataforma, config, manual] = await Promise.all([
+    supabase
+      .from("tef_plataforma")
+      .select("habilitada")
+      .eq("id", true)
+      .maybeSingle(),
+    supabase
+      .from("tef_configuracoes")
+      .select("habilitado, ambiente, estabelecimento, ponto_captura")
+      .eq("empresa_id", empresaId)
+      .maybeSingle(),
+    supabase
+      .from("tef_configuracoes")
+      .select("permitir_operacao_manual")
+      .eq("empresa_id", empresaId)
+      .maybeSingle(),
+  ]);
   if (plataforma.error) {
     if (migracaoAusente(plataforma.error)) {
       return habilitacaoTefVazia(true);
     }
     throw new ErroTef("Não foi possível consultar o TEF.", 500);
   }
-  const config = await supabase
-    .from("tef_configuracoes")
-    .select("habilitado, ambiente, estabelecimento, ponto_captura")
-    .eq("empresa_id", empresaId)
-    .maybeSingle();
   if (config.error) {
     if (migracaoAusente(config.error)) {
       return habilitacaoTefVazia(true);
     }
     throw new ErroTef("Não foi possível consultar o TEF.", 500);
   }
-  const manual = await supabase
-    .from("tef_configuracoes")
-    .select("permitir_operacao_manual")
-    .eq("empresa_id", empresaId)
-    .maybeSingle();
   let permitirOperacaoManual = false;
   let operacaoManualDisponivel = false;
   if (manual.error) {

@@ -66,7 +66,7 @@ export function PdvConsumidorNota({
   }
 
   return (
-    <div className="mt-4 rounded-md border border-zinc-200 bg-white p-3 text-sm text-zinc-700">
+    <div className="mt-3 rounded-md border border-zinc-200 bg-white p-3 text-sm text-zinc-700">
       <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
         Consumidor
       </p>
@@ -123,6 +123,21 @@ export function PdvConsumidorNota({
             </button>
           </div>
 
+          {/* As teclas do CPF ficam aqui: Esc cancela o CPF, não o pagamento. */}
+          <div
+            onKeyDown={(event) => {
+              if (!modalAberto) {
+                return;
+              }
+              event.stopPropagation();
+              if (event.key === "Escape") {
+                cancelarModal();
+              }
+              if (/^F\d+$/.test(event.key)) {
+                event.preventDefault();
+              }
+            }}
+          >
           <AppModal
             open={modalAberto}
             title="CPF na nota"
@@ -173,6 +188,7 @@ export function PdvConsumidorNota({
               ) : null}
             </form>
           </AppModal>
+          </div>
         </>
       )}
     </div>

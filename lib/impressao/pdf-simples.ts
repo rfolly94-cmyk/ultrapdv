@@ -54,7 +54,7 @@ function streamPagina(input: {
   return ops.join("\n");
 }
 
-function montarPdf(objetos: Buffer[]) {
+export function montarPdf(objetos: Buffer[]) {
   const partes: Buffer[] = [Buffer.from("%PDF-1.4\n", "latin1")];
   const offsets = [0];
   let tamanho = partes[0].length;

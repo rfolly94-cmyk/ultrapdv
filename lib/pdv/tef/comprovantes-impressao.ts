@@ -1,6 +1,8 @@
 import {
   conduzirImpressaoPdv,
+  documentoJaImpresso,
   enfileirarImpressaoAutomatica,
+  solicitarReimpressao,
   type FilaImpressaoPdv,
 } from "@/lib/pdv/impressao-fila";
 import { prepararComprovantesTef } from "@/lib/pdv/tef/disponibilidade-pdv";
@@ -69,6 +71,8 @@ export async function executarImpressaoComprovantesTef(input: {
   quando: string;
   imprimirViaCliente?: boolean;
   imprimirViaEstabelecimento?: boolean;
+  /** Nova tentativa pedida pelo operador: só as vias que ainda não saíram. */
+  tentarNovamente?: boolean;
   ler: () => FilaImpressaoPdv;
   gravar: (fila: FilaImpressaoPdv) => void;
   emCurso: Set<string>;
@@ -94,16 +98,24 @@ export async function executarImpressaoComprovantesTef(input: {
   }
 
   let trabalhos = 0;
+  let erro = "";
   for (const via of plano.vias) {
     const documento = via.destino === "estabelecimento" ? "tef_estabelecimento" : "tef_cliente";
     const texto = via.texto;
-    const enfileirado = enfileirarImpressaoAutomatica(input.ler(), {
+    const pedido = {
       vendaId: input.vendaId,
       empresaId: input.empresaId,
       emissaoId: null,
       documento,
       agora: input.agora(),
-    });
+    } as const;
+    if (input.tentarNovamente && documentoJaImpresso(input.ler(), pedido)) {
+      trabalhos += 1;
+      continue;
+    }
+    const enfileirado = input.tentarNovamente
+      ? solicitarReimpressao(input.ler(), pedido)
+      : enfileirarImpressaoAutomatica(input.ler(), pedido);
     input.gravar(enfileirado.fila);
     if (!enfileirado.iniciar || !enfileirado.trabalho) {
       continue;
@@ -122,14 +134,16 @@ export async function executarImpressaoComprovantesTef(input: {
           linhas: linhasComprovanteTef(texto),
         }),
     });
-    if (conduzido.aplicado && conduzido.trabalho.estado === "concluido") {
+    if (conduzido.saiu) {
       trabalhos += 1;
+    } else if (conduzido.erroEnvio) {
+      erro = conduzido.erroEnvio;
     }
   }
 
   return {
     impresso: trabalhos === plano.vias.length,
-    motivo: "",
+    motivo: erro,
     trabalhos,
   };
 }

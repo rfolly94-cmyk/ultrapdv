@@ -486,6 +486,7 @@ public static class RecuperacaoFinanceira
                 break;
             }
 
+            abertos[0] = EnvioConfirmacao.Aguardar(journals, biblioteca, abertos[0])!;
             sonda = SondarIniciada(biblioteca);
         }
 
@@ -649,6 +650,7 @@ public static class RecuperacaoFinanceira
                 Historico = EtapasTef.AcrescentarHistorico(journal.Historico, "desfeita_queda_energia", agora),
                 AtualizadoEm = agora,
             });
+            EnvioConfirmacao.Aguardar(journals, biblioteca, journal);
             return new ResultadoMotor(false, false, true, codigo, "desfeita_energia", journal.Identificador, null, "Operação recuperada. Terminal liberado. Não houve cobrança. Você pode realizar uma nova venda.");
         }
 
@@ -667,6 +669,7 @@ public static class RecuperacaoFinanceira
             Historico = EtapasTef.AcrescentarHistorico(journal.Historico, EtapasTef.ConfirmacaoConcluida, agora),
             AtualizadoEm = agora,
         });
+        EnvioConfirmacao.Aguardar(journals, biblioteca, journal);
         return new ResultadoMotor(true, true, true, codigo, "confirmada_na_recuperacao", journal.Identificador, null, "Operação recuperada. Terminal liberado.");
     }
 

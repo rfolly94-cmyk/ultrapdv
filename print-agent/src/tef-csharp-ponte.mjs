@@ -101,6 +101,7 @@ export function normalizarRespostaMotor(bruto, sessao) {
     comprovantes: comprovantesDoMotor(resposta, recebido),
     comprovanteInstalacao: textoComprovanteInstalacao(resposta.comprovanteInstalacao),
     viasCancelamento: viasCancelamentoDoMotor(resposta, recebido),
+    cancelamentos: cancelamentosDoMotor(resposta),
     qrcode: textoVia(resposta.qrCode),
     captura: captura ? capturaNativa(resposta) : null,
   };
@@ -119,6 +120,35 @@ function viasCancelamentoDoMotor(resposta, pagamentoRecebido) {
     if (vias.length === 2) break;
   }
   return vias;
+}
+
+function cancelamentosDoMotor(resposta) {
+  if (resposta?.codigo !== "comprovantes_cancelamento" || !Array.isArray(resposta.cancelamentos)) return [];
+  const curto = (valor, limite) => {
+    const texto = typeof valor === "string" ? valor.replace(/[\0\r\n]/g, "").trim() : "";
+    return texto.length <= limite ? texto : "";
+  };
+  return resposta.cancelamentos.slice(0, 50).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const chave = curto(item.chave, 120);
+    const viaEstabelecimento = textoVia(item.viaEstabelecimento);
+    const viaCliente = textoVia(item.viaCliente);
+    const quando = typeof item.concluidoEm === "string" ? new Date(item.concluidoEm) : null;
+    if (!chave || (!viaEstabelecimento && !viaCliente) || !quando || Number.isNaN(quando.getTime())) return [];
+    const vendaId = curto(item.vendaId, 36);
+    return [{
+      chave,
+      requisicao: curto(item.requisicao, 20),
+      referencia: curto(item.referencia, 50),
+      referenciaOriginal: curto(item.referenciaOriginal, 50),
+      autorizacaoOriginal: curto(item.autorizacaoOriginal, 20),
+      valorCentavos: Number.isSafeInteger(item.valorCentavos) && item.valorCentavos > 0 ? item.valorCentavos : null,
+      concluidoEm: quando.toISOString(),
+      vendaId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(vendaId) ? vendaId : null,
+      viaEstabelecimento,
+      viaCliente,
+    }];
+  });
 }
 
 function textoComprovanteInstalacao(valor) {
@@ -217,8 +247,9 @@ function fiscalDoMotor(bruto) {
   const instituicao = textoFiscal(fiscal.instituicao, 40);
   const cnpjCredenciadora = cnpjFiscal(fiscal.cnpjCredenciadora);
   const cnpjRecebedor = cnpjFiscal(fiscal.cnpjRecebedor);
-  if (!autorizacao && !bandeiraNome && !rede && !instituicao && !cnpjCredenciadora && !cnpjRecebedor) return null;
-  return { autorizacao, bandeiraNome, rede, instituicao, cnpjCredenciadora, cnpjRecebedor };
+  const parcelas = Number.isInteger(fiscal.parcelas) && fiscal.parcelas >= 1 && fiscal.parcelas <= 99 ? fiscal.parcelas : null;
+  if (!autorizacao && !bandeiraNome && !rede && !instituicao && !cnpjCredenciadora && !cnpjRecebedor && !parcelas) return null;
+  return { autorizacao, bandeiraNome, rede, instituicao, cnpjCredenciadora, cnpjRecebedor, ...(parcelas ? { parcelas } : {}) };
 }
 
 function textoVia(valor) {
@@ -263,7 +294,7 @@ export function pedidoLocalDoMotor(corpo, caminhos) {
       (finalidade === "instalacao_producao" && comando === "instalar") ||
       (finalidade === "configuracao_producao" && comando === "configurar") ||
       (finalidade === "pinpad_producao" && comando === "pinpad") ||
-      (finalidade === "consulta_producao" && (comando === "situacao" || comando === "encerrar_pendencia_administrativa" || comando === "recuperar_interrupcao")) ||
+      (finalidade === "consulta_producao" && (comando === "situacao" || comando === "comprovantes_cancelamento" || comando === "encerrar_pendencia_administrativa" || comando === "recuperar_interrupcao")) ||
       (finalidade === "vinculo_producao" && comando === "vincular") ||
       (finalidade === "administracao_producao" && comando === "administrar") ||
       vendaAutorizada;
@@ -301,7 +332,7 @@ export function pedidoLocalDoMotor(corpo, caminhos) {
       },
     };
   }
-  if (!COMANDOS_FINANCEIROS.has(pedido.comando) && pedido.comando !== "recuperar" && pedido.comando !== "recuperar_interrupcao" && pedido.comando !== "situacao" && pedido.comando !== "pinpad" && pedido.comando !== "vincular" && pedido.comando !== "encerrar_pendencia_administrativa") {
+  if (!COMANDOS_FINANCEIROS.has(pedido.comando) && pedido.comando !== "recuperar" && pedido.comando !== "recuperar_interrupcao" && pedido.comando !== "situacao" && pedido.comando !== "comprovantes_cancelamento" && pedido.comando !== "pinpad" && pedido.comando !== "vincular" && pedido.comando !== "encerrar_pendencia_administrativa") {
     return { bloqueado: false, pedido };
   }
   const locais = diretorioEmpresaTef(caminhos.raiz, pedido.empresaId, pedido.terminalId);

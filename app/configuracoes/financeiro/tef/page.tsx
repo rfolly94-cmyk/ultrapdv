@@ -6,6 +6,7 @@ import { RecursoNaoContratado } from "@/components/plataforma/recurso-nao-contra
 import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
 import { TefCaixasPareados } from "@/components/pdv/tef-caixas-pareados";
 import { TefConfiguracaoEmpresa } from "@/components/pdv/tef-configuracao-empresa";
+import { TefHistoricoCancelamentos } from "@/components/pdv/tef-historico-cancelamentos";
 import { TefMenuAdministrativo } from "@/components/pdv/tef-menu-administrativo";
 import { TefMotorCsharpPainel } from "@/components/pdv/tef-motor-csharp";
 import { formatarCnpj } from "@/lib/pdv/tef/assistente-instalacao";
@@ -119,6 +120,7 @@ export default async function ConfiguracaoTefPage() {
             {plano.permitido ? <TefCaixasPareados administrador={sessao.perfil.trim().toLowerCase() === "administrador"} /> : null}
             {plano.permitido && motor.ambiente !== "producao" ? <TefMotorCsharpPainel /> : null}
             {plano.permitido ? <TefMenuAdministrativo homologacao={motor.ambiente !== "producao"} /> : null}
+            <TefHistoricoCancelamentos />
           </section>
           <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
             <h2 className="text-sm font-semibold text-zinc-950">O que permanece</h2>

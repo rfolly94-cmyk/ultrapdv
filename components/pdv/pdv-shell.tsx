@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { flushSync } from "react-dom";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,6 +32,9 @@ import { PdvCaixaFechado } from "@/components/pdv/pdv-caixa-fechado";
 import { PdvConsumidorNota } from "@/components/pdv/pdv-consumidor-nota";
 import { CampoValor } from "@/components/ui/campo-valor";
 import {
+  alternarFiadoPdv,
+  liberarFormaUnicaPdv,
+  liberarPreenchimentoPdv,
   aplicarDigitoMonetarioPdv,
   aplicarValorFormaPdv,
   atalhoCampoPagamentoPdv,
@@ -43,14 +48,15 @@ import {
 import { CaixaAvisoReabertoFaixa } from "@/components/caixa/caixa-aviso-reaberto";
 import type { CaixaAvisoReaberto } from "@/lib/caixa/tipos";
 import {
+  autorizarUsoConectorImpressaoAction,
   buscarConfiguracoesImpressaoAction,
 } from "@/app/configuracoes/impressao/actions";
+import { criarAutorizacaoConector } from "@/lib/impressao/autorizacao-conector";
 import { obterDispositivoId } from "@/lib/impressao/dispositivo";
 import { executarDestinoImpressao, imprimirPdfNoUltraPdvConector } from "@/lib/impressao/executar-cliente";
 import { gerarPdfSimples } from "@/lib/impressao/pdf-simples";
 import {
   configDoTipo,
-  decidirDestinoImpressaoAutomatica,
   decidirDocumentoImpressao,
 } from "@/lib/impressao/regras";
 import type {
@@ -62,6 +68,19 @@ import {
   type ResultadoEmissaoNfceVenda,
 } from "@/lib/fiscal/nfce/chamar-emissao-nfce-venda";
 import { resolverAcoesPosVendaPdv } from "@/lib/pdv/acoes-pos-venda";
+import {
+  baixarEstoqueLocal,
+  decidirEncerramentoPosVenda,
+  decidirEnterPagamento,
+  decidirTeclaResumoVenda,
+  estadoDaImpressao,
+  registrarPendenciaPosVenda,
+  sugestoesDinheiroPdv,
+  type EstadoFiscalVenda,
+  type EstadoImpressaoVenda,
+  type PendenciaPosVenda,
+} from "@/lib/pdv/encerramento-pos-venda";
+import { MENSAGEM_VENDA_VERIFICAR_PDV } from "@/lib/pdv/mensagem-erro-publica";
 import {
   MENSAGEM_PAGAMENTOS_ULTRAPASSAM,
   avaliarPagamentosPdv,
@@ -198,6 +217,7 @@ import { criarCronometroFinalizacao } from "@/lib/pdv/desempenho/cronometro-fina
 import {
   MENSAGEM_IMPRESSAO_INTERROMPIDA,
   conduzirImpressaoPdv,
+  confirmacaoFinanceiraPendente,
   enfileirarImpressaoAutomatica,
   gravarFilaImpressaoPdv,
   iniciarImpressaoSemBloquear,
@@ -307,6 +327,44 @@ type Props = {
   caixaReabertoAviso?: CaixaAvisoReaberto | null;
   abrirGavetaAposVendaDinheiro?: boolean;
 };
+
+type ViasTefVenda = {
+  viaEstabelecimento: string;
+  viaCliente: string;
+  rede: string;
+  quando: string;
+};
+
+/** O que o encerramento automático precisa saber da venda que está na tela. */
+type AndamentoPosVenda = {
+  vendaId: string;
+  imprimirMarcado: boolean;
+  bloqueioFinanceiro: boolean;
+  comercial: EstadoImpressaoVenda;
+  tef: EstadoImpressaoVenda;
+  erroTef: string | null;
+};
+
+type ResumoVendaConcluida = {
+  vendaId: string;
+  numero: number;
+  totalCentavos: number;
+  trocoCentavos: number;
+  fiscal: FiscalUltimaVenda | null;
+  avisoGaveta?: string | null;
+  avisoModalidade?: string | null;
+  avisoHomologacao?: string | null;
+};
+
+function estadoFiscalDaVenda(fiscal: FiscalUltimaVenda | null): EstadoFiscalVenda {
+  if (!fiscal) {
+    return "sem_emissao";
+  }
+  if (fiscal.emitindo) {
+    return "emitindo";
+  }
+  return fiscal.kind === "autorizada" ? "autorizada" : "pendente";
+}
 
 type FiscalUltimaVenda = {
   emitindo: boolean;
@@ -559,8 +617,8 @@ export function PdvShell({
   permitirVendaSemEstoqueInicial = false,
   permitirItemAvulsoInicial = true,
   produtoFiscalPadraoItemAvulsoIdInicial = null,
-  produtos,
-  clientes,
+  produtos: produtosIniciais,
+  clientes: clientesIniciais,
   formasPagamento,
   pedidoInicial = null,
   pixConfig = null,
@@ -577,6 +635,24 @@ export function PdvShell({
   const podeDesconto = useTemPermissao("pdv", "aplicar_desconto");
   const podeFiado = useTemPermissao("pdv", "usar_fiado");
   const conectorLiberado = useRecursoLiberado("impressao_automatica");
+
+  // Catálogo local: a venda baixa o estoque na hora e a leitura do servidor
+  // chega depois, sem recarregar a tela.
+  const [produtos, setProdutos] = useState(produtosIniciais);
+  const [clientes, setClientes] = useState(clientesIniciais);
+  const [catalogoRecebido, setCatalogoRecebido] = useState({
+    produtosIniciais,
+    clientesIniciais,
+  });
+  if (
+    catalogoRecebido.produtosIniciais !== produtosIniciais ||
+    catalogoRecebido.clientesIniciais !== clientesIniciais
+  ) {
+    setCatalogoRecebido({ produtosIniciais, clientesIniciais });
+    setProdutos(produtosIniciais);
+    setClientes(clientesIniciais);
+  }
+  const leituraCatalogoRef = useRef(0);
   const [
     busca,
     setBusca,
@@ -761,6 +837,8 @@ export function PdvShell({
     null
   );
   const substituirDigitoRef = useRef(true);
+  /** Valor que a tela pôs ao passar por uma forma; segue para a próxima escolhida. */
+  const preenchimentoRef = useRef<PagamentoDigitado | null>(null);
 
   const [pixLocal, setPixLocal] =
     useState<PixLocalCheckoutState | null>(null);
@@ -794,12 +872,7 @@ export function PdvShell({
     qrcode?: string;
   } | null>(null);
   const tefMotorConfirmadoRef = useRef<{ origem: string; chave: string; valorCentavos: number; producao: boolean } | null>(null);
-  const comprovantesTefRef = useRef<{
-    viaEstabelecimento: string;
-    viaCliente: string;
-    rede: string;
-    quando: string;
-  } | null>(null);
+  const comprovantesTefRef = useRef<ViasTefVenda | null>(null);
   const cobrancaProducaoRef = useRef(false);
   const [capturaTef, setCapturaTef] = useState(capturaTefRef.current);
   const autoMenuRef = useRef("");
@@ -855,15 +928,32 @@ export function PdvShell({
   const [
     ultimaVenda,
     setUltimaVenda,
-  ] = useState<{
-    vendaId: string;
-    numero: number;
-    totalCentavos: number;
-    fiscal: FiscalUltimaVenda | null;
-    avisoGaveta?: string | null;
-    avisoModalidade?: string | null;
-    avisoHomologacao?: string | null;
+  ] = useState<ResumoVendaConcluida | null>(null);
+  // Venda cujo resumo está aberto. As respostas atrasadas conferem por aqui se
+  // ainda falam da venda que o operador está vendo.
+  const vendaNaTelaRef = useRef<string | null>(null);
+  const [andamentoPosVenda, setAndamentoPosVenda] = useState<AndamentoPosVenda | null>(null);
+  const viasTefDaVendaRef = useRef<{ vendaId: string; vias: ViasTefVenda } | null>(null);
+  const [vendaAnterior, setVendaAnterior] = useState<ResumoVendaConcluida | null>(null);
+  const [pendenciasPosVenda, setPendenciasPosVenda] = useState<PendenciaPosVenda[]>([]);
+  const detectorResumoRef = useRef(detectorScannerVazio());
+  const resumoRef = useRef<HTMLDivElement>(null);
+
+  // A conexão caiu durante a gravação: a venda fica congelada até o servidor
+  // responder, porque só o mesmo conteúdo com a mesma chave evita duplicar.
+  const vendaIncertaRef = useRef(false);
+  const [vendaIncerta, setVendaIncerta] = useState(false);
+  // Carrinho que já virou venda. Um clique atrasado com a tela antiga para aqui.
+  const carrinhoVendidoRef = useRef<ItemCarrinho[] | null>(null);
+  const detectorPagamentoRef = useRef(detectorScannerVazio());
+  const pagamentoAntesDaLeituraRef = useRef<{
+    pagamentos: PagamentoDigitado[];
+    dinheiroAutomatico: boolean;
   } | null>(null);
+  const [indiceCliente, setIndiceCliente] = useState(0);
+  const autorizarConectorRef = useRef(
+    criarAutorizacaoConector(autorizarUsoConectorImpressaoAction)
+  );
 
   const [avisoPagamento, setAvisoPagamento] = useState<string | null>(null);
 
@@ -927,6 +1017,42 @@ export function PdvShell({
     buscaRef.current?.focus();
   }, []);
 
+  // Ao fechar o pagamento ou o resumo, o leitor já encontra o campo de busca.
+  const telaCoberta = modalPagamento || Boolean(ultimaVenda);
+  const telaCobertaAntesRef = useRef(false);
+  useLayoutEffect(() => {
+    if (telaCobertaAntesRef.current && !telaCoberta) {
+      buscaRef.current?.focus();
+    }
+    telaCobertaAntesRef.current = telaCoberta;
+  }, [telaCoberta]);
+
+  const vendaNaTelaId = ultimaVenda?.vendaId ?? null;
+  useLayoutEffect(() => {
+    if (vendaNaTelaId) {
+      detectorResumoRef.current = detectorScannerVazio();
+      resumoRef.current?.focus();
+    }
+  }, [vendaNaTelaId]);
+
+  // Pede a conferência do plano antes da primeira venda, fora do caminho dela.
+  useEffect(() => {
+    if (conectorLiberado) {
+      autorizarConectorRef.current().catch(() => undefined);
+    }
+  }, [conectorLiberado]);
+
+  useEffect(() => {
+    if (!vendaIncerta && !capturaTef && !isPending) {
+      return;
+    }
+    function avisarSaida(event: BeforeUnloadEvent) {
+      event.preventDefault();
+    }
+    window.addEventListener("beforeunload", avisarSaida);
+    return () => window.removeEventListener("beforeunload", avisarSaida);
+  }, [vendaIncerta, capturaTef, isPending]);
+
   useEffect(() => {
     const status = pixGeranet?.status;
     if (status === "pendente") {
@@ -968,12 +1094,182 @@ export function PdvShell({
     });
   }, []);
 
+  async function atualizarCatalogo() {
+    const leitura = ++leituraCatalogoRef.current;
+    try {
+      const resposta = await fetch("/api/pdv/catalogo", { cache: "no-store" });
+      const corpo = (await resposta.json()) as {
+        ok?: boolean;
+        produtos?: Produto[];
+        clientes?: Cliente[];
+      };
+      // Uma venda mais nova já baixou o estoque local: esta leitura é antiga.
+      if (
+        !resposta.ok ||
+        corpo.ok !== true ||
+        leitura !== leituraCatalogoRef.current
+      ) {
+        return;
+      }
+      if (Array.isArray(corpo.produtos)) {
+        setProdutos(corpo.produtos);
+      }
+      if (Array.isArray(corpo.clientes)) {
+        setClientes(corpo.clientes);
+      }
+    } catch {
+      // A próxima venda tenta de novo. O servidor confere o estoque de toda forma.
+    }
+  }
+
+  function anotarPendencia(
+    venda: Pick<ResumoVendaConcluida, "vendaId" | "numero">,
+    texto: string
+  ) {
+    setPendenciasPosVenda((atual) =>
+      registrarPendenciaPosVenda(atual, {
+        vendaId: venda.vendaId,
+        numero: venda.numero,
+        texto,
+      })
+    );
+  }
+
+  /** Única saída do resumo: botão, teclado, leitor e fechamento automático. */
+  function iniciarNovaVenda() {
+    if (bloqueioFinanceiroRef.current) {
+      return false;
+    }
+    if (ultimaVenda) {
+      setVendaAnterior(ultimaVenda);
+    }
+    vendaNaTelaRef.current = null;
+    setUltimaVenda(null);
+    setAndamentoPosVenda(null);
+    geracaoImpressaoRef.current += 1;
+    setImpressaoPos({
+      vendaId: null,
+      status: "idle",
+      erro: null,
+      mensagem: null,
+      destino: { tipo: "nenhum" },
+    });
+    setBusca("");
+    setQuantidadeDigitada("1");
+    detectorScannerRef.current = detectorScannerVazio();
+    return true;
+  }
+
+  async function imprimirViasTef(
+    vendaId: string,
+    vias: ViasTefVenda,
+    tentarNovamente = false
+  ): Promise<{ estado: EstadoImpressaoVenda; erro: string | null }> {
+    const viasAuto = viasAutomaticasTef(preferenciaTef);
+    if (!viasAuto.cliente && !viasAuto.estabelecimento) {
+      return { estado: "nao_solicitada", erro: null };
+    }
+    if (!conectorLiberado) {
+      return { estado: "nao_impressa", erro: MENSAGEM_CONECTOR_NAO_CONTRATADO };
+    }
+    const configRecibo = configDoTipo(configsImpressao, "recibo");
+    const papelTef = preferenciaTef.cadastrada
+      ? preferenciaTef.papel
+      : configRecibo.papel === "58mm"
+        ? "58mm"
+        : "80mm";
+    const impressoraTef = preferenciaTef.cadastrada && preferenciaTef.impressoraNome
+      ? preferenciaTef.impressoraNome
+      : configRecibo.impressoraNome;
+    const resultado = await executarImpressaoComprovantesTef({
+      empresaId,
+      vendaId,
+      status: "confirmada",
+      pagamentoRecebido: true,
+      transacaoConfirmada: true,
+      viaEstabelecimento: vias.viaEstabelecimento,
+      viaCliente: vias.viaCliente,
+      imprimirViaCliente: viasAuto.cliente,
+      imprimirViaEstabelecimento: viasAuto.estabelecimento,
+      tentarNovamente,
+      rede: vias.rede,
+      quando: vias.quando,
+      ler: () => lerFilaImpressaoPdv(armazenamentoImpressaoPdv()),
+      gravar: (fila) => gravarFilaImpressaoPdv(fila, armazenamentoImpressaoPdv()),
+      emCurso: impressoesEmCursoPdv,
+      agora: () => new Date().toISOString(),
+      imprimirVia: async (via) => {
+        const pdf = gerarPdfSimples({
+          papel: papelTef,
+          linhas: via.linhas,
+        });
+        let binario = "";
+        for (let i = 0; i < pdf.length; i += 0x8000) {
+          binario += String.fromCharCode(...pdf.subarray(i, i + 0x8000));
+        }
+        const enviado = await imprimirPdfNoUltraPdvConector({
+          pdfBase64: btoa(binario),
+          tipoDocumento: via.documento,
+          papel: papelTef,
+          copias: 1,
+          impressora: impressoraTef,
+          autorizar: autorizarConectorRef.current,
+        });
+        return enviado.ok ? { ok: true } : { ok: false, erro: enviado.erro };
+      },
+    });
+    return resultado.impresso
+      ? { estado: "aceita", erro: null }
+      : {
+          estado: "falhou",
+          erro: resultado.motivo || "Não foi possível imprimir o comprovante do cartão.",
+        };
+  }
+
+  async function reimprimirViasTef() {
+    const guardadas = viasTefDaVendaRef.current;
+    if (!guardadas || vendaNaTelaRef.current !== guardadas.vendaId) {
+      return;
+    }
+    setAndamentoPosVenda((atual) =>
+      atual?.vendaId === guardadas.vendaId
+        ? { ...atual, tef: "em_andamento", erroTef: null }
+        : atual
+    );
+    const vias = await imprimirViasTef(guardadas.vendaId, guardadas.vias, true);
+    setAndamentoPosVenda((atual) =>
+      atual?.vendaId === guardadas.vendaId
+        ? { ...atual, tef: vias.estado, erroTef: vias.erro }
+        : atual
+    );
+  }
+
+  /** Recibo ou DANFE pedido pelo operador no resumo. */
+  function imprimirNoResumo() {
+    const venda = ultimaVenda;
+    if (
+      !venda ||
+      venda.fiscal?.emitindo ||
+      andamentoPosVenda?.comercial === "em_andamento"
+    ) {
+      return;
+    }
+    const registrar = (comercial: EstadoImpressaoVenda) =>
+      setAndamentoPosVenda((atual) =>
+        atual?.vendaId === venda.vendaId ? { ...atual, comercial } : atual
+      );
+    registrar("em_andamento");
+    tentarImpressaoPosVenda(venda.vendaId, venda.fiscal, true).then(registrar, () =>
+      registrar("falhou")
+    );
+  }
+
   async function conduzirTrabalhoImpressao(
     trabalho: TrabalhoImpressaoPdv,
     destino: DestinoImpressaoAutomatica,
     fiscal: FiscalUltimaVenda | null,
     relogio: ReturnType<typeof criarCronometroFinalizacao> | null
-  ) {
+  ): Promise<EstadoImpressaoVenda> {
     const geracao = geracaoImpressaoRef.current;
     function publicar(proximo: {
       vendaId: string | null;
@@ -1006,6 +1302,7 @@ export function PdvShell({
           forcar: true,
           conectorPermitido: conectorLiberado,
           medicao: relogio,
+          autorizar: autorizarConectorRef.current,
         });
         if ("pulou" in resultado && resultado.pulou) {
           pulou = true;
@@ -1031,10 +1328,7 @@ export function PdvShell({
         };
       },
     });
-    if (!registrado.aplicado) {
-      return false;
-    }
-    if (pulou || registrado.trabalho.estado === "concluido") {
+    if (pulou || registrado.saiu) {
       publicar({
         vendaId: trabalho.vendaId,
         status: pulou ? "idle" : "ok",
@@ -1042,27 +1336,34 @@ export function PdvShell({
         mensagem: pulou ? null : mensagemOk,
         destino,
       });
-      return !pulou;
+      return estadoDaImpressao({ ok: true, pulou });
     }
     publicar({
       vendaId: trabalho.vendaId,
       status: "falha",
-      erro: registrado.trabalho.erro,
+      erro: registrado.erroEnvio,
       mensagem: null,
       destino,
     });
-    return false;
+    return estadoDaImpressao({ ok: false });
   }
 
   async function tentarImpressaoPosVenda(
     vendaId: string,
     fiscal: FiscalUltimaVenda | null,
-    forcar = false,
+    pedidoPeloOperador = false,
     relogio: ReturnType<typeof criarCronometroFinalizacao> | null = null,
     suprimirReciboComercial = false
-  ) {
+  ): Promise<EstadoImpressaoVenda> {
+    const destino = decidirDocumentoImpressao({ vendaId, fiscal });
+    if (destino.tipo !== "danfe_nfce" && destino.tipo !== "recibo") {
+      return "nao_impressa";
+    }
+    if (suprimirReciboComercial && destino.tipo === "recibo") {
+      return "nao_solicitada";
+    }
     if (!conectorLiberado) {
-      if (forcar) {
+      if (vendaNaTelaRef.current === vendaId) {
         setImpressaoPos({
           vendaId,
           status: "falha",
@@ -1071,22 +1372,7 @@ export function PdvShell({
           destino: { tipo: "nenhum" },
         });
       }
-      return false;
-    }
-
-    const destino = forcar
-      ? decidirDocumentoImpressao({ vendaId, fiscal })
-      : decidirDestinoImpressaoAutomatica({
-          configs: configsImpressao,
-          vendaId,
-          fiscal,
-          conectorPermitido: true,
-        });
-    if (destino.tipo !== "danfe_nfce" && destino.tipo !== "recibo") {
-      return false;
-    }
-    if (suprimirReciboComercial && destino.tipo === "recibo") {
-      return false;
+      return "nao_impressa";
     }
 
     const pedido = {
@@ -1097,11 +1383,11 @@ export function PdvShell({
     };
     const armazenamento = armazenamentoImpressaoPdv();
     const fila = lerFilaImpressaoPdv(armazenamento);
-    const enfileirado = forcar
+    const enfileirado = pedidoPeloOperador
       ? solicitarReimpressao(fila, pedido)
       : enfileirarImpressaoAutomatica(fila, pedido);
     if (!enfileirado.iniciar || !enfileirado.trabalho) {
-      return false;
+      return "nao_impressa";
     }
     gravarFilaImpressaoPdv(enfileirado.fila, armazenamento);
     return conduzirTrabalhoImpressao(enfileirado.trabalho, destino, fiscal, relogio);
@@ -1135,6 +1421,28 @@ export function PdvShell({
       void conduzirTrabalhoImpressao(trabalho, destino, null, null);
     }
   }, [configsImpressao, conectorLiberado]);
+
+  // O resumo fecha sozinho assim que tudo o que foi pedido terminou bem. Não há
+  // espera fixa: quem decide é a resposta da impressora e da NFC-e.
+  useEffect(() => {
+    if (
+      !ultimaVenda ||
+      !andamentoPosVenda ||
+      andamentoPosVenda.vendaId !== ultimaVenda.vendaId
+    ) {
+      return;
+    }
+    const encerramento = decidirEncerramentoPosVenda({
+      imprimirMarcado: andamentoPosVenda.imprimirMarcado,
+      bloqueioFinanceiro: andamentoPosVenda.bloqueioFinanceiro,
+      fiscal: estadoFiscalDaVenda(ultimaVenda.fiscal),
+      impressaoComercial: andamentoPosVenda.comercial,
+      impressaoTef: andamentoPosVenda.tef,
+    });
+    if (encerramento.acao === "fechar") {
+      iniciarNovaVenda();
+    }
+  }, [ultimaVenda, andamentoPosVenda]);
 
   useEffect(() => {
     if (!toastPdv) {
@@ -1543,6 +1851,37 @@ export function PdvShell({
     outrosPagamentosCentavos: totalInformado - valorPixInformado,
   });
 
+  /**
+   * Com o pinpad em uso, a gravação em curso ou a venda sem confirmação, o
+   * conteúdo da venda não pode mudar.
+   */
+  function vendaCongelada() {
+    return (
+      isPending ||
+      tefLockRef.current ||
+      capturaTefRef.current !== null ||
+      vendaIncertaRef.current
+    );
+  }
+
+  /**
+   * O estado do cartão pertence a uma venda só. O pagamento confirmado não é
+   * apagado aqui: só a venda gravada o encerra.
+   */
+  function limparEstadoTefDaVenda() {
+    capturaTefRef.current = null;
+    setCapturaTef(null);
+    autoMenuRef.current = "";
+    tefMotorConfirmadoRef.current = null;
+    comprovantesTefRef.current = null;
+    cobrancaProducaoRef.current = false;
+    setEstadoConclusaoTef("");
+    setEstadosVendaTef([]);
+    setCartaoManualConfirmado(false);
+    setAvisoPagamento(null);
+    setCodigoErroPagamento("");
+  }
+
   function invalidarCheckout() {
     idempotencyRef.current =
       null;
@@ -1822,9 +2161,11 @@ export function PdvShell({
       valor >
       subtotalCentavos
     ) {
-      window.alert(
-        "O desconto não pode ser maior que o subtotal."
-      );
+      setToastPdv("O desconto não pode ser maior que o subtotal.");
+      return;
+    }
+    if (vendaCongelada()) {
+      setModalDesconto(false);
       return;
     }
 
@@ -1888,6 +2229,10 @@ export function PdvShell({
   }
 
   function abrirCliente(contexto: ContextoClientePdv = "manual") {
+    if (vendaCongelada()) {
+      return;
+    }
+    setIndiceCliente(0);
     setContextoCliente(contexto);
     setModalCliente(true);
   }
@@ -1911,7 +2256,7 @@ export function PdvShell({
   }
 
   function abrirPagamento() {
-    if (!caixaAberto) {
+    if (!caixaAberto || ultimaVenda) {
       return;
     }
 
@@ -1925,8 +2270,23 @@ export function PdvShell({
       null
     );
     setAvisoPagamento(null);
+    // Recusa ou cancelamento de antes não acompanha um novo pagamento. Operação
+    // sem resultado definitivo continua bloqueando.
+    if (
+      !vendaCongelada() &&
+      !bloqueioFinanceiroRef.current &&
+      !pagamentoTefConfirmadoRef.current &&
+      (estadoConclusaoTef === "" ||
+        estadoConclusaoTef === "recusada" ||
+        estadoConclusaoTef === "cancelada")
+    ) {
+      limparEstadoTefDaVenda();
+    }
+    detectorPagamentoRef.current = detectorScannerVazio();
+    pagamentoAntesDaLeituraRef.current = null;
 
     if (pagamentos.length === 0 && formasPagas.length > 0) {
+      preenchimentoRef.current = null;
       const abertura = pagamentosAberturaPdv({
         formas: formasPagas,
         totalCentavos,
@@ -1993,30 +2353,53 @@ export function PdvShell({
             ? formaDebitoTef?.id
             : formaCreditoTef?.id;
     if (!id) return;
-    selecionarFormaPagamento(id);
+    selecionarFormaPagamento(id, true);
   }
 
-  function selecionarFormaPagamento(formaId: string) {
+  function selecionarFormaPagamento(formaId: string, trocarForma = false) {
     const forma = formasPagamento.find((item) => item.id === formaId);
-    if (ehFormaPix(forma ?? null) && !pixHabilitado) {
+    if ((ehFormaPix(forma ?? null) && !pixHabilitado) || vendaCongelada()) {
       return;
     }
     setFormaSelecionadaId(formaId);
     substituirDigitoRef.current = true;
+    // Cobrança PIX já gerada não é trocada por atalho: o operador a cancela antes.
+    // Tab e setas só passam pelas formas; quem troca o valor de lugar é o atalho.
+    const podeTrocar = trocarForma && !pixLocal && !pixGeranet && !usarFiado;
+    const semPreenchimento = podeTrocar
+      ? liberarPreenchimentoPdv({
+          pagamentos,
+          preenchimento: preenchimentoRef.current,
+          formaPagamentoId: formaId,
+        })
+      : pagamentos;
+    const base =
+      podeTrocar
+        ? liberarFormaUnicaPdv({
+            pagamentos: semPreenchimento,
+            totalCentavos,
+            formaPagamentoId: formaId,
+          })
+        : semPreenchimento;
     const preenchido = preencherRestanteAoSelecionarPdv({
       formas: formasPagas,
-      pagamentos,
+      pagamentos: base,
       totalCentavos,
       dinheiroAutomatico,
       formaPagamentoId: formaId,
     });
     setDinheiroAutomatico(preenchido.dinheiroAutomatico);
     setPagamentos(preenchido.pagamentos);
+    const antes = base.find((item) => item.formaPagamentoId === formaId);
+    const depois = preenchido.pagamentos.find((item) => item.formaPagamentoId === formaId);
+    if (depois && depois.valorTexto !== antes?.valorTexto) {
+      preenchimentoRef.current = depois;
+    }
     requestAnimationFrame(() => focarValorPagamento(formaId));
   }
 
   function alternarFiado(marcado: boolean) {
-    if (!formaFiado || !podeFiado) {
+    if (!formaFiado || !podeFiado || vendaCongelada()) {
       return;
     }
 
@@ -2033,19 +2416,32 @@ export function PdvShell({
     }
 
     setUsarFiado(marcado);
-
-    if (decisao === "ativar") {
-      usarRestante(formaFiado.id);
-      return;
-    }
-
-    atualizarPagamento(formaFiado.id, "");
+    invalidarCheckout();
+    setPagamentos((atual) =>
+      alternarFiadoPdv({
+        formas: formasPagas,
+        pagamentos: marcado
+          ? liberarFormaUnicaPdv({
+              pagamentos: atual,
+              totalCentavos,
+              formaPagamentoId: formaFiado.id,
+            })
+          : atual,
+        totalCentavos,
+        dinheiroAutomatico,
+        fiadoId: formaFiado.id,
+        marcado,
+      })
+    );
   }
 
   function atualizarPagamento(
     formaPagamentoId: string,
     valorTexto: string
   ) {
+    if (vendaCongelada()) {
+      return;
+    }
     const forma = formasPagamento.find((item) => item.id === formaPagamentoId);
     if (ehFormaPix(forma ?? null) && !pixHabilitado) {
       setErroPagamento(MENSAGEM_CONFIGURE_PIX);
@@ -2268,6 +2664,9 @@ export function PdvShell({
     if (!caixaAberto) {
       return;
     }
+    if (carrinhoVendidoRef.current === carrinho) {
+      return;
+    }
 
     setErroPagamento(
       null
@@ -2462,6 +2861,8 @@ export function PdvShell({
           true
         );
         let pdvLiberado = false;
+        let vendaGravada = false;
+        let cobrancaIniciada = false;
         let manterBloqueioFinanceiro = false;
         let suprimirNfceTef = false;
         const ambienteConclusao = classificarAmbienteDaConclusao({
@@ -2620,6 +3021,7 @@ export function PdvShell({
                 : "A homologação já confirmou a operação. Nenhuma nova cobrança foi iniciada.",
             ]);
           } else {
+          cobrancaIniciada = true;
           let resultadoMotor = proximaCobranca.acao === "confirmar"
             ? await cobrarPeloMotorCsharp({
                 origem: origemMotor,
@@ -2758,7 +3160,7 @@ export function PdvShell({
         }
 
         let indiceCartaoTef = 0;
-        const resultado =
+        const gravacao =
           await relogio.medir("persistencia_venda", "supabase", () =>
             finalizarVendaPdv(
             {
@@ -2840,7 +3242,23 @@ export function PdvShell({
               correlacao,
             }
             )
-          );
+          ).catch((error: unknown) => {
+            // Sessão encerrada redireciona pelo próprio Next.
+            unstable_rethrow(error);
+            return null;
+          });
+
+        // Sem resposta, a venda pode existir. Carrinho, pagamentos e chave ficam
+        // como estão: a nova tentativa envia a mesma venda e o banco a devolve.
+        if (!gravacao || (!gravacao.ok && gravacao.codigo === "RESULTADO_INCERTO")) {
+          vendaIncertaRef.current = true;
+          setVendaIncerta(true);
+          setErroPagamento(MENSAGEM_VENDA_VERIFICAR_PDV);
+          return;
+        }
+        const resultado = gravacao;
+        vendaIncertaRef.current = false;
+        setVendaIncerta(false);
 
         if (!resultado.ok) {
           if (cobrancasTef.length > 0 && origemTef && !tefMotorConfirmadoRef.current) {
@@ -2881,37 +3299,12 @@ export function PdvShell({
           }
         }
 
+        const vendaId = resultado.vendaId;
+        const houveMotor = tefMotorConfirmadoRef.current !== null;
         const pagamentosDaVenda = parcelasVenda;
-        let avisoGaveta: string | null = null;
-        if (
-          deveAbrirGavetaAposVenda({
-            configAtiva: abrirGavetaAposVendaDinheiro,
-            pagamentos: pagamentosDaVenda,
-          })
-        ) {
-          try {
-            const gaveta = await relogio.medir("gaveta", "impressao", () =>
-              executarAberturaGaveta({
-                origem: "venda",
-                vendaId: resultado.vendaId,
-                exigirCaixaAberto: false,
-              })
-            );
-            if (!gaveta.ok) {
-              avisoGaveta = MENSAGEM_GAVETA_VENDA_SEM_ABRIR;
-            }
-          } catch {
-            avisoGaveta = MENSAGEM_GAVETA_VENDA_SEM_ABRIR;
-          }
-        }
-
-        if (avisoTef) {
-          avisoGaveta = [avisoGaveta, avisoTef].filter(Boolean).join("\n");
-        }
-
         const emissaoFiscal = decidirEmissaoAposConfirmacao({
           emitirAutomatico: Boolean(emitirNfceAutomaticoPdv),
-          temMotor: tefMotorConfirmadoRef.current !== null,
+          temMotor: houveMotor,
           supressaoLocal: suprimirNfceTef,
           ambienteLocal: ambienteConclusao,
           supressaoServidor: resultado.suprimirNfceComercial === true,
@@ -2920,29 +3313,64 @@ export function PdvShell({
             : "",
         });
         const suprimirNfce = !emissaoFiscal.emitir;
+        let avisoHomologacao: string | null = null;
+        if (!emissaoFiscal.emitir) {
+          avisoHomologacao = emissaoFiscal.avisoHomologacao
+            ? "A homologação confirmou a operação. A NFC-e comercial não foi emitida."
+            : null;
+        }
+        const houveTef = cobrancasTef.length > 0 || houveMotor;
+        const confirmacaoLiberada = resultado.tefConfirmacaoLiberada === true || houveMotor;
+        const bloqueioFinanceiro = confirmacaoFinanceiraPendente({
+          houveTef,
+          confirmacaoLiberada,
+          confirmacaoOk: !avisoTef,
+        });
+        if (bloqueioFinanceiro) {
+          manterBloqueioFinanceiro = true;
+          bloqueioFinanceiroRef.current =
+            avisoTef ||
+            "A confirmação financeira ainda está pendente. Não inicie outra cobrança.";
+        }
+
+        // Daqui em diante a venda existe. Gaveta, NFC-e e papel correm fora desta
+        // transição, sempre ligados a este vendaId.
+        vendaGravada = true;
+        const viasDaVenda = viasTefDestaVenda;
+        viasTefDaVendaRef.current = viasDaVenda ? { vendaId, vias: viasDaVenda } : null;
         const inicioVisual = performance.now();
-        setUltimaVenda({
-          vendaId:
-            resultado.vendaId,
+        const venda: ResumoVendaConcluida = {
+          vendaId,
           numero:
             resultado.numero,
           totalCentavos:
             resultado.valorTotalCentavos,
-                fiscal: emissaoFiscal.emitir
-            ? {
+          trocoCentavos,
+          fiscal: suprimirNfce
+            ? null
+            : {
                 emitindo: true,
                 kind: null,
                 status: null,
                 mensagem: "Emitindo NFC-e...",
                 emissaoId: null,
                 danfeDisponivel: false,
-              }
-            : null,
-          avisoHomologacao: emissaoFiscal.avisoHomologacao
-            ? "A homologação confirmou a operação. A NFC-e comercial não foi emitida."
-            : null,
-          avisoGaveta,
+              },
+          avisoHomologacao,
+          avisoGaveta: avisoTef,
           avisoModalidade: avisoAutorizacao,
+        };
+        vendaNaTelaRef.current = vendaId;
+        carrinhoVendidoRef.current = carrinho;
+        setUltimaVenda(venda);
+        setVendaAnterior(null);
+        setAndamentoPosVenda({
+          vendaId,
+          imprimirMarcado: imprimirApos,
+          bloqueioFinanceiro,
+          comercial: imprimirApos ? "em_andamento" : "nao_solicitada",
+          tef: houveMotor ? "em_andamento" : "nao_solicitada",
+          erroTef: null,
         });
         geracaoImpressaoRef.current += 1;
         setImpressaoPos({
@@ -2953,6 +3381,11 @@ export function PdvShell({
           destino: { tipo: "nenhum" },
         });
 
+        const vendidos = carrinho.map((item) => ({
+          produtoId: item.produtoId,
+          quantidade: item.quantidade,
+        }));
+        setProdutos((atual) => baixarEstoqueLocal(atual, vendidos));
         setCarrinho([]);
         setCatalogoPedidoId(null);
         setPedidoObservacao(null);
@@ -2972,13 +3405,15 @@ export function PdvShell({
         setCpfNaNotaAtivo(false);
         setCpfNaNota("");
         setUsarDocumentoClienteNaNota(true);
+        setBusca("");
+        setQuantidadeDigitada("1");
         setModalPagamento(
           false
         );
         setErroPagamento(
           null
         );
-        relogio.definirVenda(resultado.vendaId);
+        relogio.definirVenda(vendaId);
         relogio.marcar(
           "atualizacao_visual",
           "interface",
@@ -2990,144 +3425,186 @@ export function PdvShell({
           null;
         chavesTefRef.current = {};
         pagamentoTefConfirmadoRef.current = false;
+        limparEstadoTefDaVenda();
         limparTentativaMotor(sessionStorage);
-        capturaTefRef.current = null;
+        void atualizarCatalogo();
 
-        let fiscalParaImpressao: FiscalUltimaVenda | null = null;
-        if (!emissaoFiscal.emitir) {
-          fiscalParaImpressao = null;
-        }
-        if (emissaoFiscal.emitir) {
-          const fiscal = await relogio.medir("nfce_emissao", "nfce", () =>
-            chamarEmissaoNfceVenda({
-              vendaId: resultado.vendaId,
-              ambiente: ambienteFiscal === 1 ? 1 : 2,
-              correlacao,
-            }).catch(() => ({
-              ok: false,
-              autorizada: false,
-              status: "erro",
-              mensagem: "A NFC-e não foi emitida. O pagamento permanece na venda e a emissão pode ser recuperada.",
-              emissaoId: null,
-              serie: null,
-              numero: null,
-              kind: "erro" as const,
-            }))
-          );
-          const falhaFiscal = fiscal.autorizada ? null : decidirFalhaFiscalMotor();
-          if (falhaFiscal?.repetirCobranca) {
-            setErroPagamento("A emissão fiscal falhou, mas o pagamento confirmado não será repetido.");
+        const abrirGavetaDaVenda = async () => {
+          let avisoGaveta: string | null = null;
+          try {
+            const gaveta = await relogio.medir("gaveta", "impressao", () =>
+              executarAberturaGaveta({
+                origem: "venda",
+                vendaId,
+                exigirCaixaAberto: false,
+              })
+            );
+            if (!gaveta.ok) {
+              avisoGaveta = MENSAGEM_GAVETA_VENDA_SEM_ABRIR;
+            }
+          } catch {
+            avisoGaveta = MENSAGEM_GAVETA_VENDA_SEM_ABRIR;
           }
-          const danfeDisponivel =
-            fiscal.kind === "autorizada" && Boolean(fiscal.emissaoId);
-          fiscalParaImpressao = {
-            emitindo: false,
-            kind: fiscal.kind,
-            status: fiscal.status,
-            mensagem: fiscal.mensagem,
-            emissaoId: fiscal.emissaoId,
-            danfeDisponivel,
-          };
-          setUltimaVenda((atual) =>
-            atual && atual.vendaId === resultado.vendaId
-              ? {
-                  ...atual,
-                  fiscal: fiscalParaImpressao,
-                }
-              : atual
+          if (avisoGaveta) {
+            setUltimaVenda((atual) =>
+              atual?.vendaId === vendaId ? { ...atual, avisoGaveta } : atual
+            );
+            setToastPdv(avisoGaveta);
+          }
+        };
+
+        const registrarAndamento = (mudanca: Partial<AndamentoPosVenda>) =>
+          setAndamentoPosVenda((atual) =>
+            atual?.vendaId === vendaId ? { ...atual, ...mudanca } : atual
           );
-        }
 
-        const plano = planejarPosVenda({
-          houveTef: cobrancasTef.length > 0 || tefMotorConfirmadoRef.current !== null,
-          confirmacaoLiberada: resultado.tefConfirmacaoLiberada === true || tefMotorConfirmadoRef.current !== null,
-          confirmacaoOk: !avisoTef,
-          emitirNfce: emissaoFiscal.emitir,
-          nfceAutorizada:
-            fiscalParaImpressao?.kind === "autorizada" &&
-            fiscalParaImpressao.status === "autorizada",
-          documentoDisponivel: Boolean(
-            fiscalParaImpressao?.danfeDisponivel && fiscalParaImpressao.emissaoId
-          ),
-        });
-        if (!plano.liberarCaixa) {
-          manterBloqueioFinanceiro = true;
-          bloqueioFinanceiroRef.current =
-            avisoTef ||
-            "A confirmação financeira ainda está pendente. Não inicie outra cobrança.";
-        }
-        const corrida = iniciarImpressaoSemBloquear({
-          liberarCaixa: plano.liberarCaixa,
-          aoLiberar: () => {
-            pdvLiberado = true;
-          },
-          imprimir: plano.imprimirEmSegundoPlano
-            ? () =>
-                tentarImpressaoPosVenda(
-                  resultado.vendaId,
-                  fiscalParaImpressao,
-                  imprimirApos,
-                  relogio,
-                  Boolean(viasTefDestaVenda) && !permitirReciboComercialNaVendaTef(preferenciaTef)
-                )
-            : null,
-        });
-        void corrida.impressao;
-        if (viasTefDestaVenda && conectorLiberado) {
-          const configRecibo = configDoTipo(configsImpressao, "recibo");
-          const viasAuto = viasAutomaticasTef(preferenciaTef);
-          const papelTef = preferenciaTef.cadastrada
-            ? preferenciaTef.papel
-            : configRecibo.papel === "58mm"
-              ? "58mm"
-              : "80mm";
-          const impressoraTef = preferenciaTef.cadastrada && preferenciaTef.impressoraNome
-            ? preferenciaTef.impressoraNome
-            : configRecibo.impressoraNome;
-          void executarImpressaoComprovantesTef({
-            empresaId,
-            vendaId: resultado.vendaId,
-            status: "confirmada",
-            pagamentoRecebido: true,
-            transacaoConfirmada: true,
-            viaEstabelecimento: viasTefDestaVenda.viaEstabelecimento,
-            viaCliente: viasTefDestaVenda.viaCliente,
-            imprimirViaCliente: viasAuto.cliente,
-            imprimirViaEstabelecimento: viasAuto.estabelecimento,
-            rede: viasTefDestaVenda.rede,
-            quando: viasTefDestaVenda.quando,
-            ler: () => lerFilaImpressaoPdv(armazenamentoImpressaoPdv()),
-            gravar: (fila) => gravarFilaImpressaoPdv(fila, armazenamentoImpressaoPdv()),
-            emCurso: impressoesEmCursoPdv,
-            agora: () => new Date().toISOString(),
-            imprimirVia: async (via) => {
-              const pdf = gerarPdfSimples({
-                papel: papelTef,
-                linhas: via.linhas,
-              });
-              let binario = "";
-              for (let i = 0; i < pdf.length; i += 0x8000) {
-                binario += String.fromCharCode(...pdf.subarray(i, i + 0x8000));
-              }
-              const enviado = await imprimirPdfNoUltraPdvConector({
-                pdfBase64: btoa(binario),
-                tipoDocumento: via.documento,
-                papel: papelTef,
-                copias: 1,
-                impressora: impressoraTef,
-              });
-              return enviado.ok ? { ok: true } : { ok: false, erro: enviado.erro };
-            },
+        const acompanharPosVenda = async () => {
+          let fiscalParaImpressao: FiscalUltimaVenda | null = null;
+          if (emissaoFiscal.emitir) {
+            const fiscal = await relogio.medir("nfce_emissao", "nfce", () =>
+              chamarEmissaoNfceVenda({
+                vendaId,
+                ambiente: ambienteFiscal === 1 ? 1 : 2,
+                correlacao,
+              }).catch(() => ({
+                ok: false,
+                autorizada: false,
+                status: "erro",
+                mensagem: "A NFC-e não foi emitida. O pagamento permanece na venda e a emissão pode ser recuperada.",
+                emissaoId: null,
+                serie: null,
+                numero: null,
+                kind: "erro" as const,
+              }))
+            );
+            const falhaFiscal = fiscal.autorizada ? null : decidirFalhaFiscalMotor();
+            const danfeDisponivel =
+              fiscal.kind === "autorizada" && Boolean(fiscal.emissaoId);
+            fiscalParaImpressao = {
+              emitindo: false,
+              kind: fiscal.kind,
+              status: fiscal.status,
+              mensagem: falhaFiscal?.repetirCobranca
+                ? "A emissão fiscal falhou, mas o pagamento confirmado não será repetido."
+                : fiscal.mensagem,
+              emissaoId: fiscal.emissaoId,
+              danfeDisponivel,
+            };
+            const fiscalFinal = fiscalParaImpressao;
+            if (vendaNaTelaRef.current === vendaId) {
+              setUltimaVenda((atual) =>
+                atual && atual.vendaId === vendaId
+                  ? {
+                      ...atual,
+                      fiscal: fiscalFinal,
+                    }
+                  : atual
+              );
+            } else if (fiscal.kind !== "autorizada") {
+              anotarPendencia(venda, `NFC-e não autorizada. ${fiscal.mensagem}`.trim());
+            }
+          }
+
+          const plano = planejarPosVenda({
+            houveTef,
+            confirmacaoLiberada,
+            confirmacaoOk: !avisoTef,
+            emitirNfce: emissaoFiscal.emitir,
+            nfceAutorizada:
+              fiscalParaImpressao?.kind === "autorizada" &&
+              fiscalParaImpressao.status === "autorizada",
+            documentoDisponivel: Boolean(
+              fiscalParaImpressao?.danfeDisponivel && fiscalParaImpressao.emissaoId
+            ),
           });
-        }
+          const corrida = iniciarImpressaoSemBloquear({
+            liberarCaixa: plano.liberarCaixa,
+            aoLiberar: () => {
+              pdvLiberado = true;
+            },
+            imprimir: imprimirApos && plano.imprimirEmSegundoPlano
+              ? () =>
+                  tentarImpressaoPosVenda(
+                    vendaId,
+                    fiscalParaImpressao,
+                    false,
+                    relogio,
+                    Boolean(viasDaVenda) && !permitirReciboComercialNaVendaTef(preferenciaTef)
+                  )
+              : null,
+          });
+          const comercial =
+            (await corrida.impressao.catch(() => "falhou" as const)) ?? "nao_solicitada";
+          registrarAndamento({ comercial });
+          if (comercial === "falhou" && vendaNaTelaRef.current !== vendaId) {
+            anotarPendencia(
+              venda,
+              fiscalParaImpressao?.kind === "autorizada"
+                ? "O DANFE não foi impresso."
+                : "O recibo não foi impresso."
+            );
+          }
+        };
 
-        requestAnimationFrame(
-          () =>
-            buscaRef.current?.focus()
-        );
+        // O comprovante do cartão não depende do recibo, da NFC-e nem da opção
+        // Imprimir: segue só a configuração de vias do TEF.
+        const imprimirComprovantesDoCartao = async () => {
+          if (!houveMotor) {
+            return;
+          }
+          const vias = viasDaVenda
+            ? await imprimirViasTef(vendaId, viasDaVenda).catch(() => ({
+                estado: "falhou" as const,
+                erro: "Não foi possível imprimir o comprovante do cartão.",
+              }))
+            : {
+                estado: "nao_impressa" as const,
+                erro: "O comprovante do cartão não está nesta tela. Reimprima pelo menu TEF.",
+              };
+          registrarAndamento({ tef: vias.estado, erroTef: vias.erro });
+          if (vias.estado === "falhou" && vendaNaTelaRef.current !== vendaId) {
+            anotarPendencia(venda, "O comprovante do cartão não foi impresso.");
+          }
+        };
+
+        if (
+          deveAbrirGavetaAposVenda({
+            configAtiva: abrirGavetaAposVendaDinheiro,
+            pagamentos: pagamentosDaVenda,
+          })
+        ) {
+          void abrirGavetaDaVenda();
+        }
+        void Promise.allSettled([
+          acompanharPosVenda(),
+          imprimirComprovantesDoCartao(),
+        ]).then(() => relogio.publicarResumo(pdvLiberado));
+        } catch (error) {
+          unstable_rethrow(error);
+          console.error("[pdv] falha ao concluir a venda", error);
+          if (!vendaGravada) {
+            if (pagamentoTefConfirmadoRef.current) {
+              setEstadoConclusaoTef("confirmada");
+              setErroPagamento(
+                "O pagamento no cartão já foi aprovado, mas a venda ainda não foi registrada. Conclua de novo: nenhuma nova cobrança será feita."
+              );
+            } else if (cobrancaIniciada) {
+              setEstadoConclusaoTef("resultado_desconhecido");
+              setErroPagamento(
+                "O cartão ficou com resultado desconhecido. Use Recuperar operação TEF. Nenhuma nova cobrança foi iniciada."
+              );
+            } else {
+              setErroPagamento(
+                "Não foi possível concluir a venda. Nenhuma cobrança foi iniciada. Tente novamente."
+              );
+            }
+          }
         } finally {
-          relogio.publicarResumo(pdvLiberado);
-          if (pdvLiberado) {
+          if (!vendaGravada) {
+            relogio.publicarResumo(false);
+            // A venda ainda vai ser registrada: os comprovantes continuam com ela.
+            comprovantesTefRef.current ??= viasTefDestaVenda;
+          } else if (!manterBloqueioFinanceiro) {
             correlacaoFinalizacaoRef.current = null;
             marcoOperadorRef.current = null;
             bloqueioFinanceiroRef.current = null;
@@ -3210,6 +3687,8 @@ export function PdvShell({
             producao: cobrancaProducaoRef.current,
           });
         }
+        setEstadoConclusaoTef("confirmada");
+        setEstadosVendaTef(["Pagamento aprovado. Registrando a venda."]);
         concluirVenda();
         return;
       }
@@ -3261,6 +3740,13 @@ export function PdvShell({
   }
 
   function solicitarSaidaPagamento() {
+    if (vendaIncertaRef.current) {
+      setErroPagamento(MENSAGEM_VENDA_VERIFICAR_PDV);
+      return;
+    }
+    if (isPending) {
+      return;
+    }
     const navegacao = decidirNavegacaoPagamentoTef({
       fase: capturaTefRef.current?.fase ?? null,
       pagamentoConfirmado: pagamentoTefConfirmadoRef.current,
@@ -3330,9 +3816,64 @@ export function PdvShell({
   }, [modalPagamento, modalDesconto, modalCliente, formaSelecionadaId]);
 
   useEffect(() => {
+    /** Resumo aberto: nenhuma tecla alcança a venda que está por trás. */
+    function tecladoDoResumo(event: KeyboardEvent) {
+      const alvo = event.target instanceof HTMLElement ? event.target : null;
+      const detector = registrarTeclaBusca(
+        detectorResumoRef.current,
+        event.key,
+        event.timeStamp
+      );
+      detectorResumoRef.current = detector;
+      const acao = decidirTeclaResumoVenda({
+        tecla: event.key,
+        repetida: event.repeat,
+        comModificador: event.ctrlKey || event.altKey || event.metaKey,
+        focoEmBotao: Boolean(alvo?.closest("button, a")),
+        leituraEmCurso: pareceLeituraScanner(detector, event.timeStamp),
+        exigeAtencao: resumoExigeAtencao,
+        bloqueioFinanceiro: Boolean(bloqueioFinanceiroRef.current),
+      });
+
+      if (acao === "padrao") {
+        return;
+      }
+      if (acao === "nova-venda-digitando") {
+        // O campo de busca precisa existir para o teclado antes de a tecla ser
+        // escrita; por isso a tela é atualizada agora, e não depois.
+        flushSync(() => {
+          iniciarNovaVenda();
+        });
+        buscaRef.current?.focus();
+        detectorScannerRef.current = registrarTeclaBusca(
+          detectorScannerVazio(),
+          event.key,
+          event.timeStamp
+        );
+        return;
+      }
+      event.preventDefault();
+      if (acao === "nova-venda") {
+        iniciarNovaVenda();
+      } else if (acao === "imprimir") {
+        imprimirNoResumo();
+      }
+    }
+
     function teclado(
       event: KeyboardEvent
     ) {
+      if (caixaAberto && ultimaVenda) {
+        tecladoDoResumo(event);
+        return;
+      }
+
+      // Tecla presa não pode abrir o pagamento e já concluir a venda.
+      if (event.repeat && /^(F\d+|Enter|Escape)$/.test(event.key)) {
+        event.preventDefault();
+        return;
+      }
+
       if (!caixaAberto) {
         if (
           event.key === "F2" ||
@@ -3362,6 +3903,13 @@ export function PdvShell({
           alternarFiado(!usarFiado);
           return;
         }
+        if (event.key === "F9") {
+          event.preventDefault();
+          if (!isPending) {
+            setImprimirApos((atual) => !atual);
+          }
+          return;
+        }
         if (event.key === "F10") {
           event.preventDefault();
           if (!isPending) {
@@ -3389,8 +3937,26 @@ export function PdvShell({
         const noValor = Boolean(alvo?.closest("[data-pagamento-valor]"));
         const ids = formasOrdenadas.map((forma) => forma.id);
 
+        const detector = registrarTeclaBusca(
+          detectorPagamentoRef.current,
+          event.key,
+          event.timeStamp
+        );
+        detectorPagamentoRef.current = detector;
+        if (event.key.length === 1 && detector.charsNoBurst === 1) {
+          pagamentoAntesDaLeituraRef.current = { pagamentos, dinheiroAutomatico };
+        }
+
+        // Nas pontas da lista o Tab segue adiante: CPF na nota, Imprimir e
+        // Concluir também são alcançados sem mouse.
+        const ultimaPonta =
+          event.key === "Tab" &&
+          (!alvo?.closest("[data-pagamento-formas]") ||
+            formaSelecionadaId === (event.shiftKey ? ids[0] : ids[ids.length - 1]));
+
         if (
           !campoLivre &&
+          !ultimaPonta &&
           (event.key === "ArrowDown" ||
             event.key === "ArrowUp" ||
             event.key === "Tab")
@@ -3411,7 +3977,34 @@ export function PdvShell({
 
         if (!campoLivre && event.key === "Enter" && !alvo?.closest("button")) {
           event.preventDefault();
-          const proxima = formaAposNavegacaoPdv(ids, formaSelecionadaId, "proxima");
+          const leitura = pareceLeituraScanner(detector, event.timeStamp);
+          detectorPagamentoRef.current = detectorScannerVazio();
+          const acao = decidirEnterPagamento({
+            leituraScanner: leitura,
+            restanteCentavos,
+            podeConcluir:
+              !isPending &&
+              !capturaTefRef.current &&
+              totalCentavos > 0 &&
+              !avaliacaoPagamentos.bloqueado,
+          });
+          if (leitura) {
+            const antes = pagamentoAntesDaLeituraRef.current;
+            if (antes && !vendaCongelada()) {
+              setPagamentos(antes.pagamentos);
+              setDinheiroAutomatico(antes.dinheiroAutomatico);
+            }
+            setToastPdv("Código lido durante o pagamento. Os valores não mudaram.");
+            return;
+          }
+          if (acao === "concluir") {
+            concluirVenda();
+            return;
+          }
+          const proxima =
+            acao === "proxima-forma"
+              ? formaAposNavegacaoPdv(ids, formaSelecionadaId, "proxima")
+              : null;
           if (proxima) {
             selecionarFormaPagamento(proxima);
           }
@@ -3463,7 +4056,10 @@ export function PdvShell({
 
         if (
           carrinho.length >
-          0
+          0 &&
+          podeDesconto &&
+          !modalCliente &&
+          !vendaCongelada()
         ) {
           setDescontoTexto(
             centavosParaInput(
@@ -3503,7 +4099,7 @@ export function PdvShell({
       ) {
         event.preventDefault();
         const decisao = decidirAcaoEscPdv({
-          "sucesso-venda": Boolean(ultimaVenda),
+          "sucesso-venda": false,
           "descartar-pix": descartarGeranetAberto,
           preferencias: modalPreferencias,
           cliente: modalCliente,
@@ -3517,10 +4113,6 @@ export function PdvShell({
           return;
         }
 
-        if (decisao.overlay === "sucesso-venda") {
-          setUltimaVenda(null);
-          return;
-        }
 
         if (decisao.overlay === "descartar-pix") {
           setDescartarGeranetAberto(false);
@@ -3584,6 +4176,27 @@ export function PdvShell({
           destino: { tipo: "nenhum" as const },
         };
 
+  const andamentoDaTela =
+    ultimaVenda && andamentoPosVenda?.vendaId === ultimaVenda.vendaId
+      ? andamentoPosVenda
+      : null;
+  const viasTefDisponiveis =
+    ultimaVenda !== null && viasTefDaVendaRef.current?.vendaId === ultimaVenda.vendaId;
+  const pagamentoTravado = isPending || vendaIncerta || capturaTef !== null;
+  const sugestoesDinheiro = sugestoesDinheiroPdv(
+    totalCentavos -
+      pagamentosCalculados
+        .filter((pagamento) => pagamento.formaPagamentoId !== formaDinheiro?.id)
+        .reduce((soma, pagamento) => soma + pagamento.valorCentavos, 0)
+  );
+  const resumoExigeAtencao = Boolean(
+    ultimaVenda &&
+      (andamentoDaTela?.comercial === "falhou" ||
+        andamentoDaTela?.tef === "falhou" ||
+        andamentoDaTela?.bloqueioFinanceiro ||
+        estadoFiscalDaVenda(ultimaVenda.fiscal) === "pendente")
+  );
+
   return (
     <div
       className="pdv-shell flex h-screen flex-col"
@@ -3611,112 +4224,221 @@ export function PdvShell({
           </button>
         </div>
       ) : null}
+      {pendenciasPosVenda.map((pendencia) => (
+        <div
+          key={`${pendencia.vendaId}-${pendencia.texto}`}
+          role="alert"
+          className="flex items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-950"
+        >
+          <p>
+            <strong>Venda #{pendencia.numero}:</strong> {pendencia.texto}
+          </p>
+          <span className="flex shrink-0 gap-4 font-semibold">
+            <a
+              href={`/vendas/${pendencia.vendaId}`}
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              Abrir venda
+            </a>
+            <button
+              type="button"
+              className="underline"
+              onClick={() => {
+                setPendenciasPosVenda((atual) =>
+                  atual.filter((item) => item !== pendencia)
+                );
+                buscaRef.current?.focus();
+              }}
+            >
+              Fechar
+            </button>
+          </span>
+        </div>
+      ))}
+      {vendaAnterior && !ultimaVenda ? (
+        <div
+          role="status"
+          data-venda-anterior
+          className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-1.5 text-sm text-emerald-950"
+        >
+          <p className="min-w-0 truncate">
+            <span aria-hidden>✓ </span>
+            <strong>Venda #{vendaAnterior.numero}</strong> concluída ·{" "}
+            {dinheiroCentavos(vendaAnterior.totalCentavos)}
+            {vendaAnterior.trocoCentavos > 0 ? (
+              <strong> · Troco {dinheiroCentavos(vendaAnterior.trocoCentavos)}</strong>
+            ) : null}
+          </p>
+          <button
+            type="button"
+            className="shrink-0 font-semibold underline"
+            onClick={() => {
+              vendaNaTelaRef.current = vendaAnterior.vendaId;
+              // Reaberto pelo operador: só fecha quando ele mandar.
+              setAndamentoPosVenda({
+                vendaId: vendaAnterior.vendaId,
+                imprimirMarcado: false,
+                bloqueioFinanceiro: false,
+                comercial: "nao_solicitada",
+                tef: "nao_solicitada",
+                erroTef: null,
+              });
+              setUltimaVenda(vendaAnterior);
+            }}
+          >
+            Ver ou reimprimir
+          </button>
+        </div>
+      ) : null}
       {ultimaVenda && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-2xl text-emerald-700">
-              ✓
+          <div
+            ref={resumoRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="resumo-venda-titulo"
+            className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl outline-none"
+          >
+            <div className="flex items-center gap-3">
+              <div
+                aria-hidden
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-lg text-emerald-700"
+              >
+                ✓
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+                  Venda finalizada
+                </p>
+                <h2
+                  id="resumo-venda-titulo"
+                  className="text-xl font-bold leading-tight text-zinc-950"
+                >
+                  Venda #{ultimaVenda.numero}
+                </h2>
+              </div>
             </div>
 
-            <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-emerald-700">
-              Venda finalizada
-            </p>
-
-            <h2 className="mt-1 text-2xl font-bold text-zinc-950">
-              Venda #{ultimaVenda.numero}
-            </h2>
-
-            <p className="mt-2 text-sm text-zinc-500">
-              Total da venda
-            </p>
-
-            <p className="mt-1 text-3xl font-bold text-zinc-950">
-              {dinheiroCentavos(
-                ultimaVenda.totalCentavos
-              )}
-            </p>
-
-            {ultimaVenda.avisoHomologacao ? (
-              <p className="mt-3 text-sm text-zinc-700">
-                {ultimaVenda.avisoHomologacao}
-              </p>
-            ) : null}
-            {ultimaVenda.avisoModalidade ? (
-              <p className="mt-3 text-sm text-zinc-500">
-                {ultimaVenda.avisoModalidade}
-              </p>
-            ) : null}
-            {ultimaVenda.avisoGaveta ? (
-              <p className="mt-3 whitespace-pre-line text-sm text-amber-800">
-                {ultimaVenda.avisoGaveta}
-              </p>
-            ) : null}
-
-            {impressaoDestaVenda.status === "imprimindo" ? (
-              <p className="mt-3 text-sm text-zinc-500">Enviando para impressão...</p>
-            ) : null}
-            {impressaoDestaVenda.status === "ok" ? (
-              <p className="mt-3 text-sm text-emerald-700">
-                {impressaoDestaVenda.mensagem || "Enviado para impressão"}
-              </p>
-            ) : null}
-            {impressaoDestaVenda.status === "falha" ? (
-              <div className="mt-3 space-y-2">
-                <p className="whitespace-pre-line text-sm text-amber-800">
-                  {impressaoDestaVenda.erro ||
-                    "Venda concluída, mas não foi possível imprimir."}
+            <div className="mt-4 flex items-end justify-between gap-4 rounded-xl bg-zinc-50 px-4 py-3">
+              <div>
+                <p className="text-xs text-zinc-500">Total da venda</p>
+                <p className="text-2xl font-bold text-zinc-950">
+                  {dinheiroCentavos(ultimaVenda.totalCentavos)}
                 </p>
-                <button
-                  type="button"
-                  className="inline-flex h-10 items-center justify-center rounded-xl border border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-100"
-                  onClick={() => {
-                    if (!ultimaVenda) {
-                      return;
-                    }
-                    void tentarImpressaoPosVenda(
-                      ultimaVenda.vendaId,
-                      ultimaVenda.fiscal,
-                      true
-                    );
-                  }}
+              </div>
+              {ultimaVenda.trocoCentavos > 0 ? (
+                <div className="text-right">
+                  <p className="text-xs font-semibold text-emerald-700">Troco</p>
+                  <p className="text-3xl font-bold text-emerald-700">
+                    {dinheiroCentavos(ultimaVenda.trocoCentavos)}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+
+            <div aria-live="polite">
+              {ultimaVenda.avisoHomologacao ? (
+                <p className="mt-3 text-sm text-zinc-700">
+                  {ultimaVenda.avisoHomologacao}
+                </p>
+              ) : null}
+              {ultimaVenda.avisoModalidade ? (
+                <p className="mt-3 text-sm text-zinc-500">
+                  {ultimaVenda.avisoModalidade}
+                </p>
+              ) : null}
+              {ultimaVenda.avisoGaveta ? (
+                <p className="mt-3 whitespace-pre-line text-sm text-amber-800">
+                  {ultimaVenda.avisoGaveta}
+                </p>
+              ) : null}
+
+              {impressaoDestaVenda.status === "imprimindo" ||
+              andamentoDaTela?.tef === "em_andamento" ? (
+                <p className="mt-3 text-sm text-zinc-500">Enviando para impressão...</p>
+              ) : null}
+              {impressaoDestaVenda.status === "ok" ? (
+                <p className="mt-3 text-sm text-emerald-700">
+                  {impressaoDestaVenda.mensagem || "Enviado para impressão"}
+                </p>
+              ) : null}
+              {impressaoDestaVenda.status === "falha" ? (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-sm font-semibold text-amber-950">
+                    A venda está registrada. Só a impressão falhou.
+                  </p>
+                  <p className="mt-1 whitespace-pre-line text-sm text-amber-900">
+                    {impressaoDestaVenda.erro ||
+                      "Venda concluída, mas não foi possível imprimir."}
+                  </p>
+                  <button
+                    type="button"
+                    className="mt-2 inline-flex h-10 items-center justify-center rounded-xl border border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-100"
+                    onClick={() => imprimirNoResumo()}
+                  >
+                    Tentar novamente (F9)
+                  </button>
+                </div>
+              ) : null}
+              {andamentoDaTela?.erroTef ? (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-sm font-semibold text-amber-950">
+                    O pagamento no cartão está confirmado. Falta o comprovante.
+                  </p>
+                  <p className="mt-1 whitespace-pre-line text-sm text-amber-900">
+                    {andamentoDaTela.erroTef}
+                  </p>
+                  {viasTefDisponiveis && andamentoDaTela.tef === "falhou" ? (
+                    <button
+                      type="button"
+                      className="mt-2 inline-flex h-10 items-center justify-center rounded-xl border border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-100"
+                      onClick={() => void reimprimirViasTef()}
+                    >
+                      Imprimir comprovante do cartão
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {acoesPosVenda?.mostrarStatusFiscal ? (
+                <div
+                  className={`mt-3 rounded-xl border px-3 py-2 text-sm ${
+                    ultimaVenda.fiscal?.emitindo
+                      ? "border-zinc-200 bg-zinc-50 text-zinc-700"
+                      : ultimaVenda.fiscal?.kind === "autorizada"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-amber-200 bg-amber-50 text-amber-900"
+                  }`}
                 >
-                  Tentar novamente
-                </button>
-              </div>
-            ) : null}
+                  <p className="font-semibold">{acoesPosVenda.rotuloFiscal}</p>
+                  {acoesPosVenda.detalheFiscal ? (
+                    <p className="mt-0.5">{acoesPosVenda.detalheFiscal}</p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
 
-            {acoesPosVenda?.mostrarStatusFiscal ? (
-              <div
-                className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
-                  ultimaVenda.fiscal?.emitindo
-                    ? "border-zinc-200 bg-zinc-50 text-zinc-700"
-                    : ultimaVenda.fiscal?.kind === "autorizada"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                      : "border-amber-200 bg-amber-50 text-amber-900"
-                }`}
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={Boolean(andamentoDaTela?.bloqueioFinanceiro)}
+                onClick={() => iniciarNovaVenda()}
+                className="pdv-btn-primary inline-flex h-12 items-center justify-center rounded-xl px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-60 sm:col-span-2"
               >
-                <p className="font-semibold">{acoesPosVenda.rotuloFiscal}</p>
-                {acoesPosVenda.detalheFiscal ? (
-                  <p className="mt-1">{acoesPosVenda.detalheFiscal}</p>
-                ) : null}
-              </div>
-            ) : null}
+                Nova venda (Enter)
+              </button>
 
-            <div className="mt-6 grid gap-3 sm:grid-cols-2">
               {acoesPosVenda?.mostrarImprimirNfce && ultimaVenda.fiscal?.emissaoId ? (
                 <button
                   type="button"
                   disabled={impressaoDestaVenda.status === "imprimindo"}
-                  onClick={() => {
-                    void tentarImpressaoPosVenda(
-                      ultimaVenda.vendaId,
-                      ultimaVenda.fiscal,
-                      true
-                    );
-                  }}
-                  className="inline-flex h-12 items-center justify-center rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                  onClick={() => imprimirNoResumo()}
+                  className="inline-flex h-11 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Imprimir NFC-e
+                  Imprimir NFC-e (F9)
                 </button>
               ) : null}
 
@@ -3725,7 +4447,7 @@ export function PdvShell({
                   href={acoesPosVenda.hrefDanfe}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-12 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-100"
+                  className="inline-flex h-11 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-100"
                 >
                   Visualizar DANFE
                 </a>
@@ -3736,7 +4458,7 @@ export function PdvShell({
                   href={acoesPosVenda.hrefSituacaoFiscal}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-12 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-100"
+                  className="inline-flex h-11 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-100"
                 >
                   Ver situação fiscal
                 </a>
@@ -3745,56 +4467,30 @@ export function PdvShell({
               {acoesPosVenda?.mostrarImprimirReciboNormal ? (
                 <button
                   type="button"
-                  disabled={impressaoDestaVenda.status === "imprimindo"}
-                  onClick={() => {
-                    void tentarImpressaoPosVenda(
-                      ultimaVenda.vendaId,
-                      ultimaVenda.fiscal,
-                      true
-                    );
-                  }}
-                  className="inline-flex h-12 items-center justify-center rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={
+                    impressaoDestaVenda.status === "imprimindo" ||
+                    ultimaVenda.fiscal?.emitindo === true
+                  }
+                  onClick={() => imprimirNoResumo()}
+                  className={`inline-flex h-11 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60 ${
+                    acoesPosVenda.mostrarVerSituacaoFiscal ? "" : "sm:col-span-2"
+                  }`}
                 >
-                  {acoesPosVenda.rotuloBotaoRecibo}
+                  {acoesPosVenda.rotuloBotaoRecibo} (F9)
                 </button>
               ) : null}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setUltimaVenda(null);
-                  geracaoImpressaoRef.current += 1;
-                  setImpressaoPos({
-                    vendaId: null,
-                    status: "idle",
-                    erro: null,
-                    mensagem: null,
-                    destino: { tipo: "nenhum" },
-                  });
-                  setBusca("");
-
-                  requestAnimationFrame(
-                    () =>
-                      buscaRef.current?.focus()
-                  );
-                }}
-                className="inline-flex h-12 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-100"
-              >
-                Nova venda
-              </button>
             </div>
 
             {acoesPosVenda?.mostrarImprimirReciboNormal ? (
-              <p className="mt-4 text-center text-xs leading-5 text-zinc-400">
+              <p className="mt-3 text-center text-xs leading-5 text-zinc-400">
                 O recibo é comercial e não substitui NF-e, NFC-e ou DANFE.
-                Imprimir o recibo não altera a situação fiscal.
               </p>
             ) : null}
           </div>
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1" inert={telaCoberta}>
         <section className="pdv-main relative flex min-w-0 flex-1 flex-col px-8 pt-6">
           {deveRenderizarLogoCentro({
             mostrarLogoCentro: preferencias.mostrarLogoCentro,
@@ -4247,11 +4943,30 @@ export function PdvShell({
             onChange={(
               event
             ) =>
-              setBuscaCliente(
-                event.target.value
-              )
+              {
+                setBuscaCliente(event.target.value);
+                setIndiceCliente(0);
+              }
             }
-            placeholder="Nome, CPF/CNPJ ou telefone"
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                setIndiceCliente((atual) =>
+                  indiceAposSetaBuscaPdv({
+                    tecla: event.key === "ArrowUp" ? "ArrowUp" : "ArrowDown",
+                    indiceAtual: atual,
+                    total: clientesFiltrados.length,
+                  }) ?? 0
+                );
+                return;
+              }
+              const escolhido = clientesFiltrados[indiceCliente];
+              if (event.key === "Enter" && escolhido) {
+                event.preventDefault();
+                selecionarCliente(escolhido.id);
+              }
+            }}
+            placeholder="Nome, CPF/CNPJ ou telefone (↑ ↓ e Enter)"
             className={inputClass}
           />
 
@@ -4265,7 +4980,8 @@ export function PdvShell({
               <div className="divide-y divide-zinc-100">
                 {clientesFiltrados.map(
                   (
-                    cliente
+                    cliente,
+                    indice
                   ) => (
                     <button
                       key={
@@ -4277,7 +4993,14 @@ export function PdvShell({
                           cliente.id
                         )
                       }
-                      className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-zinc-50"
+                      ref={(elemento) => {
+                        if (elemento && indice === indiceCliente) {
+                          elemento.scrollIntoView({ block: "nearest" });
+                        }
+                      }}
+                      className={`flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-zinc-50 ${
+                        indice === indiceCliente ? "bg-blue-50" : ""
+                      }`}
                     >
                       <div className="min-w-0">
                         <p className="truncate font-medium">
@@ -4409,42 +5132,57 @@ export function PdvShell({
       )}
 
       {modalPagamento && (
-        <div className="pdv-modal-box fixed inset-0 z-50 flex h-dvh w-full flex-col">
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={solicitarSaidaPagamento}
-              className="absolute right-4 top-4 rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-              aria-label="Fechar"
-            >
-              <X className="h-5 w-5" />
-            </button>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pagamento"
+          className="pdv-modal-box fixed inset-0 z-50 flex h-dvh w-full flex-col"
+        >
+            <div className="flex shrink-0 items-center justify-between gap-4 border-b border-zinc-200 px-5 py-3">
+              <div>
+                <h2 className="text-2xl font-bold leading-none text-zinc-950">
+                  Total: {dinheiroCentavos(totalCentavos)}
+                </h2>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {quantidadeTotal} {quantidadeTotal === 1 ? "unidade" : "unidades"}
+                  {descontoAplicado > 0
+                    ? ` · desconto de ${dinheiroCentavos(descontoAplicado)}`
+                    : ""}
+                  {clienteSelecionado ? ` · ${clienteSelecionado.nome}` : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {podeDesconto ? (
+                  <button
+                    type="button"
+                    disabled={carrinho.length === 0 || pagamentoTravado}
+                    onClick={() => {
+                      setDescontoTexto(centavosParaInput(descontoAplicado));
+                      setModalDesconto(true);
+                    }}
+                    className="h-9 rounded-md border border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                  >
+                    Desconto (F3)
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={pagamentoTravado}
+                  onClick={solicitarSaidaPagamento}
+                  className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 disabled:opacity-40"
+                  aria-label="Fechar"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4 pt-7">
-            <h2 className="text-center text-2xl font-bold leading-none text-zinc-950">
-              Total: {dinheiroCentavos(totalCentavos)}
-            </h2>
-            <p className="mt-3 text-center text-xs leading-snug text-zinc-500">
-              A cobrança TEF foi desativada em produção. O cartão consulta o motor C# e não recebe pagamento sem homologação autorizada.
-            </p>
-            <button
-              type="button"
-              disabled={carrinho.length === 0}
-              onClick={() => {
-                setDescontoTexto(centavosParaInput(descontoAplicado));
-                setModalDesconto(true);
-              }}
-              className="mt-2 w-full text-center text-xs font-semibold uppercase tracking-wide text-zinc-400 hover:text-zinc-700"
-            >
-              F3 Desconto
-            </button>
-            <p className="mt-1 text-center text-[11px] text-zinc-400">
-              F4 dinheiro · F5 PIX · F6 débito · F7 crédito · F8 fiado · F10 concluir
-            </p>
-
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="mx-auto grid w-full max-w-5xl gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="min-w-0">
             <div
               data-pagamento-formas
-              className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
             >
               {formasOrdenadas.map((forma) => {
                 const atual = pagamentos.find(
@@ -4524,7 +5262,8 @@ export function PdvShell({
                           pixLocal?.status === "confirmado_manual") ||
                         (pixGeranetAtivo &&
                           ehFormaPix(forma) &&
-                          pixGeranet?.status === "paga")
+                          pixGeranet?.status === "paga") ||
+                        pagamentoTravado
                       }
                       className={`h-10 w-full rounded border px-2 text-right text-base outline-none ${
                         ehFormaPix(forma) && !pixHabilitado
@@ -4594,131 +5333,6 @@ export function PdvShell({
               />
             )}
 
-            <div
-              className={`mt-3 grid grid-cols-2 gap-x-4 gap-y-1 rounded-md border p-3 text-sm sm:grid-cols-3 ${
-                pagamentoExcedente
-                  ? "border-red-300 bg-red-50 text-red-800"
-                  : "border-zinc-200 bg-zinc-50 text-zinc-700"
-              }`}
-            >
-              <p>Total da venda: {dinheiroCentavos(totalCentavos)}</p>
-              <p>Total recebido: {dinheiroCentavos(totalInformado)}</p>
-              <p>Saldo restante: {dinheiroCentavos(restanteCentavos)}</p>
-              {trocoCentavos > 0 ? (
-                <p className="col-span-full text-lg font-bold text-emerald-700">
-                  Troco {dinheiroCentavos(trocoCentavos)}
-                </p>
-              ) : null}
-              {pagamentoExcedente ? (
-                <p className="col-span-full font-semibold whitespace-pre-line">
-                  {avaliacaoPagamentos.somaNaoTrocoCentavos > totalCentavos
-                    ? "Os pagamentos que não são em dinheiro ultrapassam o total da venda."
-                    : MENSAGEM_PAGAMENTOS_ULTRAPASSAM}
-                </p>
-              ) : null}
-            </div>
-
-            {politicaCartao.permitirOperacaoManual &&
-            politicaCartao.empresaHabilitada &&
-            pagamentosCalculados.some((pagamento) =>
-              classificarFormaTef(pagamento.forma)
-            ) ? (
-              <label className="mt-4 flex items-start gap-2 text-sm text-zinc-800">
-                <input
-                  type="checkbox"
-                  checked={cartaoManualConfirmado}
-                  onChange={(event) =>
-                    setCartaoManualConfirmado(event.target.checked)
-                  }
-                />
-                <span>
-                  Operação manual de cartão, sem pinpad. A NFC-e não recebe NSU,
-                  autorização nem dados da adquirente.
-                </span>
-              </label>
-            ) : null}
-
-            <PdvConsumidorNota
-              clienteDocumento={clienteSelecionado?.cpf_cnpj ?? null}
-              usarDocumentoCliente={usarDocumentoClienteNaNota}
-              onUsarDocumentoCliente={setUsarDocumentoClienteNaNota}
-              cpfNaNotaAtivo={cpfNaNotaAtivo}
-              onCpfNaNotaAtivo={setCpfNaNotaAtivo}
-              cpfNaNota={cpfNaNota}
-              onCpfNaNota={setCpfNaNota}
-            />
-
-            <div className="mt-4 flex items-center justify-between text-sm text-zinc-700">
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={imprimirApos}
-                  onChange={(event) =>
-                    setImprimirApos(event.target.checked)
-                  }
-                />
-                Imprimir
-              </label>
-              {formaFiado && podeFiado && (
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={usarFiado}
-                    onChange={(event) =>
-                      alternarFiado(event.target.checked)
-                    }
-                  />
-                  Fiado (pagar depois)
-                </label>
-              )}
-            </div>
-
-            {exibirTesteFinanceiroHomologacao({
-              habilitado: tefHabilitado,
-              ambiente: tefAmbiente,
-              cobrancaBloqueada: cobrancaRealBloqueada() && !contratoOficialAtual().ok,
-            }) && (
-              <div className="mt-3 rounded border border-sky-300 bg-sky-50 p-3 text-sm text-sky-950">
-                <p className="font-semibold">Cobrança indisponível</p>
-                <p className="mt-1">Nenhuma cobrança começa neste caixa enquanto o TEF estiver bloqueado.</p>
-              </div>
-            )}
-
-            {(() => {
-              const ambienteDisponibilidade =
-                tefAmbiente === "homologacao" || tefAmbiente === "producao" ? tefAmbiente : "";
-              const liberacao = liberacaoConformeDocumentacao(ambienteDisponibilidade);
-              const disponibilidade = classificarDisponibilidadePdv({
-                habilitado: tefHabilitado,
-                ambiente: ambienteDisponibilidade,
-                credenciaisCompletas: tefAmbiente === "homologacao" || tefAmbiente === "producao" ? null : false,
-                pontoInstalado: null,
-                terminalVinculado: null,
-                connectorPresente: null,
-                connectorCompativel: null,
-                bibliotecaPresente: null,
-                pinpadDisponivel: null,
-                ambienteCompativel: tefAmbiente === "" || tefAmbiente === "homologacao" || tefAmbiente === "producao",
-                cobrancaRealBloqueada: liberacao.cobrancaRealBloqueada,
-                ativacaoExplicita: liberacao.ativacaoExplicita,
-                transacaoEmAndamento: false,
-                recuperacaoNecessaria: tefPendencias.length > 0,
-              });
-              if (
-                disponibilidade.estado === "tef_desabilitado" ||
-                disponibilidade.estado === "homologacao_disponivel_para_testes" ||
-                disponibilidade.estado === "tef_operacional"
-              ) {
-                return null;
-              }
-              return (
-                <div className="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-                  <p className="font-semibold">{disponibilidade.rotulo}</p>
-                  <p className="mt-1">{disponibilidade.motivo}</p>
-                </div>
-              );
-            })()}
-
             {avisoPagamento && (
               <p className="mt-3 text-sm text-zinc-700">{avisoPagamento}</p>
             )}
@@ -4741,10 +5355,11 @@ export function PdvShell({
               <div className="mt-3 space-y-2 rounded border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
                 <p className="font-semibold">{capturaTef.menu?.prompt || capturaTef.mensagem}</p>
                 <div className="flex flex-wrap gap-2">
-                  {capturaTef.menu?.opcoes?.map((opcao) => (
+                  {capturaTef.menu?.opcoes?.map((opcao, indice) => (
                     <button
                       key={`${opcao.valor}-${opcao.texto}`}
                       type="button"
+                      autoFocus={indice === 0}
                       className="rounded border border-sky-300 bg-white px-3 py-2 font-medium"
                       onClick={() => void responderCaptura(String(opcao.valor ?? ""))}
                     >
@@ -4767,6 +5382,7 @@ export function PdvShell({
                 <p className="font-semibold">{capturaTef.menu?.prompt || capturaTef.mensagem}</p>
                 <input
                   name="captura"
+                  autoFocus
                   type={capturaTef.oculto ? "password" : "text"}
                   autoComplete="off"
                   className="h-10 w-full rounded border border-sky-300 px-3"
@@ -4833,14 +5449,211 @@ export function PdvShell({
               </div>
             )}
 
+            {exibirTesteFinanceiroHomologacao({
+              habilitado: tefHabilitado,
+              ambiente: tefAmbiente,
+              cobrancaBloqueada: cobrancaRealBloqueada() && !contratoOficialAtual().ok,
+            }) && (
+              <div className="mt-3 rounded border border-sky-300 bg-sky-50 p-3 text-sm text-sky-950">
+                <p className="font-semibold">Cobrança indisponível</p>
+                <p className="mt-1">Nenhuma cobrança começa neste caixa enquanto o TEF estiver bloqueado.</p>
+              </div>
+            )}
+
+            {(() => {
+              const ambienteDisponibilidade =
+                tefAmbiente === "homologacao" || tefAmbiente === "producao" ? tefAmbiente : "";
+              const liberacao = liberacaoConformeDocumentacao(ambienteDisponibilidade);
+              const disponibilidade = classificarDisponibilidadePdv({
+                habilitado: tefHabilitado,
+                ambiente: ambienteDisponibilidade,
+                credenciaisCompletas: tefAmbiente === "homologacao" || tefAmbiente === "producao" ? null : false,
+                pontoInstalado: null,
+                terminalVinculado: null,
+                connectorPresente: null,
+                connectorCompativel: null,
+                bibliotecaPresente: null,
+                pinpadDisponivel: null,
+                ambienteCompativel: tefAmbiente === "" || tefAmbiente === "homologacao" || tefAmbiente === "producao",
+                cobrancaRealBloqueada: liberacao.cobrancaRealBloqueada,
+                ativacaoExplicita: liberacao.ativacaoExplicita,
+                transacaoEmAndamento: false,
+                recuperacaoNecessaria: tefPendencias.length > 0,
+              });
+              if (
+                disponibilidade.estado === "tef_desabilitado" ||
+                disponibilidade.estado === "homologacao_disponivel_para_testes" ||
+                disponibilidade.estado === "tef_operacional"
+              ) {
+                return null;
+              }
+              return (
+                <div className="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p className="font-semibold">{disponibilidade.rotulo}</p>
+                  <p className="mt-1">{disponibilidade.motivo}</p>
+                </div>
+              );
+            })()}
+
             </div>
-            <div className="shrink-0 flex gap-2 border-t border-zinc-200 bg-white px-6 py-3">
+
+            <div className="min-w-0">
+            <div
+              role="status"
+              className={`rounded-xl border p-4 text-sm ${
+                pagamentoExcedente
+                  ? "border-red-300 bg-red-50 text-red-800"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-700"
+              }`}
+            >
+              <p className="flex justify-between gap-3">
+                <span>Recebido</span>
+                <span className="font-semibold">{dinheiroCentavos(totalInformado)}</span>
+              </p>
+              {usarFiado ? (
+                <p className="mt-1 flex justify-between gap-3">
+                  <span>Fiado incluído</span>
+                  <span className="font-semibold">
+                    {dinheiroCentavos(
+                      pagamentosCalculados.find(
+                        (pagamento) => pagamento.formaPagamentoId === formaFiado?.id
+                      )?.valorCentavos ?? 0
+                    )}
+                  </span>
+                </p>
+              ) : null}
+              {pagamentoExcedente ? (
+                <p className="mt-2 whitespace-pre-line font-semibold">
+                  {avaliacaoPagamentos.somaNaoTrocoCentavos > totalCentavos
+                    ? "Os pagamentos que não são em dinheiro ultrapassam o total da venda."
+                    : MENSAGEM_PAGAMENTOS_ULTRAPASSAM}
+                </p>
+              ) : (
+                <div className="mt-2 flex items-end justify-between gap-3 border-t border-zinc-200 pt-2">
+                  <span className="font-semibold">
+                    {trocoCentavos > 0 ? "Troco" : "Falta"}
+                  </span>
+                  <span
+                    className={`text-3xl font-bold leading-none ${
+                      trocoCentavos > 0
+                        ? "text-emerald-700"
+                        : restanteCentavos > 0
+                          ? "text-amber-700"
+                          : "text-zinc-400"
+                    }`}
+                  >
+                    {dinheiroCentavos(trocoCentavos > 0 ? trocoCentavos : restanteCentavos)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {formaDinheiro &&
+            formaSelecionadaId === formaDinheiro.id &&
+            !pagamentoTravado &&
+            sugestoesDinheiro.length > 0 ? (
+              <div className="mt-3">
+                <p className="text-xs font-medium text-zinc-500">Dinheiro entregue</p>
+                <div className="mt-1 grid grid-cols-4 gap-2">
+                  {sugestoesDinheiro.map((valor) => (
+                    <button
+                      key={valor}
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => {
+                        atualizarPagamento(formaDinheiro.id, centavosParaInput(valor));
+                        requestAnimationFrame(() => focarValorPagamento(formaDinheiro.id));
+                      }}
+                      className="h-10 rounded-md border border-zinc-300 bg-white text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+                    >
+                      {valor / 100}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <PdvConsumidorNota
+              clienteDocumento={clienteSelecionado?.cpf_cnpj ?? null}
+              usarDocumentoCliente={usarDocumentoClienteNaNota}
+              onUsarDocumentoCliente={setUsarDocumentoClienteNaNota}
+              cpfNaNotaAtivo={cpfNaNotaAtivo}
+              onCpfNaNotaAtivo={setCpfNaNotaAtivo}
+              cpfNaNota={cpfNaNota}
+              onCpfNaNota={setCpfNaNota}
+            />
+
+
+            <div className="mt-3 space-y-2 rounded-md border border-zinc-200 bg-white p-3 text-sm text-zinc-800">
+              <label className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={imprimirApos}
+                    disabled={isPending}
+                    onChange={(event) =>
+                      setImprimirApos(event.target.checked)
+                    }
+                  />
+                  Imprimir
+                </span>
+                <span className="text-[11px] font-semibold text-zinc-400">F9</span>
+              </label>
+              <p className="pl-5 text-xs text-zinc-500">
+                {imprimirApos
+                  ? "Imprime e já abre a próxima venda."
+                  : "O resumo fica aberto ao terminar."}
+              </p>
+              {formaFiado && podeFiado && (
+                <label className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={usarFiado}
+                      disabled={pagamentoTravado}
+                      onChange={(event) =>
+                        alternarFiado(event.target.checked)
+                      }
+                    />
+                    Fiado (pagar depois)
+                  </span>
+                  <span className="text-[11px] font-semibold text-zinc-400">F8</span>
+                </label>
+              )}
+            </div>
+            {politicaCartao.permitirOperacaoManual &&
+            politicaCartao.empresaHabilitada &&
+            pagamentosCalculados.some((pagamento) =>
+              classificarFormaTef(pagamento.forma)
+            ) ? (
+              <label className="mt-4 flex items-start gap-2 text-sm text-zinc-800">
+                <input
+                  type="checkbox"
+                  checked={cartaoManualConfirmado}
+                  onChange={(event) =>
+                    setCartaoManualConfirmado(event.target.checked)
+                  }
+                />
+                <span>
+                  Operação manual de cartão, sem pinpad. A NFC-e não recebe NSU,
+                  autorização nem dados da adquirente.
+                </span>
+              </label>
+            ) : null}
+
+            </div>
+            </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2 border-t border-zinc-200 bg-white px-5 py-3">
             <button
               type="button"
               onClick={solicitarSaidaPagamento}
-              className="h-12 rounded-md border border-zinc-300 px-4 text-sm font-semibold text-zinc-800"
+              disabled={isPending || vendaIncerta}
+              className="h-12 rounded-md border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 disabled:opacity-50"
             >
-              Voltar
+              <span>Voltar</span>
+              <span className="ml-1 font-normal text-zinc-500">(Esc)</span>
             </button>
             {capturaTef ? (
               <button
@@ -4857,7 +5670,11 @@ export function PdvShell({
               disabled={isPending || Boolean(capturaTef) || totalCentavos <= 0 || avaliacaoPagamentos.bloqueado}
               className="pdv-btn-primary h-12 min-w-0 flex-1 rounded-md text-sm font-bold uppercase tracking-wide disabled:bg-zinc-300"
             >
-              {isPending ? "Finalizando..." : "Concluir venda"}
+              {isPending
+                ? "Finalizando..."
+                : vendaIncerta
+                  ? "Verificar venda (F10)"
+                  : "Concluir venda (F10)"}
             </button>
             </div>
           </div>
@@ -4961,54 +5778,6 @@ export function PdvShell({
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function ResumoLinha({
-  label,
-  valor,
-}: {
-  label: string;
-  valor: number;
-}) {
-  return (
-    <div className="mt-1 flex items-center justify-between text-sm text-zinc-500">
-      <span>{label}</span>
-
-      <span>
-        {valor < 0
-          ? `- ${dinheiroCentavos(
-              Math.abs(
-                valor
-              )
-            )}`
-          : dinheiroCentavos(
-              valor
-            )}
-      </span>
-    </div>
-  );
-}
-
-function ResumoPagamento({
-  label,
-  valor,
-}: {
-  label: string;
-  valor: number;
-}) {
-  return (
-    <div>
-      <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">
-        {label}
-      </p>
-
-      <p className="mt-1 font-bold text-zinc-900">
-        {dinheiroCentavos(
-          valor
-        )}
-      </p>
     </div>
   );
 }

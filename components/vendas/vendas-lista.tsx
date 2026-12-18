@@ -12,11 +12,14 @@ import { ListToolbar } from "@/components/ui/list-toolbar";
 import { PageHeader } from "@/components/ui/page-header";
 import { RowActions } from "@/components/ui/row-actions";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { ROTULO_REIMPRIMIR_CANCELAMENTO_TEF } from "@/components/pdv/tef-reimprimir-cancelamento";
+import { useVendasCanceladasNoTef } from "@/components/pdv/use-cancelamentos-tef";
 import { CancelarVendaComercial } from "@/components/vendas/cancelar-venda-comercial";
 import { VendasModuleTabs } from "@/components/vendas/vendas-module-tabs";
 import { VendasPeriodoFiltro } from "@/components/vendas/vendas-periodo-filtro";
 import { lerDestinoImpressao } from "@/lib/impressao/destino-local";
 import { imprimirUrlPdfNoUltraPdvConector } from "@/lib/impressao/imprimir-pdf";
+import { reimprimirCancelamentoTef } from "@/lib/pdv/tef/imprimir-cancelamento-cliente";
 import { useRecursoLiberado } from "@/lib/plataforma/entitlements/contexto-ui";
 import {
   montarHrefListaVendas,
@@ -38,6 +41,8 @@ export type VendaListaItem = {
   cliente: string;
   usuario: string;
   status: string;
+  vendaTef: boolean;
+  cancelamentoTef: boolean;
   tipoVenda: string;
   origem: OrigemVendaComercial;
   operacaoFiscalId: string | null;
@@ -256,6 +261,15 @@ export function VendasLista({
       impressora: destino.impressora,
     });
     setImpressaoLista(resultado.ok ? resultado.mensagem : resultado.erro);
+  }
+
+  const canceladasNoTef = useVendasCanceladasNoTef(
+    vendas.some((venda) => venda.vendaTef)
+  );
+
+  async function reimprimirCancelamento(vendaId: string) {
+    setImpressaoLista("Buscando o comprovante de cancelamento TEF...");
+    setImpressaoLista((await reimprimirCancelamentoTef({ vendaId })).mensagem);
   }
 
   async function imprimirPeloConector(vendaId: string) {
@@ -538,6 +552,13 @@ export function VendasLista({
                       href: `/pdv/imprimir/recibo/${venda.id}`,
                       target: "_blank",
                       hidden: venda.status !== "finalizada",
+                    },
+                    {
+                      label: ROTULO_REIMPRIMIR_CANCELAMENTO_TEF,
+                      onClick: () => void reimprimirCancelamento(venda.id),
+                      hidden:
+                        !venda.cancelamentoTef &&
+                        !canceladasNoTef.has(venda.id),
                     },
                     {
                       label: emitirNfe.label,

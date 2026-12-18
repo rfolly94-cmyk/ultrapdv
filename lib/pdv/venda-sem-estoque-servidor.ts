@@ -59,14 +59,6 @@ export async function validarEstoqueNaFinalizacaoPdv(params: {
     return { ok: false, erro: "Empresa ativa não encontrada." };
   }
 
-  const permitir = await permitirVendaSemEstoqueEmpresa(
-    params.supabase,
-    empresaId
-  );
-  if (permitir) {
-    return { ok: true };
-  }
-
   const catalogo = itensCatalogoParaEstoque(params.itens);
   if (catalogo.length === 0) {
     return { ok: true };
@@ -74,11 +66,17 @@ export async function validarEstoqueNaFinalizacaoPdv(params: {
 
   const produtoIds = [...new Set(catalogo.map((item) => item.produtoId))];
 
-  const { data, error } = await params.supabase
-    .from("estoque_atual")
-    .select("empresa_id, produto_id, quantidade")
-    .eq("empresa_id", empresaId)
-    .in("produto_id", produtoIds);
+  const [permitir, { data, error }] = await Promise.all([
+    permitirVendaSemEstoqueEmpresa(params.supabase, empresaId),
+    params.supabase
+      .from("estoque_atual")
+      .select("empresa_id, produto_id, quantidade")
+      .eq("empresa_id", empresaId)
+      .in("produto_id", produtoIds),
+  ]);
+  if (permitir) {
+    return { ok: true };
+  }
 
   if (error) {
     return {

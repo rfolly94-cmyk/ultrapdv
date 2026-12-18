@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { avaliarPagamentosPdv } from "./pagamentos-teto";
 import {
+  alternarFiadoPdv,
   aplicarDigitoMonetarioPdv,
   aplicarValorFormaPdv,
   atalhoCampoPagamentoPdv,
@@ -13,6 +14,8 @@ import {
   formaAposNavegacaoPdv,
   ordenarFormasCheckoutPdv,
   pagamentosAberturaPdv,
+  liberarFormaUnicaPdv,
+  liberarPreenchimentoPdv,
   preencherRestanteAoSelecionarPdv,
   textoParaCentavosPdv,
 } from "./distribuicao-pagamento-pdv";
@@ -278,4 +281,81 @@ test("selecionar débito com dinheiro automático preenche o restante da venda",
   });
   assert.equal(valor(selecionado.pagamentos, "debito"), 12500);
   assert.equal(valor(selecionado.pagamentos, "dinheiro"), 0);
+});
+
+test("fiado com cliente já escolhido assume o total no lugar do dinheiro automático", () => {
+  const formas = [
+    { id: "dinheiro", codigo: "01", nome: "Dinheiro", tipo: "dinheiro", permite_troco: true },
+    { id: "pix", codigo: "17", nome: "PIX", tipo: "pix" },
+  ];
+  const inicial = {
+    formas,
+    pagamentos: [
+      { formaPagamentoId: "dinheiro", valorTexto: "50,00" },
+      { formaPagamentoId: "pix", valorTexto: "0,00" },
+    ],
+    totalCentavos: 5000,
+    dinheiroAutomatico: true,
+    fiadoId: "fiado",
+  };
+  const marcado = alternarFiadoPdv({ ...inicial, marcado: true });
+  const de = (lista: typeof marcado, id: string) =>
+    textoParaCentavosPdv(lista.find((item) => item.formaPagamentoId === id)?.valorTexto ?? "");
+  assert.equal(de(marcado, "dinheiro"), 0);
+  assert.equal(de(marcado, "fiado"), 5000);
+
+  const desmarcado = alternarFiadoPdv({ ...inicial, pagamentos: marcado, marcado: false });
+  assert.equal(de(desmarcado, "dinheiro"), 5000);
+  assert.equal(de(desmarcado, "fiado"), 0);
+
+  const misto = alternarFiadoPdv({
+    ...inicial,
+    pagamentos: [{ formaPagamentoId: "dinheiro", valorTexto: "20,00" }],
+    dinheiroAutomatico: false,
+    marcado: true,
+  });
+  assert.equal(de(misto, "dinheiro"), 2000);
+  assert.equal(de(misto, "fiado"), 3000);
+});
+
+test("trocar de forma pelo atalho leva o valor inteiro, sem mexer no pagamento misto", () => {
+  const pagamentos = [
+    { formaPagamentoId: "dinheiro", valorTexto: "0,00" },
+    { formaPagamentoId: "debito", valorTexto: "10,00" },
+  ];
+  const livre = liberarFormaUnicaPdv({ pagamentos, totalCentavos: 1000, formaPagamentoId: "dinheiro" });
+  const trocado = preencherRestanteAoSelecionarPdv({
+    formas,
+    pagamentos: livre,
+    totalCentavos: 1000,
+    dinheiroAutomatico: false,
+    formaPagamentoId: "dinheiro",
+  });
+  assert.equal(valor(trocado.pagamentos, "dinheiro"), 1000);
+  assert.equal(valor(trocado.pagamentos, "debito"), 0);
+
+  const misto = [
+    { formaPagamentoId: "dinheiro", valorTexto: "4,00" },
+    { formaPagamentoId: "debito", valorTexto: "6,00" },
+  ];
+  assert.equal(liberarFormaUnicaPdv({ pagamentos: misto, totalCentavos: 1000, formaPagamentoId: "pix" }), misto);
+  const parcial = [{ formaPagamentoId: "dinheiro", valorTexto: "4,00" }];
+  assert.equal(liberarFormaUnicaPdv({ pagamentos: parcial, totalCentavos: 1000, formaPagamentoId: "debito" }), parcial);
+});
+
+test("o restante que a tela preencheu segue para a forma escolhida no atalho", () => {
+  const preenchimento = { formaPagamentoId: "pix", valorTexto: "6,00" };
+  const pagamentos = [
+    { formaPagamentoId: "dinheiro", valorTexto: "4,00" },
+    preenchimento,
+  ];
+  const livre = liberarPreenchimentoPdv({ pagamentos, preenchimento, formaPagamentoId: "debito" });
+  assert.equal(valor(livre, "dinheiro"), 400);
+  assert.equal(valor(livre, "pix"), 0);
+
+  const editado = [pagamentos[0], { formaPagamentoId: "pix", valorTexto: "5,00" }];
+  assert.equal(
+    valor(liberarPreenchimentoPdv({ pagamentos: editado, preenchimento, formaPagamentoId: "debito" }), "pix"),
+    500
+  );
 });

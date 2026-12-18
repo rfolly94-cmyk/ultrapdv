@@ -1,6 +1,12 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { carregarIntegracaoPix, ErroPixGeranet } from "./contexto";
+import {
+  chaveMotorComprovaPixMaquininha,
+  ehPixMaquininha,
+  MENSAGEM_PIX_MAQUININHA_SEM_COMPROVACAO,
+} from "@/lib/pdv/tef/atalhos-checkout";
+
 import { ehFormaPix } from "./local-regras";
 import {
   CODIGO_PIX_GERANET_NAO_ATIVO,
@@ -137,6 +143,8 @@ export async function validarPixNaFinalizacaoComercial(params: {
     formaPagamentoId: string;
     valorCentavos: number;
     pixLocalRecebimentoId?: string | null;
+    /** Chave do motor TEF; só o PDV a envia. */
+    motorChave?: string | null;
   }>;
 }): Promise<{ ok: true } | { ok: false; erro: string }> {
   const formaIds = [
@@ -149,7 +157,7 @@ export async function validarPixNaFinalizacaoComercial(params: {
 
   const { data: formas, error: erroFormas } = await params.supabase
     .from("formas_pagamento")
-    .select("id, tipo, codigo, nome")
+    .select("id, tipo, codigo, nome, permite_fiado")
     .eq("empresa_id", params.empresaId)
     .in("id", formaIds);
 
@@ -162,7 +170,13 @@ export async function validarPixNaFinalizacaoComercial(params: {
 
   const formaPorId = new Map<
     string,
-    { id: string; tipo?: string | null; codigo?: string | null; nome?: string | null }
+    {
+      id: string;
+      tipo?: string | null;
+      codigo?: string | null;
+      nome?: string | null;
+      permite_fiado?: boolean;
+    }
   >(
     formas.map(
       (forma: {
@@ -170,6 +184,7 @@ export async function validarPixNaFinalizacaoComercial(params: {
         tipo?: string | null;
         codigo?: string | null;
         nome?: string | null;
+        permite_fiado?: boolean;
       }) => [forma.id, forma]
     )
   );
@@ -189,9 +204,23 @@ export async function validarPixNaFinalizacaoComercial(params: {
     }
   }
 
-  const pagamentosPix = params.pagamentos.filter((pagamento) =>
-    ehFormaPix(formaPorId.get(pagamento.formaPagamentoId) ?? null)
-  );
+  // O PIX da maquininha não passa pelo PIX do sistema: a prova é a chave do
+  // motor TEF deste valor, conferida no journal por validarTefNaFinalizacao.
+  for (const pagamento of params.pagamentos) {
+    const forma = formaPorId.get(pagamento.formaPagamentoId) ?? null;
+    if (
+      ehPixMaquininha(forma) &&
+      (pagamento.pixLocalRecebimentoId?.trim() ||
+        !chaveMotorComprovaPixMaquininha(pagamento.motorChave, pagamento.valorCentavos))
+    ) {
+      return { ok: false, erro: MENSAGEM_PIX_MAQUININHA_SEM_COMPROVACAO };
+    }
+  }
+
+  const pagamentosPix = params.pagamentos.filter((pagamento) => {
+    const forma = formaPorId.get(pagamento.formaPagamentoId) ?? null;
+    return ehFormaPix(forma) && !ehPixMaquininha(forma);
+  });
 
   if (pagamentosPix.length === 0) {
     return { ok: true };

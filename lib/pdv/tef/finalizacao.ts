@@ -248,6 +248,19 @@ export async function validarTefNaFinalizacao(input: {
     };
   }
 
+  const idsForma = [...new Set(input.pagamentos.map((item) => item.formaPagamentoId))];
+  // Parte junto com a habilitação. Só leitura: nada é cobrado nem consultado no motor.
+  const leituraFormas = Promise.resolve(
+    idsForma.length
+      ? input.supabase
+          .from("formas_pagamento")
+          .select("id, codigo, nome, tipo, codigo_fiscal, permite_fiado, permite_troco")
+          .eq("empresa_id", input.empresaId)
+          .in("id", idsForma)
+      : { data: [], error: null }
+  );
+  leituraFormas.catch(() => undefined);
+
   let habilitacao: Awaited<ReturnType<typeof lerHabilitacaoTef>> | null;
   try {
     habilitacao = await lerHabilitacaoTef(input.supabase, input.empresaId);
@@ -284,15 +297,7 @@ export async function validarTefNaFinalizacao(input: {
     (habilitacao.ambienteGravado === "homologacao" || habilitacao.ambienteGravado === "producao") &&
     !informouTef
   ) {
-    const idsForma = [...new Set(input.pagamentos.map((item) => item.formaPagamentoId))];
-    const consultaFormas = idsForma.length
-      ? await input.supabase
-          .from("formas_pagamento")
-          .select("id, codigo, nome, tipo, codigo_fiscal, permite_fiado")
-          .eq("empresa_id", input.empresaId)
-          .in("id", idsForma)
-      : { data: [], error: null };
-    const { data: formas, error } = consultaFormas;
+    const { data: formas, error } = await leituraFormas;
     if (error) {
       return {
         ok: false as const,
@@ -376,12 +381,7 @@ export async function validarTefNaFinalizacao(input: {
     };
   }
 
-  const idsForma = [...new Set(input.pagamentos.map((item) => item.formaPagamentoId))];
-  const { data: formas, error } = await input.supabase
-    .from("formas_pagamento")
-    .select("id, codigo, nome, tipo, codigo_fiscal, permite_fiado, permite_troco")
-    .eq("empresa_id", input.empresaId)
-    .in("id", idsForma);
+  const { data: formas, error } = await leituraFormas;
   if (error) {
     return {
       ok: false as const,

@@ -316,3 +316,28 @@ test("o F2 publica a liberação sem aguardar a impressão e não reaproveita a 
   assert.match(shell, /idempotencyRef\.current =\s*null/);
   assert.match(shell, /if \(!manterBloqueioFinanceiro\)/);
 });
+
+test("outra janela que regrava a fila não esconde o resultado da impressora", async () => {
+  const base = memoria();
+  const enfileirado = enfileirarImpressaoAutomatica(base.ler(), {
+    vendaId: VENDA,
+    emissaoId: null,
+    documento: "recibo",
+    agora: "2026-12-17T10:00:00.000Z",
+  });
+  base.gravar(enfileirado.fila);
+  const conduzido = await conduzirImpressaoPdv({
+    ler: base.ler,
+    gravar: base.gravar,
+    trabalho: enfileirado.trabalho,
+    emCurso: base.emCurso,
+    agora: () => "2026-12-17T10:00:01.000Z",
+    imprimir: async () => {
+      base.gravar({ trabalhos: [] });
+      return { ok: true };
+    },
+  });
+  assert.equal(conduzido.aplicado, false);
+  assert.equal(conduzido.saiu, true);
+  assert.equal(conduzido.erroEnvio, null);
+});

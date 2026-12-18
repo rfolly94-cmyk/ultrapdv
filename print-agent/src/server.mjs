@@ -526,6 +526,10 @@ export function criarServidor(deps = {}) {
     const empresaId = typeof corpo?.empresaId === "string" ? corpo.empresaId : "";
     const comando = corpo?.comando === "status" || !corpo?.comando ? "status" : corpo.comando;
     let preparado;
+    if (comando === "comprovantes_cancelamento" && /^[0-9a-f-]{36}$/i.test(empresaId) && lerTerminalEmpresa(raiz, empresaId).estado === "ausente") {
+      // Computador sem TEF: responde vazio e não cria terminal só por causa da consulta.
+      return normalizarRespostaMotor({ tipo: "resultado", codigo: "comprovantes_cancelamento", cancelamentos: [], erro: "" }, null);
+    }
     try {
       if (comando !== "status" && !/^[0-9a-f-]{36}$/i.test(empresaId)) {
         throw new Error("EMPRESA_INVALIDA");

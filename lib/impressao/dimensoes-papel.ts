@@ -23,7 +23,7 @@ const LARGURA_DIGITO = 556;
  * Avanço horizontal da Helvetica (AFM Adobe), em milésimos de em,
  * para os caracteres ASCII 32–126. O PDF desenha o restante como "?".
  */
-const HELVETICA = [
+export const LARGURAS_HELVETICA = [
   278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278,
   278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584,
   584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556,
@@ -115,7 +115,7 @@ export function larguraTextoPt(texto: string, fontePt: number) {
   let unidades = 0;
   for (let i = 0; i < desenhado.length; i += 1) {
     const codigo = desenhado.charCodeAt(i) - 32;
-    unidades += HELVETICA[codigo] ?? LARGURA_DIGITO;
+    unidades += LARGURAS_HELVETICA[codigo] ?? LARGURA_DIGITO;
   }
   return (unidades / 1000) * fontePt;
 }

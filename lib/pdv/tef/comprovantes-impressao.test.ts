@@ -227,3 +227,29 @@ test("o PDV usa as duas vias só depois da confirmação e fora do recibo comerc
   assert.match(ponte, /viaCliente/);
   assert.doesNotMatch(ponte, /juntarComprovante/);
 });
+
+test("tentar de novo imprime só a via que não saiu", async () => {
+  const base = memoria();
+  const saidas: string[] = [];
+  let clienteFalha = true;
+  const imprimir = (tentarNovamente: boolean) =>
+    executarImpressaoComprovantesTef({
+      ...pedido(EMPRESA_A),
+      ...base,
+      tentarNovamente,
+      agora: () => "2026-12-17T10:00:00.000Z",
+      imprimirVia: async (via) => {
+        saidas.push(via.documento);
+        return via.documento === "tef_cliente" && clienteFalha
+          ? { ok: false, erro: "Sem papel." }
+          : { ok: true };
+      },
+    });
+  const primeira = await imprimir(false);
+  assert.equal(primeira.impresso, false);
+  assert.equal(primeira.motivo, "Sem papel.");
+  clienteFalha = false;
+  const segunda = await imprimir(true);
+  assert.equal(segunda.impresso, true);
+  assert.deepEqual(saidas, ["tef_estabelecimento", "tef_cliente", "tef_cliente"]);
+});

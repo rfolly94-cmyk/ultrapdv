@@ -75,8 +75,9 @@ test("valor original aparece sem a máscara da biblioteca", () => {
   assert.deepEqual(viasParaImprimir({ codigo: "administrativa", pagamentoRecebido: false, viasCancelamento: [via, via] }), [via]);
   assert.deepEqual(viasParaImprimir({ codigo: "administrativa", pagamentoRecebido: true, viasCancelamento: [via] }), []);
   assert.deepEqual(viasParaImprimir({ codigo: "recusada", pagamentoRecebido: false, viasCancelamento: [via] }), []);
-  assert.match(componente, /imprimirViaCancelamento/);
-  assert.match(componente, /Imprimir/);
+  assert.match(componente, /imprimirCancelamentoConcluido\(comprovante\)/);
+  assert.match(componente, /reimprimirCancelamentoTef\(\{ chave: comprovante\.chave \}, comprovante\)/);
+  assert.match(componente, /Reimprimir/);
   assert.equal(capturaDeValor(0x49), true);
   assert.match(componente, /promptTemMascaraDeValor/);
   assert.match(componente, /promptValorVisivel/);

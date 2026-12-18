@@ -98,16 +98,21 @@ export async function exigirAcessoOperacao<M extends ModuloPermissao>(input: {
   acao: AcaoDoModulo<M>;
   origem?: string;
 }) {
+  // As duas leituras partem juntas para não somar esperas. A ordem da decisão
+  // não muda: o plano da empresa recusa antes da permissão do usuário.
+  const permissao = exigirPermissao({
+    modulo: input.modulo,
+    acao: input.acao,
+  });
+  permissao.catch(() => undefined);
+
   await exigirRecursoEmpresa({
     empresaId: input.empresaId,
     recurso: input.recurso,
     origem: input.origem,
   });
 
-  const sessao = await exigirPermissao({
-    modulo: input.modulo,
-    acao: input.acao,
-  });
+  const sessao = await permissao;
 
   if (sessao.empresaId !== String(input.empresaId).trim()) {
     throw new ErroPermissao("Empresa da sessão não confere.", 403);

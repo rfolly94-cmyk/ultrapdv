@@ -7,6 +7,7 @@ export type DadosFiscaisMotor = {
   instituicao: string | null;
   cnpjCredenciadora: string | null;
   cnpjRecebedor: string | null;
+  parcelas: number | null;
 };
 
 function texto(valor: unknown, limite: number) {
@@ -46,7 +47,8 @@ export function dadosFiscaisDoMotor(bruto: unknown): DadosFiscaisMotor | null {
   const cnpjInformado = cnpj(fiscal.cnpjCredenciadora);
   const cnpjCredenciadora = cnpjInformado ?? cnpjCredenciadoraPayGo(rede);
   const cnpjRecebedor = cnpj(fiscal.cnpjRecebedor);
-  if (!autorizacao && !bandeiraNome && !rede && !instituicao && !cnpjCredenciadora && !cnpjRecebedor) {
+  const parcelas = parcelasAutorizadas(fiscal.parcelas);
+  if (!autorizacao && !bandeiraNome && !rede && !instituicao && !cnpjCredenciadora && !cnpjRecebedor && !parcelas) {
     return null;
   }
   return {
@@ -56,7 +58,31 @@ export function dadosFiscaisDoMotor(bruto: unknown): DadosFiscaisMotor | null {
     instituicao,
     cnpjCredenciadora,
     cnpjRecebedor,
+    parcelas,
   };
+}
+
+function parcelasAutorizadas(valor: unknown) {
+  return typeof valor === "number" && Number.isInteger(valor) && valor >= 1 && valor <= 99 ? valor : null;
+}
+
+/**
+ * Escolhe a linha de crédito que corresponde à cobrança autorizada.
+ * Sem correspondência única, nenhuma linha é alterada.
+ */
+export function pagamentoParcelado<T extends { valor?: unknown; autorizacao?: unknown }>(
+  pagamentos: T[],
+  cobranca: { valorCentavos: number; autorizacao: string | null }
+): T | null {
+  const doValor = pagamentos.filter((item) => Math.round(Number(item.valor ?? 0) * 100) === cobranca.valorCentavos);
+  const daAutorizacao = cobranca.autorizacao
+    ? doValor.filter((item) => String(item.autorizacao ?? "").trim() === cobranca.autorizacao)
+    : [];
+  if (daAutorizacao.length === 1) {
+    return daAutorizacao[0];
+  }
+  const semAutorizacao = doValor.filter((item) => !String(item.autorizacao ?? "").trim());
+  return daAutorizacao.length === 0 && semAutorizacao.length === 1 ? semAutorizacao[0] : null;
 }
 
 export function recebedorFiscal(fiscal: DadosFiscaisMotor, cnpjEmpresa: string | null) {

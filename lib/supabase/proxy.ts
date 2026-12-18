@@ -107,6 +107,21 @@ export async function updateSession(request: NextRequest) {
     ? await carregarEstadoAcessoSessao(supabase, String(usuarioId))
     : classificarEstadoAcesso({});
 
+  // Parte junto com a assinatura. A decisão continua depois do gate da sessão.
+  const permissoesDaSessao =
+    usuarioId &&
+    estado.temVinculoOperacional &&
+    estado.empresaId &&
+    !rotaLivrePermissao(pathname)
+      ? carregarPermissoesDoVinculo({
+          supabase,
+          usuarioId: String(usuarioId),
+          empresaId: estado.empresaId,
+          perfil: String(estado.perfil ?? ""),
+        })
+      : null;
+  permissoesDaSessao?.catch(() => undefined);
+
   let empresaOperacional: boolean | null = null;
   if (estado.temVinculoOperacional && estado.empresaId) {
     const { data: assinatura, error: erroAssinatura } = await supabase
@@ -139,45 +154,38 @@ export async function updateSession(request: NextRequest) {
     return bloqueio;
   }
 
-  if (usuarioId && estado.temVinculoOperacional && estado.empresaId) {
-    if (!rotaLivrePermissao(pathname)) {
-      const sessao = await carregarPermissoesDoVinculo({
-        supabase,
-        usuarioId: String(usuarioId),
-        empresaId: estado.empresaId,
-        perfil: String(estado.perfil ?? ""),
-      });
+  if (permissoesDaSessao) {
+    const sessao = await permissoesDaSessao;
 
-      const acesso = decidirAcessoRota({
-        pathname,
-        method: request.method,
-        permissoes: sessao.permissoes,
-      });
+    const acesso = decidirAcessoRota({
+      pathname,
+      method: request.method,
+      permissoes: sessao.permissoes,
+    });
 
-      if (!acesso.ok) {
-        if (ehRotaApi(pathname)) {
-          const negado = jsonSemPermissao();
-          return aplicarCookiesSessao(
-            supabaseResponse,
-            NextResponse.json(
-              {
-                ok: false,
-                erro: negado.tipo === "json" ? negado.erro : "Acesso negado.",
-                codigo: "SEM_PERMISSAO",
-              },
-              { status: 403 }
-            )
-          );
-        }
-
-        const url = request.nextUrl.clone();
-        url.pathname = acesso.redirect;
-        url.search = "";
+    if (!acesso.ok) {
+      if (ehRotaApi(pathname)) {
+        const negado = jsonSemPermissao();
         return aplicarCookiesSessao(
           supabaseResponse,
-          NextResponse.redirect(url)
+          NextResponse.json(
+            {
+              ok: false,
+              erro: negado.tipo === "json" ? negado.erro : "Acesso negado.",
+              codigo: "SEM_PERMISSAO",
+            },
+            { status: 403 }
+          )
         );
       }
+
+      const url = request.nextUrl.clone();
+      url.pathname = acesso.redirect;
+      url.search = "";
+      return aplicarCookiesSessao(
+        supabaseResponse,
+        NextResponse.redirect(url)
+      );
     }
   }
 

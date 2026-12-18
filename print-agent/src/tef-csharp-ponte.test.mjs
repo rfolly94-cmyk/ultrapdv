@@ -361,10 +361,44 @@ test("situação encaminha somente os campos fiscais da transação", () => {
   assert.equal(pan.fiscal.bandeiraNome, "Maestro");
 });
 
+test("situação encaminha as parcelas autorizadas e descarta valor inválido", () => {
+  const parcelas = (valor) => normalizarRespostaMotor({
+    tipo: "resultado",
+    codigo: "venda_confirmada",
+    fiscal: { autorizacao: "549888", parcelas: valor },
+  }).fiscal.parcelas;
+  assert.equal(parcelas(99), 99);
+  assert.equal(parcelas(1), 1);
+  for (const invalido of [0, 100, 2.5, "3", null, undefined]) assert.equal(parcelas(invalido), undefined);
+});
+
 test("cancelar durante a espera do PinPad não abre outra leitura do resultado", () => {
   const sessao = { aguardando: true };
   assert.equal(respostaImediataDeInterrupcao(sessao, { comando: "responder", cancelar: true }), true);
   assert.equal(respostaImediataDeInterrupcao({ aguardando: false }, { comando: "responder", cancelar: true }), false);
   assert.equal(respostaImediataDeInterrupcao(sessao, { comando: "responder", cancelar: false }), false);
   assert.equal(respostaImediataDeInterrupcao(sessao, { comando: "vender", cancelar: true }), false);
+});
+
+test("comprovantes de cancelamento são só consulta e mantêm o texto original", () => {
+  const empresaId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const terminalId = "11111111-1111-4111-8111-111111111111";
+  const raiz = "C:\\temp\\ultrapdv-tef";
+  const base = { comando: "comprovantes_cancelamento", empresaId, terminalId };
+  const homologacao = pedidoLocalDoMotor(base, { raiz });
+  assert.equal(homologacao.pedido.comando, "comprovantes_cancelamento");
+  assert.equal(homologacao.pedido.ambiente, 1);
+  const producao = pedidoLocalDoMotor({ ...base, ambiente: 0, finalidade: "consulta_producao" }, { raiz });
+  assert.equal(producao.bloqueado, false);
+  assert.equal(producao.pedido.autorizaVendaProducao, false);
+  assert.match(producao.pedido.raizJournals, /producao/);
+  assert.equal(pedidoLocalDoMotor({ ...base, ambiente: 0 }, { raiz }).bloqueado, true);
+
+  const via = "   *** PAYGO ***\r\n***CANCELAMENTO***\r\n";
+  const item = { chave: "adm:1", concluidoEm: "2026-12-17T18:27:42.6211599+00:00", valorCentavos: 200, vendaId: "f8e48965-6cd2-42cb-823e-da427d591312", viaEstabelecimento: via, viaCliente: null };
+  const resposta = normalizarRespostaMotor({ tipo: "resultado", codigo: "comprovantes_cancelamento", cancelamentos: [item, { chave: "adm:2", concluidoEm: item.concluidoEm }] });
+  assert.equal(resposta.pagamentoRecebido, false);
+  assert.equal(resposta.cancelamentos.length, 1);
+  assert.equal(resposta.cancelamentos[0].viaEstabelecimento, via);
+  assert.deepEqual(normalizarRespostaMotor({ tipo: "resultado", codigo: "recusada", cancelamentos: [item] }).cancelamentos, []);
 });

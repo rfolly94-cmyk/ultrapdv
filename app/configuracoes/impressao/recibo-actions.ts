@@ -135,6 +135,7 @@ export async function gerarPdfTesteReciboVendaAction(input: {
     supabase,
     empresaId: identidade.empresaId,
     linhas: montado.linhasPdf,
+    blocos: montado.blocos,
     papel: papel === "a4" ? "a4" : montado.papel,
     layout: montado.layout,
   });

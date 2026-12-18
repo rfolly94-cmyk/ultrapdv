@@ -666,6 +666,32 @@ public class FluxoPayGoTests : IDisposable
         Assert.NotEqual("req-a", fiscal.Autorizacao);
     }
 
+    [Theory]
+    [InlineData("99", 99)]
+    [InlineData("1", 1)]
+    [InlineData("0", null)]
+    [InlineData("100", null)]
+    [InlineData("-3", null)]
+    [InlineData("3x", null)]
+    [InlineData(null, null)]
+    public void Venda_guarda_as_parcelas_escolhidas_no_pinpad(string? devolvido, int? esperado)
+    {
+        var biblioteca = BibliotecaDeVenda();
+        if (devolvido is not null)
+        {
+            biblioteca.Resultados[InformacaoPgWeb.Parcelas] = devolvido;
+        }
+
+        var motor = CriarMotor();
+        var resultado = motor.Vender(Pedido(_empresaA, _terminalA, "parcelas-1", InformacaoPgWeb.Credito, 1), biblioteca, null);
+
+        Assert.Equal("aguardando_confirmacao", resultado.Situacao);
+        Assert.DoesNotContain(biblioteca.Parametros, item => item.Identificador == InformacaoPgWeb.Parcelas);
+        var fiscal = CriarMotor().DadosFiscais(Contexto(_empresaA, _terminalA), "parcelas-1");
+        Assert.NotNull(fiscal);
+        Assert.Equal(esperado, fiscal.Parcelas);
+    }
+
     [Fact]
     public void Referencia_de_confirmacao_e_nome_da_rede_nao_viram_dado_fiscal()
     {

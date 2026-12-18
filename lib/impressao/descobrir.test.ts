@@ -5,6 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import {
   descobrirUltraPdvConector,
   ehSaudeConector,
+  ErroEnvioConectorIncerto,
   fetchConector,
   invalidarOrigemConector,
   portasDescobertaConector,
@@ -296,4 +297,21 @@ test("descoberta real encontra o Connector pela faixa 18181–18190 via /health"
     await fechar(dummy);
     await fechar(conector);
   }
+});
+
+test("impressão sem resposta não é enviada outra vez", async () => {
+  globalThis.fetch = (async (entrada: RequestInfo | URL) => {
+    const url = String(entrada);
+    urls.push(url);
+    if (url.endsWith("/print")) {
+      throw new TypeError("Failed to fetch");
+    }
+    return respostaSaude(18181);
+  }) as typeof fetch;
+
+  await assert.rejects(
+    fetchConector("/print", { method: "POST" }, 500, { envioUnico: true }),
+    (erro: unknown) => erro instanceof ErroEnvioConectorIncerto
+  );
+  assert.equal(urls.filter((url) => url.endsWith("/print")).length, 1);
 });

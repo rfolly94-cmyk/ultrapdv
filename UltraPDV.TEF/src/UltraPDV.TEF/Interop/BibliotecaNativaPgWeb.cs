@@ -212,6 +212,15 @@ public sealed class BibliotecaNativaPgWeb : IBibliotecaPgWeb
         return PW_iConfirmation(status, numeroRequisicao, referenciaLocal, referenciaExterna, estabelecimentoVirtual, sistemaAutorizador);
     }
 
+    public short AguardarConfirmacao(TimeSpan limite)
+    {
+        ExigirAutorizacao();
+        _chamadas.Add("PW_iWaitConfirmation");
+        // A função nativa não aceita limite. A espera fica em outra thread para nunca prender o caixa.
+        var espera = Task.Run(PW_iWaitConfirmation);
+        return espera.Wait(limite) ? espera.Result : CodigosPgWeb.Timeout;
+    }
+
     public short AbortarPinPad()
     {
         _chamadas.Add("PW_iPPAbort");
@@ -393,6 +402,9 @@ public sealed class BibliotecaNativaPgWeb : IBibliotecaPgWeb
 
     [DllImport("PGWebLib.dll", CallingConvention = CallingConvention.StdCall)]
     private static extern short PW_iPPEventLoop(byte[] display, uint tamanho);
+
+    [DllImport("PGWebLib.dll", CallingConvention = CallingConvention.StdCall)]
+    private static extern short PW_iWaitConfirmation();
 
     [DllImport("PGWebLib.dll", CallingConvention = CallingConvention.StdCall)]
     private static extern short PW_iPPCommTest(byte[] mensagem, ushort tamanho, ref byte porta);

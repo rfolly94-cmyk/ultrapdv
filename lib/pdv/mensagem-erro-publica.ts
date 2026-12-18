@@ -1,6 +1,13 @@
 import { MENSAGEM_CAIXA_FECHADO_FINALIZAR } from "@/lib/caixa/mensagens";
 import { MENSAGEM_TROCO_SEM_FORMA } from "@/lib/pdv/pagamentos-teto";
 
+export const MENSAGEM_VENDA_SEM_CONFIRMACAO =
+  "A conexão caiu antes da confirmação. A venda pode já ter sido registrada: confira em Vendas antes de fazer outra.";
+
+/** Tela do PDV: ela guarda a chave e repete a mesma venda. */
+export const MENSAGEM_VENDA_VERIFICAR_PDV =
+  "A conexão caiu antes da confirmação e a venda pode já ter sido registrada.\nConfira a internet e use Verificar venda. É a mesma venda: ela não será gravada nem cobrada de novo.";
+
 export function mensagemErroFinalizacaoPublica(erro: unknown) {
   const texto =
     erro instanceof Error

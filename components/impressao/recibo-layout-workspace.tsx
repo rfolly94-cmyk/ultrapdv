@@ -15,8 +15,12 @@ import { obterDispositivoId } from "@/lib/impressao/dispositivo";
 import { imprimirPdfNaConfiguracao } from "@/lib/impressao/executar-cliente";
 import { prepararArquivoLogoRecibo } from "@/lib/impressao/logo-recibo-arquivo";
 import {
+  LARGURA_COLUNA_CODIGO,
+  LARGURA_COLUNA_TOTAL,
+  TEXTO_CABECALHO_ITENS_MAX,
   TEXTO_LIVRE_RECIBO_MAX,
   layoutReciboPreset,
+  textoCabecalhoItensPadrao,
   montarReciboVenda,
   reciboVendaExemplo,
   urlLogoReciboEfetiva,
@@ -44,6 +48,70 @@ function SwitchLinha({
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
       />
+    </label>
+  );
+}
+
+function SelectLinha<T extends string>({
+  label,
+  value,
+  opcoes,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  opcoes: ReadonlyArray<readonly [T, string]>;
+  onChange: (valor: T) => void;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-3 py-2 text-[13px] text-zinc-800">
+      {label}
+      <select
+        className="updv-input w-48"
+        value={value}
+        onChange={(event) => {
+          const escolhido = opcoes.find(([chave]) => chave === event.target.value);
+          if (escolhido) onChange(escolhido[0]);
+        }}
+      >
+        {opcoes.map(([chave, rotulo]) => (
+          <option key={chave} value={chave}>
+            {rotulo}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function FaixaLinha({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (valor: number) => void;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-3 py-2 text-[13px] text-zinc-800">
+      <span>{label}</span>
+      <span className="flex items-center gap-2">
+        <input
+          type="range"
+          className="w-36 accent-zinc-950"
+          min={min}
+          max={max}
+          step={1}
+          value={value}
+          onChange={(event) => onChange(Number(event.target.value))}
+        />
+        <span className="w-10 text-right tabular-nums text-zinc-600">{value}%</span>
+      </span>
     </label>
   );
 }
@@ -120,6 +188,35 @@ export function ReciboLayoutWorkspace({
       },
     });
     setMensagem(`Preset ${nome} aplicado. Salve para persistir.`);
+    setErro(null);
+  }
+
+  /** Disposição da referência: código e quantidade à esquerda, descrição ao centro, total à direita. */
+  function aplicarModeloColunas() {
+    setLayout((atual) => ({
+      ...atual,
+      itens: {
+        ...atual.itens,
+        modelo: "colunas",
+        codigo: true,
+        quantidade: true,
+        valorUnitario: true,
+        totalItem: true,
+        mostrarCabecalho: true,
+        textoCabecalho: "",
+        descricaoNegrito: true,
+        totalNegrito: true,
+        alinhamentoCodigo: "esquerda",
+        alinhamentoValores: "direita",
+      },
+      totais: {
+        ...atual.totais,
+        alinhamento: "colunas",
+        totalNegrito: true,
+        totalFonte: "grande",
+      },
+    }));
+    setMensagem("Modelo em colunas aplicado. Ajuste o que quiser e salve.");
     setErro(null);
   }
 
@@ -513,30 +610,150 @@ export function ReciboLayoutWorkspace({
         </Grupo>
 
         <Grupo titulo="Produtos">
+          <SelectLinha
+            label="Modelo de exibição"
+            value={layout.itens.modelo}
+            opcoes={[
+              ["atual", "Modelo atual"],
+              ["colunas", "Em colunas"],
+              ["compacto", "Compacto (economiza papel)"],
+            ]}
+            onChange={(modelo) => patch("itens", { modelo })}
+          />
+          <div className="py-2">
+            <button
+              type="button"
+              className="updv-btn updv-btn-ghost"
+              onClick={aplicarModeloColunas}
+            >
+              Aplicar modelo em colunas completo
+            </button>
+            <p className="mt-1 text-[12px] text-zinc-500">
+              Código e quantidade à esquerda, descrição e unitário ao centro,
+              total à direita em negrito, e totais alinhados em colunas.
+            </p>
+          </div>
           <SwitchLinha
-            label="Mostrar código"
+            label="Mostrar cabeçalho dos itens"
+            checked={layout.itens.mostrarCabecalho}
+            onChange={(mostrarCabecalho) => patch("itens", { mostrarCabecalho })}
+          />
+          {layout.itens.mostrarCabecalho ? (
+            <label className="block py-2 text-[13px] text-zinc-800">
+              Texto do cabeçalho
+              <input
+                className="updv-input mt-1 w-full"
+                maxLength={TEXTO_CABECALHO_ITENS_MAX}
+                value={layout.itens.textoCabecalho}
+                placeholder={textoCabecalhoItensPadrao(layout.itens.modelo)}
+                onChange={(event) =>
+                  patch("itens", { textoCabecalho: event.target.value })
+                }
+              />
+              <span className="mt-1 block text-[12px] text-zinc-500">
+                Vazio usa o texto padrão do modelo.
+              </span>
+            </label>
+          ) : null}
+          <SwitchLinha
+            label="Mostrar código do produto"
             checked={layout.itens.codigo}
             onChange={(codigo) => patch("itens", { codigo })}
           />
           <SwitchLinha
-            label="Quantidade"
+            label="Mostrar quantidade"
             checked={layout.itens.quantidade}
             onChange={(quantidade) => patch("itens", { quantidade })}
           />
           <SwitchLinha
-            label="Valor unitário"
+            label="Mostrar valor unitário"
             checked={layout.itens.valorUnitario}
             onChange={(valorUnitario) => patch("itens", { valorUnitario })}
           />
           <SwitchLinha
-            label="Desconto do item"
+            label="Mostrar desconto individual"
             checked={layout.itens.descontoItem}
             onChange={(descontoItem) => patch("itens", { descontoItem })}
           />
           <SwitchLinha
-            label="Total do item"
+            label="Mostrar valor total do item"
             checked={layout.itens.totalItem}
             onChange={(totalItem) => patch("itens", { totalItem })}
+          />
+          <SwitchLinha
+            label="Descrição em negrito"
+            checked={layout.itens.descricaoNegrito}
+            onChange={(descricaoNegrito) => patch("itens", { descricaoNegrito })}
+          />
+          <SwitchLinha
+            label="Valor total em negrito"
+            checked={layout.itens.totalNegrito}
+            onChange={(totalNegrito) => patch("itens", { totalNegrito })}
+          />
+          <SwitchLinha
+            label="Separador entre produtos"
+            checked={layout.itens.separador}
+            onChange={(separador) => patch("itens", { separador })}
+          />
+          <SelectLinha
+            label="Tamanho da fonte"
+            value={layout.itens.fonte}
+            opcoes={[
+              ["pequena", "Pequena"],
+              ["normal", "Normal"],
+              ["grande", "Grande"],
+            ]}
+            onChange={(fonte) => patch("itens", { fonte })}
+          />
+          <SelectLinha
+            label="Espaçamento entre produtos"
+            value={layout.itens.espacamento}
+            opcoes={[
+              ["nenhum", "Nenhum"],
+              ["pequeno", "Pequeno"],
+              ["grande", "Grande"],
+            ]}
+            onChange={(espacamento) => patch("itens", { espacamento })}
+          />
+          {layout.itens.modelo === "colunas" ? (
+            <>
+              <FaixaLinha
+                label="Largura da coluna código/qtd"
+                value={layout.itens.larguraCodigo}
+                min={LARGURA_COLUNA_CODIGO.min}
+                max={LARGURA_COLUNA_CODIGO.max}
+                onChange={(larguraCodigo) => patch("itens", { larguraCodigo })}
+              />
+              <FaixaLinha
+                label="Largura da coluna do total"
+                value={layout.itens.larguraTotal}
+                min={LARGURA_COLUNA_TOTAL.min}
+                max={LARGURA_COLUNA_TOTAL.max}
+                onChange={(larguraTotal) => patch("itens", { larguraTotal })}
+              />
+              <SelectLinha
+                label="Alinhamento do código/qtd"
+                value={layout.itens.alinhamentoCodigo}
+                opcoes={[
+                  ["esquerda", "Esquerda"],
+                  ["centro", "Centro"],
+                ]}
+                onChange={(alinhamentoCodigo) => patch("itens", { alinhamentoCodigo })}
+              />
+              <p className="pb-2 text-[12px] text-zinc-500">
+                A descrição ocupa o espaço restante. Se um valor não couber, a
+                coluna é alargada automaticamente; nada é cortado.
+              </p>
+            </>
+          ) : null}
+          <SelectLinha
+            label="Alinhamento do valor total"
+            value={layout.itens.alinhamentoValores}
+            opcoes={[
+              ["direita", "Direita"],
+              ["esquerda", "Esquerda"],
+            ]}
+            onChange={(alinhamentoValores) => patch("itens", { alinhamentoValores })}
           />
         </Grupo>
 
@@ -561,6 +778,33 @@ export function ReciboLayoutWorkspace({
             checked={layout.totais.totalFinal}
             onChange={(totalFinal) => patch("totais", { totalFinal })}
           />
+          <SelectLinha
+            label="Alinhamento dos totais"
+            value={layout.totais.alinhamento}
+            opcoes={[
+              ["atual", "Texto corrido (atual)"],
+              ["colunas", "Descrição à esquerda, valor à direita"],
+            ]}
+            onChange={(alinhamento) => patch("totais", { alinhamento })}
+          />
+          <SwitchLinha
+            label="Total a pagar em negrito"
+            checked={layout.totais.totalNegrito}
+            onChange={(totalNegrito) => patch("totais", { totalNegrito })}
+          />
+          <SelectLinha
+            label="Tamanho do total a pagar"
+            value={layout.totais.totalFonte}
+            opcoes={[
+              ["normal", "Normal"],
+              ["grande", "Grande"],
+              ["extra", "Extra grande"],
+            ]}
+            onChange={(totalFonte) => patch("totais", { totalFonte })}
+          />
+          <p className="pb-2 text-[12px] text-zinc-500">
+            Só muda a aparência. Os valores vêm da venda e não são recalculados.
+          </p>
         </Grupo>
 
         <Grupo titulo="Pagamentos">

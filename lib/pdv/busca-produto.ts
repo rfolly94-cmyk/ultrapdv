@@ -84,7 +84,8 @@ export function registrarTeclaBusca(
 
   const intervalo = agora - estado.ultimoTs;
   if (intervalo > INTERVALO_MAX_SCANNER_MS) {
-    return { ultimoTs: agora, charsNoBurst: 1, maiorIntervalo: intervalo };
+    // A pausa antes da leitura não faz parte dela.
+    return { ultimoTs: agora, charsNoBurst: 1, maiorIntervalo: 0 };
   }
 
   return {

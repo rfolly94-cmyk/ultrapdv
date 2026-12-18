@@ -1,6 +1,7 @@
 import { imprimirPdfNoUltraPdvConector } from "./imprimir-pdf";
 import type { ConfiguracaoImpressao, DestinoImpressaoAutomatica } from "./tipos";
 import { baixarPdfComoBase64 } from "./agente";
+import type { AutorizacaoConector } from "./autorizacao-conector";
 import { configDoTipo, podeImprimirAutomaticamente } from "./regras";
 import type {
   EtapaFinalizacao,
@@ -12,7 +13,8 @@ export { imprimirUrlPdfNoUltraPdvConector } from "./imprimir-pdf";
 
 export async function imprimirPdfNaConfiguracao(
   config: ConfiguracaoImpressao,
-  pdfBase64: string
+  pdfBase64: string,
+  autorizar?: () => Promise<AutorizacaoConector>
 ) {
   return imprimirPdfNoUltraPdvConector({
     tipoDocumento: config.tipoDocumento,
@@ -20,6 +22,7 @@ export async function imprimirPdfNaConfiguracao(
     copias: config.copias,
     papel: config.papel,
     pdfBase64,
+    autorizar,
   });
 }
 
@@ -29,8 +32,16 @@ export async function executarDestinoImpressao(input: {
   forcar?: boolean;
   conectorPermitido?: boolean;
   medicao?: MedidorFinalizacao | null;
+  autorizar?: () => Promise<AutorizacaoConector>;
 }) {
-  const { destino, configs, forcar = false, conectorPermitido, medicao } = input;
+  const {
+    destino,
+    configs,
+    forcar = false,
+    conectorPermitido,
+    medicao,
+    autorizar,
+  } = input;
   if (conectorPermitido === false || destino.tipo === "nenhum") {
     return { ok: true as const, pulou: true as const };
   }
@@ -42,19 +53,26 @@ export async function executarDestinoImpressao(input: {
     return medicao.medir(etapa, "impressao", trabalho);
   }
 
+  // A conferência do plano corre junto com o preparo do PDF. O envio à
+  // impressora continua esperando a resposta.
+  function adiantarAutorizacao() {
+    autorizar?.().catch(() => undefined);
+  }
+
   try {
     if (destino.tipo === "recibo") {
       const config = configDoTipo(configs, "recibo");
       if (!forcar && !podeImprimirAutomaticamente(config)) {
         return { ok: true as const, pulou: true as const };
       }
+      adiantarAutorizacao();
       const pdfBase64 = await medir("impressao_baixar_pdf", () =>
         baixarPdfComoBase64(
           `/api/impressao/recibo/${destino.vendaId}?papel=${config.papel}`
         )
       );
-      return medir("impressao_conector", () =>
-        imprimirPdfNaConfiguracao(config, pdfBase64)
+      return await medir("impressao_conector", () =>
+        imprimirPdfNaConfiguracao(config, pdfBase64, autorizar)
       );
     }
 
@@ -63,11 +81,12 @@ export async function executarDestinoImpressao(input: {
     if (!forcar && !podeImprimirAutomaticamente(config)) {
       return { ok: true as const, pulou: true as const };
     }
+    adiantarAutorizacao();
     const pdfBase64 = await medir("impressao_baixar_pdf", () =>
       baixarPdfComoBase64(`/api/impressao/danfe/${destino.emissaoId}`)
     );
-    return medir("impressao_conector", () =>
-      imprimirPdfNaConfiguracao(config, pdfBase64)
+    return await medir("impressao_conector", () =>
+      imprimirPdfNaConfiguracao(config, pdfBase64, autorizar)
     );
   } catch (error) {
     return {

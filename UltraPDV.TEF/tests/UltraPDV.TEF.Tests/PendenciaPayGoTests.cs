@@ -152,6 +152,77 @@ public class PendenciaPayGoTests : IDisposable
     }
 
     [Fact]
+    public void Confirmacao_da_venda_aguarda_o_envio_depois_de_gravar_o_pagamento()
+    {
+        Vender("venda-1", 100550);
+        _biblioteca.AoAguardar = () => Assert.Equal(("confirmada", true), (Journal("venda-1").Status, Journal("venda-1").PagamentoRecebido));
+
+        var resultado = Confirmar("venda-1");
+
+        Assert.True(resultado.PagamentoRecebido);
+        Assert.Equal(1, _biblioteca.Esperas);
+        Assert.Contains(EnvioConfirmacao.Concluido, Journal("venda-1").Historico);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Envio_que_nao_termina_fica_registrado_sem_mudar_o_pagamento(bool falha)
+    {
+        Vender("venda-1", 100550);
+        _biblioteca.CodigoEspera = CodigosPgWeb.Timeout;
+        _biblioteca.AoAguardar = falha ? () => throw new EntryPointNotFoundException() : null;
+
+        var resultado = Confirmar("venda-1");
+
+        Assert.Equal(("confirmada", true), (resultado.Situacao, resultado.PagamentoRecebido));
+        Assert.Equal(("confirmada", true), (Journal("venda-1").Status, Journal("venda-1").PagamentoRecebido));
+        Assert.Contains(EnvioConfirmacao.Pendente, Journal("venda-1").Historico);
+        Assert.Empty(Motor().Recuperar(Contexto()));
+    }
+
+    [Fact]
+    public void Confirmacao_recusada_pela_biblioteca_nao_aguarda_envio()
+    {
+        Vender("venda-1", 100550);
+        _biblioteca.CodigoConfirmacao = CodigosPgWeb.HostConnErr;
+
+        Assert.Equal("confirmacao_recusada", Confirmar("venda-1").Situacao);
+        Assert.Equal(0, _biblioteca.Esperas);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Resposta_a_pendencia_aguarda_o_envio_e_registra_na_operacao_recusada(bool conhecida)
+    {
+        VenderERegistrar("venda-1", 100560);
+        _biblioteca.Pendente = conhecida ? VendaPaga : Desconhecida;
+        var esperas = _biblioteca.Esperas;
+
+        Vender("venda-2", 100561);
+
+        Assert.Equal(esperas + 1, _biblioteca.Esperas);
+        Assert.Equal("recusada", Journal("venda-2").Status);
+        Assert.EndsWith(EnvioConfirmacao.Concluido, Journal("venda-2").Historico!.Split('|')[^2].Split(';', '\n')[^1]);
+    }
+
+    [Fact]
+    public void Recuperacao_aguarda_cada_envio_antes_de_consultar_de_novo()
+    {
+        VenderERegistrar("venda-1", 100550);
+        GravarAberta("venda-2", 100551);
+        _biblioteca.Pendente = VendaPaga;
+        var esperas = _biblioteca.Esperas;
+
+        Motor().RecuperarInterrupcoes(Contexto(), _biblioteca, _ => false);
+
+        Assert.Equal(esperas + 1, _biblioteca.Esperas);
+        Assert.Contains(EnvioConfirmacao.Concluido, Journal("venda-2").Historico);
+        Assert.Equal("interrompida", Journal("venda-2").Status);
+    }
+
+    [Fact]
     public void Versao_informada_a_PayGo_e_a_do_motor()
     {
         Vender("venda-1", 100);
@@ -175,6 +246,9 @@ public class PendenciaPayGoTests : IDisposable
 
     private ResultadoMotor Vender(string chave, int centavos) =>
         Motor().Vender(new PedidoVenda(Contexto(), null, chave, centavos, InformacaoPgWeb.Credito, 1, "pinpad"), _biblioteca, null);
+
+    private ResultadoMotor Confirmar(string chave) =>
+        Motor().Confirmar(new PedidoConfirmacao(Contexto(), chave, ConfirmacaoPgWeb.Automatica), _biblioteca);
 
     private Guid VenderERegistrar(string chave, int centavos)
     {
@@ -205,6 +279,9 @@ public class PendenciaPayGoTests : IDisposable
         public string[]? Pendente { get; set; }
         public bool AvisaNaNovaTransacao { get; set; }
         public short CodigoConfirmacao { get; set; } = CodigosPgWeb.Ok;
+        public short CodigoEspera { get; set; } = CodigosPgWeb.Ok;
+        public int Esperas { get; private set; }
+        public Action? AoAguardar { get; set; }
         public List<(uint Status, string Dados)> Respostas { get; } = new();
         public Dictionary<ushort, string> Parametros { get; } = new();
         private bool _executou;
@@ -272,6 +349,13 @@ public class PendenciaPayGoTests : IDisposable
             }
 
             return CodigoConfirmacao;
+        }
+
+        public short AguardarConfirmacao(TimeSpan limite)
+        {
+            Esperas++;
+            AoAguardar?.Invoke();
+            return CodigoEspera;
         }
 
         public short AbortarPinPad() => CodigosPgWeb.Ok;

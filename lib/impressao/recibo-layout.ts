@@ -25,6 +25,49 @@ export type PresetRecibo = (typeof PRESETS_RECIBO)[number];
 export const MENSAGEM_LAYOUT_RECIBO_INVALIDO =
   "A configuração do recibo é inválida.";
 
+/** Disposição dos produtos. "atual" é o recibo de sempre. */
+export const MODELOS_ITENS_RECIBO = ["atual", "colunas", "compacto"] as const;
+export type ModeloItensRecibo = (typeof MODELOS_ITENS_RECIBO)[number];
+
+export const FONTES_ITENS_RECIBO = ["pequena", "normal", "grande"] as const;
+export type FonteItensRecibo = (typeof FONTES_ITENS_RECIBO)[number];
+
+export const FONTES_TOTAL_RECIBO = ["normal", "grande", "extra"] as const;
+export type FonteTotalRecibo = (typeof FONTES_TOTAL_RECIBO)[number];
+
+export const ESPACAMENTOS_ITENS_RECIBO = ["nenhum", "pequeno", "grande"] as const;
+export type EspacamentoItensRecibo = (typeof ESPACAMENTOS_ITENS_RECIBO)[number];
+
+export const ALINHAMENTOS_TOTAIS_RECIBO = ["atual", "colunas"] as const;
+export type AlinhamentoTotaisRecibo = (typeof ALINHAMENTOS_TOTAIS_RECIBO)[number];
+
+export type AlinhamentoCelulaRecibo = "esquerda" | "centro" | "direita";
+
+export const TEXTO_CABECALHO_ITENS_MAX = 48;
+/** Larguras das colunas laterais do modelo em colunas, em % da largura útil. */
+export const LARGURA_COLUNA_CODIGO = { min: 10, max: 35, padrao: 18 } as const;
+export const LARGURA_COLUNA_TOTAL = { min: 15, max: 40, padrao: 26 } as const;
+
+/** Fator sobre a fonte da bobina (7 pt em 58 mm, 8 pt em 80 mm). */
+export const ESCALA_FONTE_RECIBO: Record<FonteItensRecibo | FonteTotalRecibo, number> = {
+  pequena: 0.875,
+  normal: 1,
+  grande: 1.25,
+  extra: 1.5,
+};
+
+const ESPACO_ENTRE_ITENS: Record<EspacamentoItensRecibo, number> = {
+  nenhum: 0,
+  pequeno: 0.35,
+  grande: 0.8,
+};
+
+export function textoCabecalhoItensPadrao(modelo: ModeloItensRecibo) {
+  if (modelo === "colunas") return "Descrição / Qtd X Unitário";
+  if (modelo === "compacto") return "Item";
+  return "Item / Qtd x Unitário";
+}
+
 
 export type ReciboLayoutConfig = {
   versao: number;
@@ -62,12 +105,30 @@ export type ReciboLayoutConfig = {
     valorUnitario: boolean;
     descontoItem: boolean;
     totalItem: boolean;
+    modelo: ModeloItensRecibo;
+    mostrarCabecalho: boolean;
+    /** Vazio usa o texto padrão do modelo. */
+    textoCabecalho: string;
+    descricaoNegrito: boolean;
+    totalNegrito: boolean;
+    separador: boolean;
+    fonte: FonteItensRecibo;
+    espacamento: EspacamentoItensRecibo;
+    /** % da largura útil; o motor alarga se o conteúdo não couber. */
+    larguraCodigo: number;
+    larguraTotal: number;
+    alinhamentoCodigo: "esquerda" | "centro";
+    alinhamentoValores: "direita" | "esquerda";
   };
   totais: {
     subtotal: boolean;
     desconto: boolean;
     acrescimo: boolean;
     totalFinal: boolean;
+    /** "colunas": descrição à esquerda e valor à direita. */
+    alinhamento: AlinhamentoTotaisRecibo;
+    totalNegrito: boolean;
+    totalFonte: FonteTotalRecibo;
   };
   pagamentos: {
     formas: boolean;
@@ -171,13 +232,45 @@ export type BlocoRecibo =
       tamanho: TamanhoLogoRecibo;
     }
   | { tipo: "qr"; url: string }
-  | { tipo: "sep" }
+  | { tipo: "sep"; leve?: boolean }
+  /** Respiro vertical, em linhas da fonte da bobina. */
+  | { tipo: "espaco"; linhas: number }
   | {
       tipo: "linha";
       texto: string;
       alinhamento: AlinhamentoRecibo;
       destaque?: boolean;
+      escala?: number;
+    }
+  /** Descrição à esquerda e valor encostado à direita, sem sobrepor. */
+  | {
+      tipo: "par";
+      rotulo: string;
+      valor: string;
+      negritoRotulo?: boolean;
+      negritoValor?: boolean;
+      escala?: number;
+    }
+  /**
+   * Colunas de um produto. Colunas com `fracao` têm largura pedida (o motor
+   * alarga até caber); a coluna sem `fracao` ocupa o resto e quebra linha.
+   * Blocos com o mesmo `grupo` usam as mesmas larguras.
+   */
+  | {
+      tipo: "celulas";
+      grupo: string;
+      escala?: number;
+      colunas: ColunaReciboBloco[];
     };
+
+export type ColunaReciboBloco = {
+  fracao: number | null;
+  alinhamento: AlinhamentoCelulaRecibo;
+  vertical: "topo" | "base";
+  /** Se não couber ao lado, vai para uma linha própria abaixo. */
+  empilhavel?: boolean;
+  linhas: Array<{ texto: string; negrito?: boolean }>;
+};
 
 function objeto(valor: unknown): Record<string, unknown> | null {
   if (!valor || typeof valor !== "object" || Array.isArray(valor)) {
@@ -188,6 +281,18 @@ function objeto(valor: unknown): Record<string, unknown> | null {
 
 function bool(valor: unknown, padrao: boolean) {
   return typeof valor === "boolean" ? valor : padrao;
+}
+
+function opcao<T extends string>(valor: unknown, lista: readonly T[], padrao: T): T {
+  return typeof valor === "string" && (lista as readonly string[]).includes(valor)
+    ? (valor as T)
+    : padrao;
+}
+
+function inteiroEntre(valor: unknown, faixa: { min: number; max: number; padrao: number }) {
+  const n = Math.round(Number(valor));
+  if (!Number.isFinite(n)) return faixa.padrao;
+  return Math.min(faixa.max, Math.max(faixa.min, n));
 }
 
 function papelRecibo(valor: unknown): PapelRecibo {
@@ -289,12 +394,27 @@ export function layoutReciboPadrao(): ReciboLayoutConfig {
       valorUnitario: true,
       descontoItem: true,
       totalItem: true,
+      modelo: "atual",
+      mostrarCabecalho: false,
+      textoCabecalho: "",
+      descricaoNegrito: true,
+      totalNegrito: false,
+      separador: false,
+      fonte: "normal",
+      espacamento: "nenhum",
+      larguraCodigo: LARGURA_COLUNA_CODIGO.padrao,
+      larguraTotal: LARGURA_COLUNA_TOTAL.padrao,
+      alinhamentoCodigo: "esquerda",
+      alinhamentoValores: "direita",
     },
     totais: {
       subtotal: true,
       desconto: true,
       acrescimo: true,
       totalFinal: true,
+      alinhamento: "atual",
+      totalNegrito: true,
+      totalFonte: "normal",
     },
     pagamentos: {
       formas: true,
@@ -497,12 +617,45 @@ export function sanitizarLayoutRecibo(
         valorUnitario: bool(itens.valorUnitario, padrao.itens.valorUnitario),
         descontoItem: bool(itens.descontoItem, padrao.itens.descontoItem),
         totalItem: bool(itens.totalItem, padrao.itens.totalItem),
+        modelo: opcao(itens.modelo, MODELOS_ITENS_RECIBO, padrao.itens.modelo),
+        mostrarCabecalho: bool(itens.mostrarCabecalho, padrao.itens.mostrarCabecalho),
+        textoCabecalho: textoPuroRecibo(itens.textoCabecalho, TEXTO_CABECALHO_ITENS_MAX)
+          .replace(/[\r\n]+/g, " ")
+          .trim(),
+        descricaoNegrito: bool(itens.descricaoNegrito, padrao.itens.descricaoNegrito),
+        totalNegrito: bool(itens.totalNegrito, padrao.itens.totalNegrito),
+        separador: bool(itens.separador, padrao.itens.separador),
+        fonte: opcao(itens.fonte, FONTES_ITENS_RECIBO, padrao.itens.fonte),
+        espacamento: opcao(
+          itens.espacamento,
+          ESPACAMENTOS_ITENS_RECIBO,
+          padrao.itens.espacamento
+        ),
+        larguraCodigo: inteiroEntre(itens.larguraCodigo, LARGURA_COLUNA_CODIGO),
+        larguraTotal: inteiroEntre(itens.larguraTotal, LARGURA_COLUNA_TOTAL),
+        alinhamentoCodigo: opcao(
+          itens.alinhamentoCodigo,
+          ["esquerda", "centro"] as const,
+          padrao.itens.alinhamentoCodigo
+        ),
+        alinhamentoValores: opcao(
+          itens.alinhamentoValores,
+          ["direita", "esquerda"] as const,
+          padrao.itens.alinhamentoValores
+        ),
       },
       totais: {
         subtotal: bool(totais.subtotal, padrao.totais.subtotal),
         desconto: bool(totais.desconto, padrao.totais.desconto),
         acrescimo: bool(totais.acrescimo, padrao.totais.acrescimo),
         totalFinal: bool(totais.totalFinal, padrao.totais.totalFinal),
+        alinhamento: opcao(
+          totais.alinhamento,
+          ALINHAMENTOS_TOTAIS_RECIBO,
+          padrao.totais.alinhamento
+        ),
+        totalNegrito: bool(totais.totalNegrito, padrao.totais.totalNegrito),
+        totalFonte: opcao(totais.totalFonte, FONTES_TOTAL_RECIBO, padrao.totais.totalFonte),
       },
       pagamentos: {
         formas: bool(pagamentos.formas, padrao.pagamentos.formas),
@@ -771,81 +924,51 @@ export function montarReciboVenda(
 
   blocos.push({ tipo: "sep" });
 
-  for (const item of dados.itens) {
-    const titulo = layout.itens.codigo && item.codigo
-      ? `${item.codigo} ${item.nome}`
-      : item.nome;
-    empurrar(blocos, titulo, largura, "esquerda", true);
-
-    const qtd = layout.itens.quantidade
-      ? `${item.quantidade}`
-      : "";
-    const unit = layout.itens.valorUnitario ? dinheiro(item.valorUnitario) : "";
-    const total = layout.itens.totalItem ? dinheiro(item.total) : "";
-    const meio =
-      qtd && unit ? `${qtd} x ${unit}` : qtd || unit;
-    if (meio && total) {
-      const espaco = largura - meio.length - total.length;
-      if (espaco >= 1) {
-        empurrar(
-          blocos,
-          `${meio}${" ".repeat(espaco)}${total}`,
-          largura,
-          "esquerda"
-        );
-      } else {
-        empurrar(blocos, meio, largura, "esquerda");
-        empurrar(blocos, total, largura, "esquerda");
-      }
-    } else if (meio || total) {
-      empurrar(blocos, meio || total, largura, "esquerda");
-    }
-    if (layout.itens.descontoItem && item.desconto > 0) {
-      empurrar(
-        blocos,
-        `Desc. item ${dinheiro(item.desconto)}`,
-        largura,
-        "esquerda"
-      );
-    }
-  }
+  montarItensRecibo(blocos, dados.itens, layout, largura);
 
   blocos.push({ tipo: "sep" });
 
+  // Só apresentação: os valores vêm prontos da venda, nada é recalculado.
+  const emColunas = layout.totais.alinhamento === "colunas";
+  const valorTotal = (rotulo: string, valor: number) => {
+    if (emColunas) {
+      blocos.push({ tipo: "par", rotulo, valor: dinheiro(valor) });
+    } else {
+      empurrar(blocos, `${rotulo} ${dinheiro(valor)}`, largura, "esquerda");
+    }
+  };
   if (layout.totais.subtotal) {
-    empurrar(
-      blocos,
-      `Subtotal ${dinheiro(dados.valorProdutos)}`,
-      largura,
-      "esquerda"
-    );
+    valorTotal("Subtotal", dados.valorProdutos);
   }
   if (layout.totais.desconto && dados.desconto > 0) {
-    empurrar(
-      blocos,
-      `Desconto ${dinheiro(dados.desconto)}`,
-      largura,
-      "esquerda"
-    );
+    valorTotal("Desconto", dados.desconto);
   }
   if (layout.totais.acrescimo && dados.acrescimo > 0) {
-    empurrar(
-      blocos,
-      `Acrescimo ${dinheiro(dados.acrescimo)}`,
-      largura,
-      "esquerda"
-    );
+    valorTotal("Acrescimo", dados.acrescimo);
   }
   if (dados.frete > 0) {
-    empurrar(
-      blocos,
-      `Frete ${dinheiro(dados.frete)}`,
-      largura,
-      "esquerda"
-    );
+    valorTotal("Frete", dados.frete);
   }
   if (layout.totais.totalFinal) {
-    empurrar(blocos, `TOTAL ${dinheiro(dados.total)}`, largura, "esquerda", true);
+    const escalaTotal = escalaOpcional(ESCALA_FONTE_RECIBO[layout.totais.totalFonte]);
+    if (emColunas) {
+      blocos.push({
+        tipo: "par",
+        rotulo: "TOTAL",
+        valor: dinheiro(dados.total),
+        negritoRotulo: layout.totais.totalNegrito,
+        negritoValor: layout.totais.totalNegrito,
+        escala: escalaTotal,
+      });
+    } else {
+      blocos.push({
+        tipo: "linha",
+        texto: `TOTAL ${dinheiro(dados.total)}`,
+        alinhamento: "esquerda",
+        destaque: layout.totais.totalNegrito,
+        escala: escalaTotal,
+      });
+    }
   }
 
   const pagamentos = dados.pagamentos;
@@ -879,12 +1002,16 @@ export function montarReciboVenda(
         const valor = layout.pagamentos.valorForma
           ? dinheiro(pagamento.valor)
           : "";
-        empurrar(
-          blocos,
-          valor ? `${nome} ${valor}` : nome,
-          largura,
-          "esquerda"
-        );
+        if (emColunas && valor) {
+          blocos.push({ tipo: "par", rotulo: nome, valor });
+        } else {
+          empurrar(
+            blocos,
+            valor ? `${nome} ${valor}` : nome,
+            largura,
+            "esquerda"
+          );
+        }
       }
     }
     if (layout.pagamentos.valorRecebido) {
@@ -892,16 +1019,11 @@ export function montarReciboVenda(
         pagos.reduce((soma, item) => soma + item.valor, 0) +
         (dados.troco > 0 ? dados.troco : 0);
       if (recebido > 0) {
-        empurrar(
-          blocos,
-          `Recebido ${dinheiro(recebido)}`,
-          largura,
-          "esquerda"
-        );
+        valorTotal("Recebido", recebido);
       }
     }
     if (layout.pagamentos.troco && dados.troco > 0) {
-      empurrar(blocos, `Troco ${dinheiro(dados.troco)}`, largura, "esquerda");
+      valorTotal("Troco", dados.troco);
     }
   }
 
@@ -1032,21 +1154,208 @@ export function montarReciboVenda(
 
   empurrar(blocos, "Sem valor fiscal", largura, "centro");
 
-  const linhasPdf = blocos.flatMap((bloco) => {
+  const linhasPdf = linhasTextoDosBlocos(blocos, papel, largura);
+
+  return { blocos, linhasPdf, papel, largura, layout };
+}
+
+function escalaOpcional(escala: number) {
+  return escala === 1 ? undefined : escala;
+}
+
+function quantidadeRecibo(quantidade: number) {
+  return Number.isInteger(quantidade)
+    ? String(quantidade)
+    : quantidade.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+}
+
+/** Itens nos três modelos. Só apresentação: os valores vêm da venda. */
+function montarItensRecibo(
+  blocos: BlocoRecibo[],
+  itens: ReciboItemDados[],
+  layout: ReciboLayoutConfig,
+  largura: number
+) {
+  const cfg = layout.itens;
+  const escala = escalaOpcional(ESCALA_FONTE_RECIBO[cfg.fonte]);
+  const textoCabecalho = cfg.textoCabecalho || textoCabecalhoItensPadrao(cfg.modelo);
+  const espaco = ESPACO_ENTRE_ITENS[cfg.espacamento];
+
+  if (cfg.mostrarCabecalho && itens.length > 0) {
+    blocos.push({
+      tipo: "par",
+      rotulo: textoCabecalho,
+      valor: cfg.totalItem ? "Total" : "",
+      negritoRotulo: true,
+      negritoValor: true,
+      escala,
+    });
+    blocos.push({ tipo: "sep", leve: true });
+  }
+
+  itens.forEach((item, indice) => {
+    if (indice > 0) {
+      if (espaco > 0) blocos.push({ tipo: "espaco", linhas: espaco });
+      if (cfg.separador) blocos.push({ tipo: "sep", leve: true });
+      if (espaco > 0 && cfg.separador) blocos.push({ tipo: "espaco", linhas: espaco });
+    }
+    const total = cfg.totalItem ? dinheiro(item.total) : "";
+    const desconto =
+      cfg.descontoItem && item.desconto > 0 ? dinheiro(item.desconto) : "";
+
+    if (cfg.modelo === "colunas") {
+      const temEsquerda = cfg.codigo || cfg.quantidade;
+      const esquerda: ColunaReciboBloco | null = temEsquerda
+        ? {
+            fracao: cfg.larguraCodigo / 100,
+            alinhamento: cfg.alinhamentoCodigo,
+            vertical: "topo",
+            linhas: [],
+          }
+        : null;
+      const direita: ColunaReciboBloco | null = cfg.totalItem
+        ? {
+            fracao: cfg.larguraTotal / 100,
+            alinhamento: cfg.alinhamentoValores,
+            vertical: "base",
+            empilhavel: true,
+            linhas: [],
+          }
+        : null;
+      const linhaColunas = (
+        meio: ColunaReciboBloco["linhas"],
+        esq: ColunaReciboBloco["linhas"],
+        dir: ColunaReciboBloco["linhas"]
+      ) => {
+        blocos.push({
+          tipo: "celulas",
+          grupo: "itens",
+          escala,
+          colunas: [
+            ...(esquerda ? [{ ...esquerda, linhas: esq }] : []),
+            {
+              fracao: null,
+              alinhamento: "esquerda" as const,
+              vertical: "topo" as const,
+              linhas: meio,
+            },
+            ...(direita ? [{ ...direita, linhas: dir }] : []),
+          ],
+        });
+      };
+      linhaColunas(
+        [
+          { texto: item.nome, negrito: cfg.descricaoNegrito },
+          ...(cfg.valorUnitario ? [{ texto: dinheiro(item.valorUnitario) }] : []),
+        ],
+        [
+          ...(cfg.codigo && item.codigo ? [{ texto: item.codigo }] : []),
+          ...(cfg.quantidade ? [{ texto: `${quantidadeRecibo(item.quantidade)}x` }] : []),
+        ],
+        total ? [{ texto: total, negrito: cfg.totalNegrito }] : []
+      );
+      if (desconto) {
+        linhaColunas([{ texto: `Desconto -${desconto}` }], [], []);
+      }
+      return;
+    }
+
+    if (cfg.modelo === "compacto") {
+      const partes = [
+        cfg.codigo && item.codigo ? item.codigo : "",
+        cfg.quantidade ? `${quantidadeRecibo(item.quantidade)}x` : "",
+        item.nome,
+        cfg.valorUnitario ? `(${dinheiro(item.valorUnitario)})` : "",
+      ].filter(Boolean);
+      blocos.push({
+        tipo: "par",
+        rotulo: partes.join(" "),
+        valor: total,
+        negritoRotulo: cfg.descricaoNegrito,
+        negritoValor: cfg.totalNegrito,
+        escala,
+      });
+      if (desconto) {
+        blocos.push({
+          tipo: "linha",
+          texto: `Desc. ${desconto}`,
+          alinhamento: "esquerda",
+          escala,
+        });
+      }
+      return;
+    }
+
+    // Modelo atual: mesmas linhas de sempre.
+    blocos.push({
+      tipo: "linha",
+      texto: cfg.codigo && item.codigo ? `${item.codigo} ${item.nome}` : item.nome,
+      alinhamento: "esquerda",
+      destaque: cfg.descricaoNegrito,
+      escala,
+    });
+    const qtd = cfg.quantidade ? `${item.quantidade}` : "";
+    const unit = cfg.valorUnitario ? dinheiro(item.valorUnitario) : "";
+    const meio = qtd && unit ? `${qtd} x ${unit}` : qtd || unit;
+    if (meio && total && cfg.totalNegrito) {
+      // Só o valor em negrito: ele vai para a direita da mesma linha.
+      blocos.push({ tipo: "par", rotulo: meio, valor: total, negritoValor: true, escala });
+    } else if (meio || total) {
+      // Como sempre saiu: "1 x R$ 45,00 R$ 40,00", ou em duas linhas se não couber.
+      const juntos = meio && total && largura - meio.length - total.length >= 1;
+      for (const texto of juntos ? [`${meio} ${total}`] : [meio, total].filter(Boolean)) {
+        blocos.push({ tipo: "linha", texto, alinhamento: "esquerda", escala });
+      }
+    }
+    if (desconto) {
+      blocos.push({
+        tipo: "linha",
+        texto: `Desc. item ${desconto}`,
+        alinhamento: "esquerda",
+        escala,
+      });
+    }
+  });
+}
+
+/** Texto corrido do recibo, em colunas de caracteres (busca, testes e A4 antigo). */
+function linhasTextoDosBlocos(
+  blocos: BlocoRecibo[],
+  papel: PapelRecibo,
+  largura: number
+) {
+  const par = (rotulo: string, valor: string) => {
+    if (!valor) return rotulo ? quebrarLinhaRecibo(rotulo, largura) : [];
+    if (!rotulo) return quebrarLinhaRecibo(valor, largura);
+    const espaco = largura - rotulo.length - valor.length;
+    if (espaco >= 1) return [`${rotulo}${" ".repeat(espaco)}${valor}`];
+    return [...quebrarLinhaRecibo(rotulo, largura), ...quebrarLinhaRecibo(valor, largura)];
+  };
+  return blocos.flatMap((bloco): string[] => {
     if (bloco.tipo === "sep") {
       return [sep(papel)];
     }
-    if (bloco.tipo === "logo" || bloco.tipo === "qr") {
+    if (bloco.tipo === "logo" || bloco.tipo === "qr" || bloco.tipo === "espaco") {
       return [];
     }
-    return [
-      bloco.alinhamento === "centro"
-        ? centralizarLinhaRecibo(bloco.texto, largura)
-        : bloco.texto,
-    ];
+    if (bloco.tipo === "par") {
+      return par(bloco.rotulo, bloco.valor);
+    }
+    if (bloco.tipo === "celulas") {
+      const fixas = bloco.colunas.filter((coluna) => coluna.fracao !== null);
+      const valor = fixas.at(-1)?.empilhavel
+        ? fixas.at(-1)!.linhas.map((linha) => linha.texto).join(" ")
+        : "";
+      const rotulo = bloco.colunas
+        .filter((coluna) => !(coluna.empilhavel && coluna === fixas.at(-1)))
+        .flatMap((coluna) => coluna.linhas.map((linha) => linha.texto))
+        .join(" ");
+      return par(rotulo, valor);
+    }
+    return quebrarLinhaRecibo(bloco.texto, largura).map((linha) =>
+      bloco.alinhamento === "centro" ? centralizarLinhaRecibo(linha, largura) : linha
+    );
   });
-
-  return { blocos, linhasPdf, papel, largura, layout };
 }
 
 export function reciboVendaExemplo(empresa?: ReciboVendaCompleto["empresa"]): ReciboVendaCompleto {

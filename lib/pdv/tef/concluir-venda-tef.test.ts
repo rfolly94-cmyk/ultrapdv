@@ -380,7 +380,10 @@ test("o F2 comercial consulta a evidência real e não usa o menu de teste", () 
   assert.match(shell, /cobrarPeloMotorCsharp/);
   assert.doesNotMatch(shell, /executarVendaPinpad/);
   assert.equal(shell.includes("<TefMenuHomologacao"), false);
-  assert.match(shell, /A cobrança TEF foi desativada/);
+  // O aviso fixo dizia que a cobrança estava desativada, mas o cartão já cobra
+  // pelo motor C#. Quem informa a situação real é a política da empresa.
+  assert.doesNotMatch(shell, /A cobrança TEF foi desativada/);
+  assert.match(shell, /politicaMotor\?\.podeCobrar/);
   assert.equal(shell.slice(shell.indexOf("function concluirVenda("), shell.indexOf("finalizarVendaPdv(")).includes("TefMenuHomologacao"), false);
   assert.equal(shell.includes("function concluirVenda("), true);
   assert.equal(shell.includes("function finalizar()"), false);

@@ -24,7 +24,8 @@ export type CaixaAbertoEmpresa = {
  */
 export async function buscarCaixaAbertoEmpresa(
   supabase: SupabaseClient,
-  empresaId: string
+  empresaId: string,
+  opcoes?: { semAviso?: boolean }
 ): Promise<CaixaAbertoEmpresa | null> {
   const id = String(empresaId ?? "").trim();
   if (!id) {
@@ -55,6 +56,9 @@ export async function buscarCaixaAbertoEmpresa(
   const reaberto = data.reaberto === true;
   if (!reaberto) {
     return { id: caixaId, reaberto: false, aviso: null };
+  }
+  if (opcoes?.semAviso) {
+    return { id: caixaId, reaberto: true, aviso: null };
   }
 
   const { data: reabertura } = await supabase

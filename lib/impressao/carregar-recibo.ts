@@ -79,6 +79,7 @@ export async function carregarReciboVendaDaEmpresaAtiva(args: {
     vendedorResult,
     tituloResult,
     layoutResult,
+    operacaoResult,
   ] = await Promise.all([
     supabase
       .from("empresas")
@@ -145,6 +146,13 @@ export async function carregarReciboVendaDaEmpresaAtiva(args: {
       .from("recibos_layout_config")
       .select("empresa_id, layout")
       .eq("empresa_id", empresaId)
+      .maybeSingle(),
+    supabase
+      .from("fiscal_operacoes")
+      .select("id, empresa_id, tipo_operacao_interno")
+      .eq("empresa_id", empresaId)
+      .eq("venda_id", vendaId)
+      .eq("tipo_operacao_interno", "venda")
       .maybeSingle(),
   ]);
 
@@ -239,14 +247,6 @@ export async function carregarReciboVendaDaEmpresaAtiva(args: {
       desconto: numero(item.desconto),
       total: numero(item.valor_total),
     }));
-
-  const operacaoResult = await supabase
-    .from("fiscal_operacoes")
-    .select("id, empresa_id, tipo_operacao_interno")
-    .eq("empresa_id", empresaId)
-    .eq("venda_id", vendaId)
-    .eq("tipo_operacao_interno", "venda")
-    .maybeSingle();
 
   let itensFiscais: ItemReciboFiscal[] | null = null;
   let diagnosticoConsulta: string | null = null;

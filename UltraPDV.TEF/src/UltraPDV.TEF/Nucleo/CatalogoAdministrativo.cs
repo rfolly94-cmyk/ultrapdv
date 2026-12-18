@@ -11,6 +11,17 @@ public static class CatalogoAdministrativo
     /// <summary>PWOPTYPE_ADMIN. É o filtro da listagem, não o código de uma operação.</summary>
     public const byte TipoLista = 1;
 
+    /// <summary>
+    /// Código PWOPER_* do item do menu. Na listagem, a biblioteca real repete PWOPTYPE_ADMIN em todos os itens
+    /// e devolve o código em decimal no szValue (34 = 0x22, cancelamento).
+    /// </summary>
+    public static int Codigo(OperacaoDisponivel operacao)
+    {
+        return operacao.Tipo != TipoLista
+            ? operacao.Tipo
+            : byte.TryParse(operacao.Valor, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var codigo) ? codigo : operacao.Tipo;
+    }
+
     public static bool Financeira(byte operacao) => operacao is
         0x21 or 0x22 or 0x23 or 0x29 or 0x2A or 0x2B or 0x2F or 0x30 or 0x31 or 0x32 or 0x33
         or 0x34 or 0x39 or 0x41 or 0x44 or 0x45 or 0x4E;

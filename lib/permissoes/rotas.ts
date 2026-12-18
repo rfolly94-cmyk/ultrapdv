@@ -98,6 +98,11 @@ export function resolverExigenciaRota(
     return { tipo: "autenticado" };
   }
 
+  // Estoque e clientes do próprio PDV. A rota repete a permissão e o plano.
+  if (pathname === "/api/pdv/catalogo") {
+    return { tipo: "permissao", modulo: "pdv", acao: "acessar" };
+  }
+
   if (pathname.startsWith("/api/pdv/tef")) {
     return { tipo: "permissao", modulo: "pdv", acao: "finalizar_venda" };
   }
@@ -116,6 +121,17 @@ export function resolverExigenciaRota(
         { modulo: "vendas", acao: "acessar" },
         { modulo: "fiscal", acao: "acessar" },
         { modulo: "configuracoes", acao: "acessar" },
+      ],
+    };
+  }
+
+  // Só entrega comprovante já emitido pela PayGo. A rota repete a permissão.
+  if (pathname === "/api/impressao/comprovante-cancelamento-tef") {
+    return {
+      tipo: "permissao_qualquer",
+      alternativas: [
+        { modulo: "pdv", acao: "finalizar_venda" },
+        { modulo: "vendas", acao: "acessar" },
       ],
     };
   }

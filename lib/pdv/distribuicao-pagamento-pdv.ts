@@ -245,6 +245,52 @@ export function preencherRestanteAoSelecionarPdv(params: {
   });
 }
 
+/**
+ * Troca de forma pelo atalho: quando uma única forma cobre a venda inteira, ela
+ * cede o lugar à escolhida. Sem isso, depois de um cartão negado, F4 mostraria o
+ * dinheiro selecionado com o valor ainda no cartão. Pagamento misto não muda.
+ */
+/** Desfaz só o valor que a própria tela pôs, e só se o operador não mexeu nele. */
+export function liberarPreenchimentoPdv(params: {
+  pagamentos: PagamentoDigitadoPdv[];
+  preenchimento: PagamentoDigitadoPdv | null;
+  formaPagamentoId: string;
+}) {
+  const { preenchimento } = params;
+  if (!preenchimento || preenchimento.formaPagamentoId === params.formaPagamentoId) {
+    return params.pagamentos;
+  }
+  return params.pagamentos.map((pagamento) =>
+    pagamento.formaPagamentoId === preenchimento.formaPagamentoId &&
+    pagamento.valorTexto === preenchimento.valorTexto
+      ? { ...pagamento, valorTexto: centavosParaInputPdv(0) }
+      : pagamento
+  );
+}
+
+export function liberarFormaUnicaPdv(params: {
+  pagamentos: PagamentoDigitadoPdv[];
+  totalCentavos: number;
+  formaPagamentoId: string;
+}) {
+  const comValor = params.pagamentos.filter(
+    (pagamento) => textoParaCentavosPdv(pagamento.valorTexto) > 0
+  );
+  const unica = comValor.length === 1 ? comValor[0] : null;
+  if (
+    !unica ||
+    unica.formaPagamentoId === params.formaPagamentoId ||
+    textoParaCentavosPdv(unica.valorTexto) < params.totalCentavos
+  ) {
+    return params.pagamentos;
+  }
+  return params.pagamentos.map((pagamento) =>
+    pagamento === unica
+      ? { ...pagamento, valorTexto: centavosParaInputPdv(0) }
+      : pagamento
+  );
+}
+
 export function ordenarFormasCheckoutPdv<T extends FormaDistribuicaoPdv>(
   formas: T[],
   destaques: {
@@ -322,4 +368,52 @@ export function aplicarDigitoMonetarioPdv(
     texto: `${textoAtual}${digito === "." ? "," : digito}`,
     substituir: false,
   };
+}
+
+/**
+ * Marca ou desmarca o fiado. O dinheiro que a tela preencheu sozinha cede lugar
+ * ao fiado: sem isso o restante já nasce zerado e a venda sairia em dinheiro.
+ * Valor digitado pelo operador é preservado (pagamento misto).
+ */
+export function alternarFiadoPdv(params: {
+  formas: FormaDistribuicaoPdv[];
+  pagamentos: PagamentoDigitadoPdv[];
+  totalCentavos: number;
+  dinheiroAutomatico: boolean;
+  fiadoId: string;
+  marcado: boolean;
+}) {
+  const dinheiro = escolherFormaDinheiroPdv(formasCheckout(params.formas));
+  const demais = params.pagamentos.filter(
+    (pagamento) => pagamento.formaPagamentoId !== params.fiadoId
+  );
+
+  if (!params.marcado) {
+    return params.dinheiroAutomatico
+      ? sincronizarDinheiroResidualPdv({
+          formas: params.formas,
+          pagamentos: demais,
+          totalCentavos: params.totalCentavos,
+        })
+      : demais;
+  }
+
+  const semDinheiroAutomatico = demais.map((pagamento) =>
+    params.dinheiroAutomatico && pagamento.formaPagamentoId === dinheiro?.id
+      ? { ...pagamento, valorTexto: centavosParaInputPdv(0) }
+      : pagamento
+  );
+  const outros = semDinheiroAutomatico.reduce(
+    (soma, pagamento) => soma + textoParaCentavosPdv(pagamento.valorTexto),
+    0
+  );
+  return [
+    ...semDinheiroAutomatico,
+    {
+      formaPagamentoId: params.fiadoId,
+      valorTexto: centavosParaInputPdv(
+        Math.max(0, Math.round(params.totalCentavos) - outros)
+      ),
+    },
+  ];
 }

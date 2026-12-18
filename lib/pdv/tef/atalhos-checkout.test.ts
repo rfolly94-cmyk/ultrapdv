@@ -80,3 +80,30 @@ test("PIX na maquininha não usa o QR do C6 Bank", () => {
   assert.equal(modalidadePinpadDaForma(pixQr), null);
   assert.equal(modalidadePinpadDaForma(debitoC6), "debito");
 });
+
+test("PIX da maquininha só é aceito com a chave do motor deste valor", async () => {
+  const { chaveMotorComprovaPixMaquininha } = await import("./atalhos-checkout");
+  const chave = "0b0e6c1a-1d2f-4a3b-8c4d-5e6f7a8b9c0d";
+  assert.equal(chaveMotorComprovaPixMaquininha(`${chave}:pix:1000`, 1000), true);
+  assert.equal(chaveMotorComprovaPixMaquininha(`${chave}:pix:1000`, 999), false);
+  assert.equal(chaveMotorComprovaPixMaquininha(`${chave}:debito:1000`, 1000), false);
+  assert.equal(chaveMotorComprovaPixMaquininha(`${chave}:pix:0`, 0), false);
+  assert.equal(chaveMotorComprovaPixMaquininha("", 1000), false);
+  assert.equal(chaveMotorComprovaPixMaquininha(null, 1000), false);
+  assert.equal(chaveMotorComprovaPixMaquininha(`x:${chave}:pix:1000`, 1000), false);
+});
+
+test("PIX da maquininha: servidor e migration usam a mesma regra e o bloqueio só sai com a migration", async () => {
+  const { readFileSync } = await import("node:fs");
+  const servidor = readFileSync("lib/pagamentos/pix/modo-ativo-servidor.ts", "utf8");
+  const acoes = readFileSync("app/pdv/actions.ts", "utf8");
+  const migration = readFileSync("supabase/migrations/20261218120000_pix_maquininha_tef.sql", "utf8");
+  assert.match(servidor, /chaveMotorComprovaPixMaquininha\(pagamento\.motorChave, pagamento\.valorCentavos\)/);
+  assert.match(servidor, /ehFormaPix\(forma\) && !ehPixMaquininha\(forma\)/);
+  assert.match(acoes, /!\(await bancoRegistraPixMaquininha\(supabase\)\)/);
+  assert.match(acoes, /return !error && data === true;/);
+  for (const termo of ["geranet", "bank", "qr", "dinamico", "estatico", "local"]) {
+    assert.match(migration, new RegExp(`chave NOT LIKE '%${termo}%'`));
+  }
+  assert.equal(migration.match(/AND NOT public\.forma_pagamento_eh_pix_maquininha\(/g)?.length, 2);
+});

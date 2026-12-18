@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { imprimirViaCancelamento } from "@/app/configuracoes/financeiro/tef/imprimir-comprovante-instalacao";
 import { TefCapturaBiblioteca } from "@/components/pdv/tef-captura-biblioteca";
 import { descobrirUltraPdvConector } from "@/lib/impressao/descobrir";
 import {
@@ -17,6 +16,8 @@ import {
   valorEnviadoPeloMenu,
   viasParaImprimir,
 } from "@/lib/pdv/tef/menu-administrativo";
+import { comprovanteDaOperacao, EVENTO_CANCELAMENTO_TEF, type ComprovanteCancelamentoTef } from "@/lib/pdv/tef/comprovante-cancelamento";
+import { imprimirCancelamentoConcluido, reimprimirCancelamentoTef } from "@/lib/pdv/tef/imprimir-cancelamento-cliente";
 import { cobrarPeloMotorCsharp, type RespostaMotorCsharp } from "@/lib/pdv/tef/motor-csharp";
 
 export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: boolean }) {
@@ -29,6 +30,8 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
   const [resultadoVisivel, setResultadoVisivel] = useState(false);
   const [vendaChave, setVendaChave] = useState("");
   const [avisoImpressao, setAvisoImpressao] = useState("");
+  const [imprimindo, setImprimindo] = useState(false);
+  const comprovanteRef = useRef<ComprovanteCancelamentoTef | null>(null);
   const chaveRef = useRef("");
   const ocupadoRef = useRef(false);
   const menuAbertoRef = useRef(false);
@@ -93,6 +96,7 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
         chaveRef.current = `adm:${crypto.randomUUID()}`;
         setVendaChave("");
         setAvisoImpressao("");
+        comprovanteRef.current = null;
         setResultadoVisivel(false);
       }
       const resposta = await cobrarPeloMotorCsharp({
@@ -111,6 +115,11 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
       if (resposta.codigo === "administrativa") {
         setConsulta(resposta.erro || "A biblioteca concluiu o menu administrativo. Nenhuma cobrança foi iniciada.");
         setResultadoVisivel(true);
+        const comprovante = comprovanteDaOperacao(chaveRef.current, viasParaImprimir(resposta), new Date().toISOString());
+        if (comprovante) {
+          comprovanteRef.current = comprovante;
+          void imprimirAutomaticamente(comprovante);
+        }
       }
       const estadoPonto = estadoDoPontoAposOperacao(resposta.codigo);
       if (estadoPonto === "ausente") {
@@ -146,23 +155,29 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
     setEtapa(null);
   }
 
-  async function imprimirCancelamento() {
-    if (!etapa || ocupadoRef.current) return;
-    const vias = viasParaImprimir(etapa);
-    if (vias.length === 0) return;
-    setOcupado(true);
-    ocupadoRef.current = true;
-    setAvisoImpressao("");
+  // A impressão corre à parte: o cancelamento já terminou e não depende dela.
+  async function imprimirAutomaticamente(comprovante: ComprovanteCancelamentoTef) {
+    setImprimindo(true);
+    setAvisoImpressao("Imprimindo o comprovante de cancelamento TEF.");
     try {
-      const falhas: string[] = [];
-      for (const via of vias) {
-        const impresso = await imprimirViaCancelamento(via);
-        if (!impresso.ok) falhas.push(impresso.erro);
-      }
-      setAvisoImpressao(falhas[0] || "A via de cancelamento foi enviada para a impressora.");
+      const impresso = await imprimirCancelamentoConcluido(comprovante);
+      setAvisoImpressao(impresso.mensagem);
+      setConsulta(impresso.mensagem);
+      window.dispatchEvent(new CustomEvent(EVENTO_CANCELAMENTO_TEF));
     } finally {
-      ocupadoRef.current = false;
-      setOcupado(false);
+      setImprimindo(false);
+    }
+  }
+
+  async function reimprimirCancelamento() {
+    const comprovante = comprovanteRef.current;
+    if (!comprovante || imprimindo) return;
+    setImprimindo(true);
+    setAvisoImpressao("Imprimindo o comprovante de cancelamento TEF.");
+    try {
+      setAvisoImpressao((await reimprimirCancelamentoTef({ chave: comprovante.chave }, comprovante)).mensagem);
+    } finally {
+      setImprimindo(false);
     }
   }
 
@@ -263,11 +278,11 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
           {resultadoAberto && etapa && viasParaImprimir(etapa).length > 0 ? (
             <button
               type="button"
-              disabled={ocupado}
+              disabled={ocupado || imprimindo}
               className="rounded-lg border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-900 disabled:opacity-40"
-              onClick={() => void imprimirCancelamento()}
+              onClick={() => void reimprimirCancelamento()}
             >
-              Imprimir
+              {imprimindo ? "Imprimindo..." : "Reimprimir"}
             </button>
           ) : null}
           {menuAberto ? (

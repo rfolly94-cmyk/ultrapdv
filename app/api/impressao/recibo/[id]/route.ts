@@ -6,6 +6,7 @@ import { carregarReciboVendaDaEmpresaAtiva } from "@/lib/impressao/carregar-reci
 import { carregarLayoutReciboDaEmpresaAtiva } from "@/lib/impressao/recibo-layout-servidor";
 import { montarReciboVenda } from "@/lib/impressao/recibo-layout";
 import { gerarPdfReciboEmpresa } from "@/lib/impressao/gerar-pdf-recibo";
+import { resolverLogoRecibo } from "@/lib/impressao/resolver-logo-recibo";
 import { ehPapelImpressao } from "@/lib/impressao/regras";
 import { respostaPdf } from "@/lib/impressao/resposta-pdf";
 import { obterClaimsSessao } from "@/lib/supabase/claims";
@@ -46,6 +47,20 @@ export async function GET(request: Request, context: RouteContext) {
     return jsonErro("Empresa ativa não encontrada.", 403);
   }
 
+  // Layout e logo não dependem da venda: partem junto com ela.
+  const leituraLayout = carregarLayoutReciboDaEmpresaAtiva({
+    empresaId: vinculo.empresa_id,
+  });
+  const logoEmBusca = leituraLayout.then((layout) =>
+    resolverLogoRecibo({
+      supabase,
+      empresaId: vinculo.empresa_id,
+      layout,
+      incorporar: true,
+    })
+  );
+  logoEmBusca.catch(() => undefined);
+
   const recibo = await carregarReciboVendaDaEmpresaAtiva({
     supabase,
     empresaId: vinculo.empresa_id,
@@ -58,9 +73,7 @@ export async function GET(request: Request, context: RouteContext) {
 
   const papelParam = new URL(request.url).searchParams.get("papel");
   const papelPedido = ehPapelImpressao(papelParam) ? papelParam : null;
-  const layout = await carregarLayoutReciboDaEmpresaAtiva({
-    empresaId: vinculo.empresa_id,
-  });
+  const layout = await leituraLayout;
   const papelRecibo =
     papelPedido === "58mm" || papelPedido === "80mm" ? papelPedido : layout.papel;
   const papel = papelPedido === "a4" ? "a4" : papelRecibo;
@@ -71,8 +84,10 @@ export async function GET(request: Request, context: RouteContext) {
     supabase,
     empresaId: vinculo.empresa_id,
     linhas: montado.linhasPdf,
+    blocos: montado.blocos,
     papel,
     layout: montado.layout,
+    logoEmBusca,
   });
 
   return aplicarCors(

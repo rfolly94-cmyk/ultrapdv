@@ -37,7 +37,8 @@ public sealed record DadosFiscaisVenda(
     string? Rede,
     string? Instituicao,
     string? CnpjCredenciadora,
-    string? CnpjRecebedor);
+    string? CnpjRecebedor,
+    int? Parcelas = null);
 
 public sealed record ComprovantesTef(
     string ViaEstabelecimento,
@@ -89,6 +90,9 @@ public sealed class MotorPayGo
     private byte _operacao;
     private bool _manutencaoSelecionada;
     private bool _cancelamentoSelecionado;
+    private int? _tipoAdministrativo;
+    private string? _referenciaOriginal;
+    private int? _valorOriginalCentavos;
     private string _pontoCadastrado = "";
     private string _servidorCadastrado = "";
     private string _recusaMenu = "";
@@ -322,6 +326,11 @@ public sealed class MotorPayGo
             ProcessoId = null,
             AtualizadoEm = DateTimeOffset.UtcNow,
         });
+        if (codigo == CodigosPgWeb.Ok)
+        {
+            EnvioConfirmacao.Aguardar(_journals, biblioteca, enviada);
+        }
+
         return new ResultadoMotor(codigo == CodigosPgWeb.Ok, recebido, true, codigo, codigo == CodigosPgWeb.Ok ? "confirmada" : "confirmacao_recusada", journal.Identificador, null, null);
     }
 
@@ -404,12 +413,12 @@ public sealed class MotorPayGo
         }
 
         var rede = string.IsNullOrWhiteSpace(venda.SistemaAutorizador) ? null : venda.SistemaAutorizador.Trim();
-        if (venda.AutorizacaoFiscal is null && venda.BandeiraNome is null && venda.InstituicaoPagamento is null && venda.CnpjCredenciadora is null && venda.CnpjRecebedor is null && rede is null)
+        if (venda.AutorizacaoFiscal is null && venda.BandeiraNome is null && venda.InstituicaoPagamento is null && venda.CnpjCredenciadora is null && venda.CnpjRecebedor is null && rede is null && venda.Parcelas is null)
         {
             return null;
         }
 
-        return new DadosFiscaisVenda(venda.AutorizacaoFiscal, venda.BandeiraNome, rede, venda.InstituicaoPagamento, venda.CnpjCredenciadora, venda.CnpjRecebedor);
+        return new DadosFiscaisVenda(venda.AutorizacaoFiscal, venda.BandeiraNome, rede, venda.InstituicaoPagamento, venda.CnpjCredenciadora, venda.CnpjRecebedor, venda.Parcelas);
     }
 
     public ComprovantesTef? Comprovantes(ContextoEmpresa contexto, string? chave)
@@ -468,6 +477,12 @@ public sealed class MotorPayGo
             .Distinct(StringComparer.Ordinal);
         var texto = string.Join("\n", vias);
         return texto.Length == 0 ? null : texto;
+    }
+
+    /// <summary>Comprovantes de cancelamentos concluídos neste terminal. Só lê os journals.</summary>
+    public IReadOnlyList<CancelamentoTef> CancelamentosConcluidos(ContextoEmpresa contexto, string? chave, Guid? vendaId)
+    {
+        return ComprovantesCancelamento.Listar(_journals.Listar(contexto.EmpresaId, contexto.TerminalId), chave, vendaId, 50);
     }
 
     public IReadOnlyList<string> ViasCancelamento(ContextoEmpresa contexto, string? chave)
@@ -619,6 +634,9 @@ public sealed class MotorPayGo
         _producao = pedido.Contexto.Ambiente == CodigosPgWeb.AmbienteProducao;
         _manutencaoSelecionada = false;
         _cancelamentoSelecionado = false;
+        _tipoAdministrativo = null;
+        _referenciaOriginal = null;
+        _valorOriginalCentavos = null;
         _pontoCadastrado = "";
         _servidorCadastrado = "";
         if (!_producao && operacao == OperacaoPgWeb.Instalacao)
@@ -922,6 +940,11 @@ public sealed class MotorPayGo
         else
         {
             _sessoes.Encerrar(pedido.Contexto.EmpresaId);
+        }
+
+        if (resolvida)
+        {
+            EnvioConfirmacao.Aguardar(_journals, biblioteca, emCurso);
         }
 
         var mensagem = !resolvida
@@ -1238,6 +1261,11 @@ public sealed class MotorPayGo
             atualizado = ComComprovantes(atualizado, biblioteca);
         }
 
+        if (operacao == OperacaoPgWeb.CancelamentoVenda && pedido.ChaveIdempotencia.StartsWith(PrefixoCancelamento, StringComparison.Ordinal))
+        {
+            atualizado = ComComprovantes(atualizado, biblioteca) with { ChaveVendaOriginal = pedido.ChaveIdempotencia[PrefixoCancelamento.Length..] };
+        }
+
         if (operacao == OperacaoPgWeb.Configuracao)
         {
             return ConcluirConfiguracao(atualizado, biblioteca, pedido, exigida, mensagem);
@@ -1276,6 +1304,11 @@ public sealed class MotorPayGo
                 if (instalada)
                 {
                     _sessoes.Encerrar(pedido.Contexto.EmpresaId);
+                }
+
+                if (confirmacao == CodigosPgWeb.Ok)
+                {
+                    EnvioConfirmacao.Aguardar(_journals, biblioteca, atualizado);
                 }
 
                 return new ResultadoMotor(instalada, false, true, confirmacao, instalada ? "instalada" : "confirmacao_recusada", journal.Identificador, null, mensagem ?? (instalada ? "A biblioteca confirmou a instalação." : "A biblioteca não confirmou a instalação."));
@@ -1368,6 +1401,7 @@ public sealed class MotorPayGo
                 NumeroRequisicao = numero,
             });
             _sessoes.Encerrar(pedido.Contexto.EmpresaId);
+            EnvioConfirmacao.Aguardar(_journals, biblioteca, emCurso);
             return new ResultadoMotor(false, false, true, desfazer, "interrompida", emCurso.Identificador, null, mensagem.Trim());
         }
 
@@ -1608,6 +1642,7 @@ public sealed class MotorPayGo
         }
 
         var relatorio = RelatorioAdministrativo(biblioteca, mensagem);
+        atualizado = ComOrigemDoCancelamento(atualizado, relatorio, biblioteca);
         if (exigida == "1")
         {
             var confirmacao = biblioteca.Confirmar(
@@ -1625,6 +1660,11 @@ public sealed class MotorPayGo
                 PagamentoRecebido = false,
             });
             _sessoes.Encerrar(pedido.Contexto.EmpresaId);
+            if (confirmacao == CodigosPgWeb.Ok)
+            {
+                EnvioConfirmacao.Aguardar(_journals, biblioteca, atualizado);
+            }
+
             var texto = string.IsNullOrWhiteSpace(relatorio.Texto) ? "A biblioteca encerrou o menu administrativo." : relatorio.Texto;
             return AvaliarManutencao(new ResultadoMotor(aceita, false, true, confirmacao, aceita ? "administrativa" : "administracao_recusada", atualizado.Identificador, null, aceita ? texto : "A biblioteca não confirmou o menu administrativo. Nenhuma cobrança foi iniciada."), biblioteca, pedido);
         }
@@ -1654,8 +1694,8 @@ public sealed class MotorPayGo
 
     private (string? Loja, string? Cliente, string Texto) RelatorioAdministrativo(IBibliotecaPgWeb biblioteca, string? mensagem)
     {
-        var loja = TextoOuNulo(LerTextoAmplo(biblioteca, InformacaoPgWeb.ComprovanteEstabelecimento));
-        var cliente = TextoOuNulo(LerTextoAmplo(biblioteca, InformacaoPgWeb.ComprovanteCliente));
+        var loja = ViaOriginal(LerTextoAmplo(biblioteca, InformacaoPgWeb.ComprovanteEstabelecimento));
+        var cliente = ViaOriginal(LerTextoAmplo(biblioteca, InformacaoPgWeb.ComprovanteCliente));
         var reduzido = TextoOuNulo(LerTextoAmplo(biblioteca, InformacaoPgWeb.ComprovanteReduzido));
         var partes = new[] { mensagem, loja, cliente, reduzido }.Where(parte => !string.IsNullOrWhiteSpace(parte)).Select(parte => parte!.Trim());
         return (loja, cliente, string.Join("\n", partes));
@@ -1668,6 +1708,37 @@ public sealed class MotorPayGo
             ViaEstabelecimento = relatorio.Loja ?? atualizado.ViaEstabelecimento,
             ViaCliente = relatorio.Cliente ?? atualizado.ViaCliente,
         };
+    }
+
+    private JournalOperacao ComOrigemDoCancelamento(JournalOperacao atualizado, (string? Loja, string? Cliente, string Texto) relatorio, IBibliotecaPgWeb biblioteca)
+    {
+        var marcado = ComVias(atualizado, relatorio) with { TipoAdministrativo = _tipoAdministrativo };
+        if (!_cancelamentoSelecionado)
+        {
+            return marcado;
+        }
+
+        marcado = marcado with
+        {
+            ReferenciaOriginal = _referenciaOriginal,
+            ValorOriginalCentavos = _valorOriginalCentavos,
+            RequisicaoOriginal = TextoOuNulo(LerTexto(biblioteca, InformacaoPgWeb.RequisicaoTransacaoOriginal)),
+            NsuOriginal = TextoOuNulo(LerTexto(biblioteca, InformacaoPgWeb.NsuTransacaoOriginal)),
+        };
+        try
+        {
+            var venda = ComprovantesCancelamento.VendaOriginal(_journals.Listar(atualizado.EmpresaId, atualizado.TerminalId), marcado);
+            return marcado with { ChaveVendaOriginal = venda?.ChaveIdempotencia };
+        }
+        catch (Exception erro) when (erro is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            return marcado;
+        }
+    }
+
+    private static string? ViaOriginal(string? valor)
+    {
+        return string.IsNullOrWhiteSpace(valor) ? null : valor;
     }
 
     private static string? TextoOuNulo(string? valor)
@@ -1702,6 +1773,11 @@ public sealed class MotorPayGo
             if (aceita)
             {
                 _sessoes.Encerrar(pedido.Contexto.EmpresaId);
+            }
+
+            if (confirmacao == CodigosPgWeb.Ok)
+            {
+                EnvioConfirmacao.Aguardar(_journals, biblioteca, atualizado);
             }
 
             return new ResultadoMotor(aceita, false, true, confirmacao, aceita ? statusOk : "confirmacao_recusada", atualizado.Identificador, null, mensagem ?? (aceita ? "A biblioteca confirmou a operação." : "A biblioteca não confirmou a operação."));
@@ -1762,12 +1838,13 @@ public sealed class MotorPayGo
             return CodigosPgWeb.Cancel;
         }
 
+        _tipoAdministrativo = CatalogoAdministrativo.Codigo(nativa);
         if (nativa.Tipo == OperacaoPgWeb.Manutencao)
         {
             _manutencaoSelecionada = true;
         }
 
-        if (nativa.Tipo == OperacaoPgWeb.CancelamentoVenda)
+        if (_tipoAdministrativo == OperacaoPgWeb.CancelamentoVenda)
         {
             _cancelamentoSelecionado = true;
         }
@@ -1841,6 +1918,7 @@ public sealed class MotorPayGo
                     continue;
                 }
 
+                LembrarOriginal(pedido.Identificador, centavos);
                 return biblioteca.AdicionarParametro(pedido.Identificador, centavos);
             }
 
@@ -1861,10 +1939,29 @@ public sealed class MotorPayGo
                 return biblioteca.AdicionarParametro(InformacaoPgWeb.ModoEntradaCodigoBarras, "1");
             }
 
+            LembrarOriginal(pedido.Identificador, preparado);
             return biblioteca.AdicionarParametro(pedido.Identificador, preparado);
         }
 
         return CodigosPgWeb.Cancel;
+    }
+
+    /// <summary>Guarda a referência da venda original só para vincular o comprovante. Nada muda no que é enviado.</summary>
+    private void LembrarOriginal(ushort identificador, string valor)
+    {
+        if (!_cancelamentoSelecionado)
+        {
+            return;
+        }
+
+        if (identificador == InformacaoPgWeb.ReferenciaLocalOriginal)
+        {
+            _referenciaOriginal = valor;
+        }
+        else if (identificador == InformacaoPgWeb.ValorTransacaoOriginal && int.TryParse(valor, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var centavos))
+        {
+            _valorOriginalCentavos = centavos;
+        }
     }
 
     private static short Adicionar(IBibliotecaPgWeb biblioteca, ushort identificador, string valor)
@@ -1940,7 +2037,16 @@ public sealed class MotorPayGo
             InstituicaoPagamento = TextoFiscal(LerTexto(biblioteca, InformacaoPgWeb.NomeEntidadePagamento), journal),
             CnpjCredenciadora = CnpjFiscal(LerTexto(biblioteca, InformacaoPgWeb.CnpjEntidadePagamento)),
             CnpjRecebedor = CnpjFiscal(LerTexto(biblioteca, InformacaoPgWeb.CnpjRecebedor)),
+            Parcelas = QuantidadeParcelas(LerTexto(biblioteca, InformacaoPgWeb.Parcelas)),
         };
+    }
+
+    private static int? QuantidadeParcelas(string? valor)
+    {
+        return int.TryParse(valor?.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parcelas)
+            && parcelas is >= 1 and <= 99
+                ? parcelas
+                : null;
     }
 
     private static JournalOperacao ComComprovantes(JournalOperacao journal, IBibliotecaPgWeb biblioteca)

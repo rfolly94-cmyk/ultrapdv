@@ -18,6 +18,33 @@ function chaveForma(forma: FormaTef) {
     .toLowerCase();
 }
 
+export const MENSAGEM_PIX_MAQUININHA_SEM_REGISTRO =
+  "O PIX pela maquininha ainda não pode ser registrado na venda. Nenhuma cobrança foi iniciada. Escolha outra forma de pagamento.";
+
+export const MENSAGEM_PIX_MAQUININHA_SEM_COMPROVACAO =
+  "O PIX pela maquininha precisa da confirmação da maquininha para este valor. A venda não foi registrada.";
+
+const CHAVE_MOTOR_PIX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:pix:(\d+)$/i;
+
+/**
+ * A chave do motor TEF comprova um PIX da maquininha deste valor exato.
+ * Só confere o formato: a existência da operação no journal é conferida por
+ * validarTefNaFinalizacao antes da gravação.
+ */
+export function chaveMotorComprovaPixMaquininha(
+  chave: string | null | undefined,
+  valorCentavos: number
+) {
+  const encontrada = CHAVE_MOTOR_PIX.exec(String(chave ?? "").trim());
+  return Boolean(
+    encontrada &&
+      Number.isSafeInteger(valorCentavos) &&
+      valorCentavos > 0 &&
+      Number(encontrada[1]) === valorCentavos
+  );
+}
+
 export function ehPixMaquininha(forma: FormaTef | null | undefined) {
   if (!forma || forma.permite_fiado === true) return false;
   const chave = chaveForma(forma);

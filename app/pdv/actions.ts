@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { validarPixNaFinalizacaoComercial } from "@/lib/pagamentos/pix/modo-ativo-servidor";
@@ -9,6 +8,10 @@ import {
   vincularJournalNaVenda,
   vincularTefNaVenda,
 } from "@/lib/pdv/tef/finalizacao";
+import {
+  ehPixMaquininha,
+  MENSAGEM_PIX_MAQUININHA_SEM_REGISTRO,
+} from "@/lib/pdv/tef/atalhos-checkout";
 import {
   ErroTef,
   gravarFiscalMotorNaVenda,
@@ -27,8 +30,12 @@ import {
   exigirOperacaoPdv,
   resultadoNegacaoPdv,
 } from "@/lib/pdv/acesso-operacao";
+import { buscarVendaRegistradaPelaChave } from "@/lib/pdv/venda-registrada-servidor";
 import { origemItemPdv, ORIGEM_ITEM_AVULSO } from "@/lib/pdv/item-avulso";
-import { mensagemErroFinalizacaoPublica } from "@/lib/pdv/mensagem-erro-publica";
+import {
+  MENSAGEM_VENDA_SEM_CONFIRMACAO,
+  mensagemErroFinalizacaoPublica,
+} from "@/lib/pdv/mensagem-erro-publica";
 import {
   buscarCaixaAbertoEmpresa,
 } from "@/lib/caixa/sessao-aberta";
@@ -101,7 +108,9 @@ export type FinalizarVendaPdvResultado =
         | "RECURSO_NAO_CONTRATADO"
         | "NAO_AUTENTICADO"
         | "SEM_EMPRESA"
-        | "CAIXA_FECHADO";
+        | "CAIXA_FECHADO"
+        /** A venda pode ter sido gravada. Repetir só com a mesma chave. */
+        | "RESULTADO_INCERTO";
     };
 
 export type OpcoesFinalizacaoVendaPdv = {
@@ -130,10 +139,19 @@ function centavosParaDecimal(
   );
 }
 
+function adiantar<T>(trabalho: () => PromiseLike<T>): Promise<T> {
+  const leitura = Promise.resolve().then(trabalho);
+  // A falha é tratada onde o resultado é conferido, não aqui.
+  leitura.catch(() => undefined);
+  return leitura;
+}
+
 export async function executarFinalizacaoVendaPdv(
   input: FinalizarVendaPdvInput,
   opcoes?: OpcoesFinalizacaoVendaPdv
 ): Promise<FinalizarVendaPdvResultado> {
+  // Depois que a gravação começa, uma falha de rede não diz se a venda existe.
+  let gravacaoIniciada = false;
   const relogio = criarCronometroFinalizacao(
     lerCorrelacaoFinalizacao(input.correlacao) ?? input.idempotencyKey
   );
@@ -181,45 +199,32 @@ export async function executarFinalizacaoVendaPdv(
       };
     }
 
-    try {
-      await relogio.medir("supabase_permissao", "supabase", () =>
-        exigirEmpresaOperacional(String(vinculo.empresa_id))
-      );
-    } catch (error) {
-      if (error instanceof ErroAssinaturaRestrita) {
-        return { ok: false, erro: error.message };
-      }
-      throw error;
-    }
+    const empresaId = String(vinculo.empresa_id);
 
-    try {
-      await relogio.medir("supabase_permissao", "supabase", () =>
+    // As leituras independentes partem juntas e são conferidas na mesma ordem
+    // de antes. Nada é gravado até todas passarem.
+    const leituraOperacional = adiantar(() =>
+      relogio.medir("supabase_permissao", "supabase", () =>
+        exigirEmpresaOperacional(empresaId)
+      )
+    );
+    const leituraOperacao = adiantar(() =>
+      relogio.medir("supabase_permissao", "supabase", () =>
         exigirOperacaoPdv({
-          empresaId: String(vinculo.empresa_id),
+          empresaId,
           acao: "finalizar_venda",
           origem: "finalizarVendaPdv",
         })
-      );
-    } catch (error) {
-      const negacao = resultadoNegacaoPdv(error);
-      if (negacao) {
-        return negacao;
-      }
-      throw error;
-    }
-
-    if (input.descontoCentavos > 0) {
-      try {
-        await relogio.medir("supabase_permissao", "supabase", () =>
-          exigirPermissao({ modulo: "pdv", acao: "aplicar_desconto" })
-        );
-      } catch (error) {
-        if (error instanceof ErroPermissao) {
-          return { ok: false, erro: error.message };
-        }
-        throw error;
-      }
-    }
+      )
+    );
+    const leituraDesconto =
+      input.descontoCentavos > 0
+        ? adiantar(() =>
+            relogio.medir("supabase_permissao", "supabase", () =>
+              exigirPermissao({ modulo: "pdv", acao: "aplicar_desconto" })
+            )
+          )
+        : null;
 
     if (
       !uuidValido(
@@ -424,22 +429,126 @@ export async function executarFinalizacaoVendaPdv(
     const idsFormas = Array.from(
       new Set(input.pagamentos.map((item) => item.formaPagamentoId))
     );
-    const { data: formasPagamento } = await relogio.medir(
-      "supabase_formas",
-      "supabase",
-      () =>
+    const leituraFormas = adiantar(() =>
+      relogio.medir("supabase_formas", "supabase", () =>
         supabase
           .from("formas_pagamento")
           .select("id, permite_fiado")
-          .eq("empresa_id", vinculo.empresa_id)
+          .eq("empresa_id", empresaId)
           .in("id", idsFormas)
+      )
     );
-
-    if (formasPagamento?.some((forma) => forma.permite_fiado)) {
-      try {
+    const leituraFiado = adiantar(async () => {
+      const { data } = await leituraFormas;
+      if (data?.some((forma) => forma.permite_fiado)) {
         await relogio.medir("supabase_permissao", "supabase", () =>
           exigirPermissao({ modulo: "pdv", acao: "usar_fiado" })
         );
+      }
+    });
+    const leituraTeto = adiantar(() =>
+      relogio.medir("supabase_teto", "supabase", () =>
+        avaliarTetoPagamentosNoServidor({
+          supabase,
+          empresaId,
+          itens: input.itens.map((item) => ({
+            produtoId: item.produtoId,
+            origem: item.origem,
+            quantidade: item.quantidade,
+            precoUnitarioCentavos: item.valorUnitarioCentavos,
+          })),
+          descontoCentavos: input.descontoCentavos,
+          freteCentavos,
+          acrescimoCentavos,
+          pagamentos: input.pagamentos,
+        })
+      )
+    );
+    const leituraPix = adiantar(() =>
+      relogio.medir("supabase_pix", "supabase", () =>
+        validarPixNaFinalizacaoComercial({
+          supabase,
+          empresaId,
+          pagamentos: input.pagamentos,
+        })
+      )
+    );
+    const validarTef = () =>
+      relogio.medir("supabase_tef", "supabase", () =>
+        validarTefNaFinalizacao({
+          supabase,
+          empresaId,
+          usuarioId: String(claimsData.claims.sub),
+          pagamentos: input.pagamentos,
+          motorOrigem: input.motorOrigem,
+          ambienteCobranca: input.ambienteCobranca,
+        })
+      );
+    // Com cobrança TEF, a comprovação consulta o motor e só parte depois das
+    // permissões. Sem cobrança, ela só lê a configuração da empresa.
+    const leituraTefSemCobranca = input.pagamentos.some(
+      (pagamento) => pagamento.motorChave || pagamento.tefOperacaoId
+    )
+      ? null
+      : adiantar(validarTef);
+    const leituraEstoque = adiantar(() =>
+      relogio.medir("supabase_estoque", "supabase", () =>
+        validarEstoqueNaFinalizacaoPdv({
+          supabase,
+          empresaId,
+          itens: input.itens,
+        })
+      )
+    );
+    const fluxoExigeCaixa = opcoes?.exigirCaixaAberto === true;
+    const leituraControleCaixa = fluxoExigeCaixa
+      ? adiantar(() =>
+          relogio.medir("supabase_caixa", "supabase", () =>
+            controleCaixaAtivo(supabase, empresaId)
+          )
+        )
+      : null;
+    const leituraCaixaAberto = fluxoExigeCaixa
+      ? adiantar(() =>
+          relogio.medir("supabase_caixa", "supabase", () =>
+            buscarCaixaAbertoEmpresa(supabase, empresaId, { semAviso: true })
+          )
+        )
+      : null;
+
+    // Só é lida se uma conferência recusar: a chave pode já ter gravado a venda
+    // numa tentativa cuja resposta não chegou ao caixa.
+    let vendaDaChave: string | null = null;
+    const vendaJaGravada = async () => {
+      vendaDaChave ??= await buscarVendaRegistradaPelaChave({
+        empresaId,
+        idempotencyKey: input.idempotencyKey,
+      });
+      return vendaDaChave;
+    };
+
+    try {
+      await leituraOperacional;
+    } catch (error) {
+      if (error instanceof ErroAssinaturaRestrita) {
+        return { ok: false, erro: error.message };
+      }
+      throw error;
+    }
+
+    try {
+      await leituraOperacao;
+    } catch (error) {
+      const negacao = resultadoNegacaoPdv(error);
+      if (negacao) {
+        return negacao;
+      }
+      throw error;
+    }
+
+    if (leituraDesconto) {
+      try {
+        await leituraDesconto;
       } catch (error) {
         if (error instanceof ErroPermissao) {
           return { ok: false, erro: error.message };
@@ -448,6 +557,16 @@ export async function executarFinalizacaoVendaPdv(
       }
     }
 
+    try {
+      await leituraFiado;
+    } catch (error) {
+      if (error instanceof ErroPermissao) {
+        return { ok: false, erro: error.message };
+      }
+      throw error;
+    }
+
+    let pedidoJaConvertidoNestaVenda = false;
     if (
       input.catalogoPedidoId &&
       uuidValido(input.catalogoPedidoId)
@@ -481,11 +600,16 @@ export async function executarFinalizacaoVendaPdv(
         pedidoOrigem.status ===
           "CONVERTIDO"
       ) {
-        return {
-          ok: false,
-          erro:
-            "Este pedido já foi convertido em outra venda.",
-        };
+        const gravada = await vendaJaGravada();
+        pedidoJaConvertidoNestaVenda =
+          gravada !== null && String(pedidoOrigem.venda_id ?? "") === gravada;
+        if (!pedidoJaConvertidoNestaVenda) {
+          return {
+            ok: false,
+            erro:
+              "Este pedido já foi convertido em outra venda.",
+          };
+        }
       }
 
       if (
@@ -500,22 +624,7 @@ export async function executarFinalizacaoVendaPdv(
       }
     }
 
-    const teto = await relogio.medir("supabase_teto", "supabase", () =>
-      avaliarTetoPagamentosNoServidor({
-      supabase,
-      empresaId: vinculo.empresa_id,
-      itens: input.itens.map((item) => ({
-        produtoId: item.produtoId,
-        origem: item.origem,
-        quantidade: item.quantidade,
-        precoUnitarioCentavos: item.valorUnitarioCentavos,
-      })),
-      descontoCentavos: input.descontoCentavos,
-      freteCentavos,
-      acrescimoCentavos,
-      pagamentos: input.pagamentos,
-    })
-    );
+    const teto = await leituraTeto;
 
     if (!teto.ok) {
       return {
@@ -524,13 +633,7 @@ export async function executarFinalizacaoVendaPdv(
       };
     }
 
-    const pixModo = await relogio.medir("supabase_pix", "supabase", () =>
-      validarPixNaFinalizacaoComercial({
-      supabase,
-      empresaId: vinculo.empresa_id,
-      pagamentos: input.pagamentos,
-    })
-    );
+    const pixModo = await leituraPix;
 
     if (!pixModo.ok) {
       return {
@@ -539,16 +642,7 @@ export async function executarFinalizacaoVendaPdv(
       };
     }
 
-    const tef = await relogio.medir("supabase_tef", "supabase", () =>
-      validarTefNaFinalizacao({
-      supabase,
-      empresaId: String(vinculo.empresa_id),
-      usuarioId: String(claimsData.claims.sub),
-      pagamentos: input.pagamentos,
-      motorOrigem: input.motorOrigem,
-      ambienteCobranca: input.ambienteCobranca,
-    })
-    );
+    const tef = await (leituraTefSemCobranca ?? validarTef());
 
     if (!tef.ok) {
       return {
@@ -675,25 +769,14 @@ export async function executarFinalizacaoVendaPdv(
       }
     }
 
-    const fluxoExigeCaixa = opcoes?.exigirCaixaAberto === true;
-    const controleAtivo = fluxoExigeCaixa
-      ? await relogio.medir("supabase_caixa", "supabase", () =>
-          controleCaixaAtivo(supabase, String(vinculo.empresa_id))
-        )
-      : false;
+    const controleAtivo = leituraControleCaixa ? await leituraControleCaixa : false;
     const usarLivroCaixa = deveUsarLivroCaixa({
       controleAtivo,
       fluxoExigeCaixa,
     });
 
-    const estoque = await relogio.medir("supabase_estoque", "supabase", () =>
-      validarEstoqueNaFinalizacaoPdv({
-        supabase,
-        empresaId: String(vinculo.empresa_id),
-        itens: input.itens,
-      })
-    );
-    if (!estoque.ok) {
+    const estoque = await leituraEstoque;
+    if (!estoque.ok && !(await vendaJaGravada())) {
       return {
         ok: false,
         erro: estoque.erro,
@@ -701,13 +784,8 @@ export async function executarFinalizacaoVendaPdv(
     }
 
     if (usarLivroCaixa) {
-      const caixaAberto = await relogio.medir("supabase_caixa", "supabase", () =>
-        buscarCaixaAbertoEmpresa(
-        supabase,
-        String(vinculo.empresa_id)
-      )
-      );
-      if (!caixaAberto) {
+      const caixaAberto = await leituraCaixaAberto;
+      if (!caixaAberto && !(await vendaJaGravada())) {
         return {
           ok: false,
           erro: MENSAGEM_CAIXA_FECHADO_FINALIZAR,
@@ -763,10 +841,13 @@ export async function executarFinalizacaoVendaPdv(
     // PDV web e Nova NF-e → Venda nova: exigirCaixaAberto true.
     // Só usa o livro se o controle da empresa estiver ativo.
     // Mobile omite a flag e permanece em rpc_finalizar_venda.
-    const rpcFinalizacao = usarLivroCaixa
+    // A venda que a chave já gravou lançou no caixa na mesma transação: a
+    // repetição só a devolve e não depende de o caixa continuar aberto.
+    const rpcFinalizacao = usarLivroCaixa && !vendaDaChave
       ? "rpc_finalizar_venda_com_caixa"
       : "rpc_finalizar_venda";
 
+    gravacaoIniciada = true;
     const {
       data,
       error,
@@ -819,6 +900,16 @@ export async function executarFinalizacaoVendaPdv(
         error
       );
 
+      // Recusa do banco traz código e desfaz a transação inteira. Sem código, a
+      // resposta se perdeu no caminho e a venda pode ter sido gravada.
+      if (!error.code) {
+        return {
+          ok: false,
+          erro: MENSAGEM_VENDA_SEM_CONFIRMACAO,
+          codigo: "RESULTADO_INCERTO",
+        };
+      }
+
       return {
         ok: false,
         erro: mensagemErroFinalizacaoPublica(
@@ -842,6 +933,7 @@ export async function executarFinalizacaoVendaPdv(
         ok: false,
         erro:
           "A venda foi processada, mas o retorno ficou incompleto.",
+        codigo: "RESULTADO_INCERTO",
       };
     }
 
@@ -895,6 +987,7 @@ export async function executarFinalizacaoVendaPdv(
             ok: false,
             erro:
               "A venda foi registrada, mas não foi possível gravar o destinatário fiscal.",
+            codigo: "RESULTADO_INCERTO",
           };
         }
       }
@@ -902,7 +995,8 @@ export async function executarFinalizacaoVendaPdv(
 
     if (
       input.catalogoPedidoId &&
-      uuidValido(input.catalogoPedidoId)
+      uuidValido(input.catalogoPedidoId) &&
+      !pedidoJaConvertidoNestaVenda
     ) {
       const agora = new Date().toISOString();
       const usuarioId = String(claimsData.claims.sub);
@@ -1020,6 +1114,14 @@ export async function executarFinalizacaoVendaPdv(
       error
     );
 
+    if (gravacaoIniciada) {
+      return {
+        ok: false,
+        erro: MENSAGEM_VENDA_SEM_CONFIRMACAO,
+        codigo: "RESULTADO_INCERTO",
+      };
+    }
+
     return {
       ok: false,
       erro: mensagemErroFinalizacaoPublica(error),
@@ -1027,6 +1129,18 @@ export async function executarFinalizacaoVendaPdv(
   } finally {
     relogio.publicarResumo(medicaoOk);
   }
+}
+
+async function bancoRegistraPixMaquininha(supabase: Awaited<ReturnType<typeof createClient>>) {
+  // Só responde true se a função da migration existir. Qualquer erro mantém
+  // o bloqueio: na dúvida, não cobra.
+  const { data, error } = await supabase.rpc("forma_pagamento_eh_pix_maquininha", {
+    p_codigo: "PIX_MAQUININHA",
+    p_tipo: "pix",
+    p_nome: "PIX Maquininha",
+    p_permite_fiado: false,
+  });
+  return !error && data === true;
 }
 
 export async function validarVendaPdvAntesDaCobranca(input: {
@@ -1053,27 +1167,52 @@ export async function validarVendaPdvAntesDaCobranca(input: {
   }
 
   const empresaId = String(vinculo.empresa_id);
-  const teto = await avaliarTetoPagamentosNoServidor({
-    supabase,
-    empresaId,
-    itens: input.itens.map((item) => ({
-      produtoId: item.produtoId,
-      origem: item.origem,
-      quantidade: item.quantidade,
-      precoUnitarioCentavos: item.valorUnitarioCentavos,
-    })),
-    descontoCentavos: input.descontoCentavos,
-    pagamentos: input.pagamentos,
-  });
+  const [teto, estoque, formas] = await Promise.all([
+    avaliarTetoPagamentosNoServidor({
+      supabase,
+      empresaId,
+      itens: input.itens.map((item) => ({
+        produtoId: item.produtoId,
+        origem: item.origem,
+        quantidade: item.quantidade,
+        precoUnitarioCentavos: item.valorUnitarioCentavos,
+      })),
+      descontoCentavos: input.descontoCentavos,
+      pagamentos: input.pagamentos,
+    }),
+    validarEstoqueNaFinalizacaoPdv({
+      supabase,
+      empresaId,
+      itens: input.itens,
+    }),
+    supabase
+      .from("formas_pagamento")
+      .select("id, codigo, nome, tipo, codigo_fiscal, permite_fiado")
+      .eq("empresa_id", empresaId)
+      .in("id", [
+        ...new Set(input.pagamentos.map((pagamento) => pagamento.formaPagamentoId)),
+      ]),
+  ]);
   if (!teto.ok) {
     return { ok: false, erro: teto.erro };
   }
+  if (!estoque.ok) {
+    return estoque;
+  }
+  if (formas.error) {
+    return { ok: false, erro: "Não foi possível validar as formas de pagamento." };
+  }
+  // Sem a migration 20261218120000 o banco só aceita PIX com recebimento do
+  // próprio sistema: o da maquininha seria cobrado e a venda, recusada. Por
+  // isso, enquanto ela não existir no banco, a recusa vem antes da cobrança.
+  if (
+    (formas.data ?? []).some((forma) => ehPixMaquininha(forma)) &&
+    !(await bancoRegistraPixMaquininha(supabase))
+  ) {
+    return { ok: false, erro: MENSAGEM_PIX_MAQUININHA_SEM_REGISTRO };
+  }
 
-  return validarEstoqueNaFinalizacaoPdv({
-    supabase,
-    empresaId,
-    itens: input.itens,
-  });
+  return estoque;
 }
 
 export async function finalizarVendaPdv(
@@ -1091,15 +1230,8 @@ export async function finalizarVendaPdv(
     redirect("/onboarding");
   }
 
-  if (resultado.ok) {
-    const relogioCaixa = criarCronometroFinalizacao(
-      lerCorrelacaoFinalizacao(input.correlacao) ?? input.idempotencyKey
-    );
-    relogioCaixa.definirVenda(resultado.vendaId);
-    relogioCaixa.medirSync("revalidar_caixa", "interface", () => {
-      revalidatePath("/caixa");
-    });
-  }
-
+  // Sem revalidatePath: ele faria o Next renderizar a tela do PDV inteira antes
+  // de responder ao operador. O Caixa é dinâmico e lê o banco a cada abertura, e
+  // o PDV atualiza estoque e saldo em segundo plano (/api/pdv/catalogo).
   return resultado;
 }

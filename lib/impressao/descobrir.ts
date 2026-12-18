@@ -2,6 +2,7 @@ import {
   MENSAGEM_CONECTOR_AUSENTE,
   MENSAGEM_CONECTOR_BLOQUEADO,
   MENSAGEM_CONECTOR_SEM_PORTA,
+  MENSAGEM_IMPRESSAO_SEM_RESPOSTA,
 } from "./mensagens";
 import {
   PRINT_AGENT_APP,
@@ -311,10 +312,19 @@ export async function descobrirUltraPdvConector(): Promise<ResultadoDescoberta> 
   return descobertaEmAndamento;
 }
 
+/** O pedido foi entregue ao Connector, mas a resposta não voltou. */
+export class ErroEnvioConectorIncerto extends Error {
+  constructor() {
+    super(MENSAGEM_IMPRESSAO_SEM_RESPOSTA);
+    this.name = "ErroEnvioConectorIncerto";
+  }
+}
+
 export async function fetchConector(
   path: string,
   init?: RequestInit,
-  timeoutMs = 2500
+  timeoutMs = 2500,
+  opcoes?: { envioUnico?: boolean }
 ): Promise<Response> {
   const executar = async (origem: string) => {
     const controlador = new AbortController();
@@ -338,6 +348,11 @@ export async function fetchConector(
     return await executar(descoberto.origem);
   } catch {
     invalidarOrigemConector();
+    // O Connector respondeu à checagem e recebeu o pedido: o papel pode ter
+    // saído. Repetir sozinho imprimiria outra via.
+    if (opcoes?.envioUnico) {
+      throw new ErroEnvioConectorIncerto();
+    }
     const novo = await descobrirUltraPdvConector();
     if (!novo.ok) {
       throw new Error(novo.erro);

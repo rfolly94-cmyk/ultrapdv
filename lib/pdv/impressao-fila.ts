@@ -88,6 +88,16 @@ function mesmoDocumento(
   return chaveDocumento(trabalho) === chaveDocumento(pedido);
 }
 
+/** Papel que já saiu não volta a sair quando só outro documento falhou. */
+export function documentoJaImpresso(
+  fila: FilaImpressaoPdv,
+  pedido: { vendaId: string; documento: DocumentoImpressaoPdv; emissaoId: string | null; empresaId?: string }
+) {
+  return fila.trabalhos.some(
+    (trabalho) => mesmoDocumento(trabalho, pedido) && trabalho.estado === "concluido"
+  );
+}
+
 function ocupado(
   fila: FilaImpressaoPdv,
   pedido: { vendaId: string; documento: DocumentoImpressaoPdv; emissaoId: string | null; empresaId?: string }
@@ -157,8 +167,12 @@ export function solicitarReimpressao(
   if (ocupado(fila, pedido)) {
     return { fila, trabalho: null, iniciar: false as const };
   }
-  const sequencia =
+  let sequencia =
     fila.trabalhos.filter((trabalho) => mesmoDocumento(trabalho, pedido)).length + 1;
+  // A fila descarta os trabalhos antigos: sem esta conferência o número repetiria e a reimpressão não sairia.
+  while (fila.trabalhos.some((trabalho) => trabalho.id === `reimpressao:${chaveDocumento(pedido)}:${sequencia}`)) {
+    sequencia += 1;
+  }
   const trabalho: TrabalhoImpressaoPdv = {
     id: `reimpressao:${chaveDocumento(pedido)}:${sequencia}`,
     vendaId: pedido.vendaId,
@@ -282,7 +296,13 @@ export async function conduzirImpressaoPdv(input: {
 }) {
   const assumido = assumirExecucao(input.ler(), input.trabalho.id, input.emCurso, input.agora());
   if (!assumido) {
-    return { fila: input.ler(), aplicado: false as const, trabalho: input.trabalho };
+    return {
+      fila: input.ler(),
+      aplicado: false as const,
+      trabalho: input.trabalho,
+      saiu: false,
+      erroEnvio: "Esta impressão já está em andamento em outra janela.",
+    };
   }
   input.gravar(assumido.fila);
   let resultado: { ok: boolean; erro?: string | null };
@@ -308,7 +328,13 @@ export async function conduzirImpressaoPdv(input: {
   if (registrado.aplicado) {
     input.gravar(registrado.fila);
   }
-  return registrado;
+  // Outra janela pode ter regravado a fila no meio. O que a impressora respondeu
+  // continua valendo para quem pediu.
+  return {
+    ...registrado,
+    saiu: resultado.ok,
+    erroEnvio: resultado.ok ? null : resultado.erro || "Não foi possível imprimir.",
+  };
 }
 
 export function lerFilaImpressaoPdv(storage: ArmazenamentoImpressao | null): FilaImpressaoPdv {

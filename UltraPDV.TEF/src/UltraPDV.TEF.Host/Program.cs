@@ -56,6 +56,30 @@ static RespostaHost Executar(ComandoHost comando, JsonSerializerOptions json)
         };
     }
 
+    if (comando.Comando == "comprovantes_cancelamento")
+    {
+        if (comando.EmpresaId is null || comando.TerminalId is null)
+        {
+            return new RespostaHost("resultado", false, false, false, "EMPRESA_AUSENTE", "A empresa e o terminal precisam ser resolvidos pelo UltraPDV.", false, false, null, null, false, null);
+        }
+
+        var contextoComprovante = new ContextoEmpresa("connector", comando.EmpresaId.Value, comando.TerminalId.Value, "", CodigosPgWeb.AmbienteTeste, "", "homologacao", comando.Diretorio ?? "");
+        var motorComprovante = new MotorPayGo(new RepositorioJournal(comando.RaizJournals ?? @"C:\ProgramData\UltraPDV\tef-empresas"), new CoordenadorSessao());
+        try
+        {
+            var cancelamentos = motorComprovante.CancelamentosConcluidos(contextoComprovante, comando.Chave, comando.VendaId);
+            return new RespostaHost("resultado", false, false, false, "comprovantes_cancelamento", cancelamentos.Count == 0 ? "Nenhum cancelamento TEF concluído foi encontrado neste computador." : null, false, false, null, null, false, comando.Chave)
+            {
+                Cancelamentos = cancelamentos,
+            };
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.GetType().Name);
+            return new RespostaHost("resultado", false, false, false, "comprovantes_ilegiveis", "Os comprovantes guardados neste computador não puderam ser lidos. Nenhum arquivo foi alterado e nenhum cancelamento foi refeito.", false, false, null, null, false, comando.Chave);
+        }
+    }
+
     if (comando.Comando == "recuperar_interrupcao")
     {
         if (comando.EmpresaId is null || comando.TerminalId is null || string.IsNullOrWhiteSpace(comando.Diretorio))
@@ -314,6 +338,7 @@ internal sealed record RespostaHost(
     public ComprovantesTef? Comprovantes { get; init; }
     public string? ComprovanteInstalacao { get; init; }
     public IReadOnlyList<string> ViasCancelamento { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<CancelamentoTef>? Cancelamentos { get; init; }
     public EnvelopeAssinado? Envelope { get; init; }
     public string? ChavePublica { get; init; }
 }

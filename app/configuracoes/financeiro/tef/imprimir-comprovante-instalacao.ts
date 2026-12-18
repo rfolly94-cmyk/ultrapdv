@@ -8,10 +8,6 @@ export async function imprimirComprovanteInstalacao(texto: string) {
   return imprimirTextoTermico(texto, "A biblioteca não disponibilizou o comprovante da instalação.");
 }
 
-export async function imprimirViaCancelamento(texto: string) {
-  return imprimirTextoTermico(texto, "A biblioteca não disponibilizou a via de cancelamento.");
-}
-
 async function imprimirTextoTermico(texto: string, erroVazio: string) {
   const sessao = await obterPermissoesSessao();
   if (!sessao) {

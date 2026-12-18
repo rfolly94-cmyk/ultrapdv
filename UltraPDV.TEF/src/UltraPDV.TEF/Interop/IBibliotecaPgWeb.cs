@@ -40,6 +40,12 @@ public interface IBibliotecaPgWeb
         string estabelecimentoVirtual,
         string sistemaAutorizador);
 
+    /// <summary>
+    /// PW_iWaitConfirmation: só retorna quando a biblioteca termina o envio iniciado por Confirmar.
+    /// Ultrapassado o limite, devolve PWRET_TIMEOUT. A biblioteca guarda o envio e o repete na próxima transação.
+    /// </summary>
+    short AguardarConfirmacao(TimeSpan limite) => CodigosPgWeb.Ok;
+
     short AbortarPinPad();
 
     short RemoverCartao();

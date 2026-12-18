@@ -4,6 +4,9 @@ export const MENSAGEM_CONECTOR_AUSENTE =
 export const MENSAGEM_CONECTOR_SEM_PORTA =
   "O UltraPDV Connector não respondeu em nenhuma porta válida (18181 a 18190).\n\nVerifique se o Connector está em execução neste computador.";
 
+export const MENSAGEM_IMPRESSAO_SEM_RESPOSTA =
+  "A impressora não confirmou a impressão. Confira se o papel saiu antes de imprimir de novo.";
+
 export const MENSAGEM_CONECTOR_BLOQUEADO =
   "O navegador bloqueou o acesso ao UltraPDV Connector.\n\nPermita o acesso à rede local para este site e tente novamente.";
 

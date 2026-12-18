@@ -4,6 +4,7 @@ import {
 } from "./tipos";
 import {
   descobrirUltraPdvConector,
+  ErroEnvioConectorIncerto,
   fetchConector,
   MENSAGEM_CONECTOR_AUSENTE,
 } from "./descobrir";
@@ -78,7 +79,8 @@ export async function enviarImpressaoAgente(input: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       },
-      TIMEOUT_PRINT_MS
+      TIMEOUT_PRINT_MS,
+      { envioUnico: true }
     );
 
     const data = (await resposta.json().catch(() => ({}))) as {
@@ -102,10 +104,13 @@ export async function enviarImpressaoAgente(input: {
       impressora: String(data.impressora ?? impressora).trim(),
       papel: String(data.papel ?? input.papel).trim(),
     };
-  } catch {
+  } catch (error) {
     return {
       ok: false as const,
-      erro: MENSAGEM_CONECTOR_AUSENTE,
+      erro:
+        error instanceof ErroEnvioConectorIncerto
+          ? error.message
+          : MENSAGEM_CONECTOR_AUSENTE,
     };
   }
 }

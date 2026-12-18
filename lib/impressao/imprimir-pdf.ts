@@ -3,6 +3,7 @@ import {
   baixarPdfComoBase64,
   enviarImpressaoAgente,
 } from "./agente";
+import type { AutorizacaoConector } from "./autorizacao-conector";
 import { mensagemDocumentoEnviado } from "./mensagens";
 
 export type ResultadoImpressaoConector =
@@ -24,8 +25,10 @@ export async function imprimirPdfNoUltraPdvConector(input: {
   papel?: string | null;
   copias?: number;
   impressora?: string | null;
+  /** Autorização já pedida por esta tela, para não perguntar a cada papel. */
+  autorizar?: () => Promise<AutorizacaoConector>;
 }): Promise<ResultadoImpressaoConector> {
-  const autorizado = await autorizarUsoConectorImpressaoAction();
+  const autorizado = await (input.autorizar ?? autorizarUsoConectorImpressaoAction)();
   if (!autorizado.ok) {
     return {
       ok: false,
