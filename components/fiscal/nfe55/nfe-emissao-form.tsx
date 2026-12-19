@@ -167,6 +167,7 @@ import {
   validarValorUnitarioItemNfe,
 } from "@/lib/fiscal/nfe55/item-comercial";
 import { unidadePermiteDecimal } from "@/lib/produtos/unidades-medida";
+import { postarEmissaoFiscal } from "@/lib/fiscal/emitir-com-revalidacao";
 
 function reaisParaInput(valor: number) {
   return valor.toLocaleString("pt-BR", {
@@ -1437,18 +1438,10 @@ export function NfeEmissaoForm({
           ambienteFiscal === "1"
             ? "EMITIR_NFE55_VENDA_PRODUCAO"
             : "EMITIR_NFE55_VENDA_HOMOLOGACAO";
-        const resposta = await fetch(rota, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Idempotency-Key": preparada.vendaId,
-          },
-          body: JSON.stringify({
-            confirmar,
-            venda_id: preparada.vendaId,
-          }),
+        const { dados } = await postarEmissaoFiscal(rota, {
+          idempotencia: preparada.vendaId,
+          corpo: { confirmar, venda_id: preparada.vendaId },
         });
-        const dados = await resposta.json().catch(() => ({}));
         const destino = resolverDestinoAposEmissaoVenda({
           vendaId: preparada.vendaId,
           ok: dados.ok,
@@ -1473,15 +1466,10 @@ export function NfeEmissaoForm({
         router.refresh();
         return;
       }
-      const resposta = await fetch("/api/fiscal/geranet/nfe-emitir-operacao", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": validada.operacaoId,
-        },
-        body: JSON.stringify({ operacao_id: validada.operacaoId }),
+      const { response: resposta, dados } = await postarEmissaoFiscal("/api/fiscal/geranet/nfe-emitir-operacao", {
+        idempotencia: validada.operacaoId,
+        corpo: { operacao_id: validada.operacaoId },
       });
-      const dados = await resposta.json().catch(() => ({}));
       if (!resposta.ok || dados.ok === false) {
         setErro(String(dados.erro ?? "Falha ao emitir a NF-e."));
         setPendencias(Array.isArray(dados.pendencias) ? dados.pendencias : []);

@@ -71,6 +71,8 @@ import {
   geranetLogIdDe,
   registrarRespostaTentativaFiscal,
 } from "@/lib/fiscal/emissao-tentativas";
+import { aplicarMotorAoGrupoVivo } from "@/lib/fiscal/motor-tributario/aplicar-grupo-vivo";
+import { dataLocalDaEmissao } from "@/lib/fiscal/motor-tributario/aplicar-emissao";
 
 type DestinatarioTeste = {
   cpf?: string;
@@ -941,7 +943,7 @@ export async function POST(
     );
 
     if (
-      ![1, 2, 3].includes(crt)
+      ![1, 2, 3, 4].includes(crt)
     ) {
       return erro(
         "CRT não suportado pela emissão Geranet atual."
@@ -1128,6 +1130,29 @@ export async function POST(
       OperacaoFiscal =
       "interna";
 
+    // Motor tributário: grupo fiscal atual + matriz da empresa (mesmo
+    // núcleo das emissões de venda; NF-e e NFC-e não divergem).
+    const motorGrupo = await aplicarMotorAoGrupoVivo({
+      cliente: supabase,
+      empresaId,
+      crt: Number(codigoRegimeTributario),
+      ufEmitente: String(uf),
+      modelo: "55",
+      ambiente: String(ambiente) === "1" ? "1" : "2",
+      dataEmissao: dataLocalDaEmissao(dataHoraFiscal),
+      operacao: String(operacao) === "interestadual" ? "interestadual" : "interna",
+      ipiIndustrial: ["INDUSTRIAL", "EQUIPARADO_INDUSTRIAL"].includes(String(parsePerfilIpi(fiscal.perfil_ipi))),
+      grupo,
+      fiscalProduto,
+      produto,
+      quantidade,
+      valorUnitario: produto.preco_venda,
+      desconto,
+    });
+    if (!motorGrupo.ok) {
+      return erro(motorGrupo.mensagem);
+    }
+
     const {
       item,
       politicaIbscbs,
@@ -1158,50 +1183,9 @@ export async function POST(
             .origem_produto,
       },
 
-      grupo: {
-        cfopInterno:
-          grupo.cfop_interno,
-        cfopInterestadual:
-          grupo
-            .cfop_interestadual,
-        icmsCstCsosn:
-          grupo
-            .icms_cst_csosn,
-        pisCst:
-          grupo.pis_cst,
-        pisAliquota:
-          grupo.pis_aliquota,
-        cofinsCst:
-          grupo.cofins_cst,
-        cofinsAliquota:
-          grupo
-            .cofins_aliquota,
-        cstIbscbs:
-          grupo.cst_ibscbs,
-        classificacaoIbscbs:
-          grupo
-            .classificacao_ibscbs,
-        aliquotaIbsUf:
-          grupo
-            .aliquota_ibs_uf,
-        aliquotaIbsMunicipio:
-          grupo
-            .aliquota_ibs_municipio,
-        aliquotaCbs:
-          grupo.aliquota_cbs,
-        percentualReducaoIbsUf:
-          grupo
-            .percentual_reducao_ibs_uf,
-        percentualReducaoIbsMunicipio:
-          grupo
-            .percentual_reducao_ibs_municipio,
-        percentualReducaoCbs:
-          grupo
-            .percentual_reducao_cbs,
-        ibscbsManual:
-          grupo.ibscbs_manual,
-        ...camposIpiDoGrupo(grupo),
-      },
+      // Base (grupo atual) + matriz, resolvida pelo motor.
+      grupo: motorGrupo.grupo,
+      tpRegimeIbscbs: motorGrupo.tpRegimeIbscbs,
 
       modelo: "55",
       perfilIpi: parsePerfilIpi(

@@ -1,3 +1,4 @@
+import { recusarCnpjAlfanumericoNaoSuportado } from "@/lib/fiscal/documento/cnpj-alfanumerico";
 import {
   IBPT_AUTOMATICO_GERANET,
   type ItemGeranet,
@@ -7,6 +8,7 @@ import { aplicarContingenciaContratoGeranet } from "./contingencia-contrato";
 import { resolverOffsetFiscal } from "./data-hora";
 import { assertIcmsContratoGeranet } from "./resolver-icms-geranet";
 import { camposClienteNfceGeranet } from "@/lib/fiscal/destinatario/resolver-destinatario-fiscal";
+import { campoTpRegimeIbscbs } from "@/lib/fiscal/reforma/tp-regime-ibscbs";
 
 export type SegredosFiscaisGeranet = {
   geranet_api_key?: string | null;
@@ -40,6 +42,9 @@ export type EmitenteNfceGeranet = {
     | 4;
 
   tipoAtividade?: string | null;
+
+  /** nfe.empresa.tpRegimeIBSCBS (OpenAPI, enum 1–4). Omitido quando não informado. */
+  tpRegimeIbscbs?: string | null;
 
   informacaoComplementar?: string | null;
   logomarca?: string | null;
@@ -93,6 +98,8 @@ function texto(
 function somenteDigitos(
   valor: string | null | undefined
 ) {
+  // Fase 0: CNPJ alfanumérico é recusado, nunca truncado para dígitos.
+  recusarCnpjAlfanumericoNaoSuportado(valor);
   return texto(valor).replace(
     /\D/g,
     ""
@@ -194,6 +201,8 @@ export function montarPayloadNfceGeranet({
             ),
         }
       : {}),
+
+    ...campoTpRegimeIbscbs(emitente.tpRegimeIbscbs, emitente.codigoRegimeTributario),
 
     serie:
       String(config.serie),

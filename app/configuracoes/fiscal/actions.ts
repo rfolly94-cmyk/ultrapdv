@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { validarTpRegimeIbscbs } from "@/lib/fiscal/reforma/campos-reforma-item";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
@@ -173,7 +174,7 @@ export async function salvarFiscal(formData: FormData) {
 
   if (
     crt !== null &&
-    ![1, 2, 3].includes(crt)
+    ![1, 2, 3, 4].includes(crt)
   ) {
     redirecionarErro(
       "Regime tributário inválido."
@@ -368,6 +369,32 @@ export async function salvarFiscal(formData: FormData) {
     redirecionarErro(
       "Configuração fiscal não encontrada."
     );
+  }
+
+  // Regime federal (Fase 1) e regime de IBS/CBS (Fase 4): colunas novas, em
+  // update separado. Sem a migration aplicada, o restante continua salvando.
+  const regimeFederal = campo("regime_federal");
+  const tpRegimeIbscbs = campo("tp_regime_ibscbs");
+  if (
+    regimeFederal &&
+    !["mei", "simples_nacional", "lucro_presumido", "lucro_real"].includes(regimeFederal)
+  ) {
+    redirecionarErro("Regime de apuração federal inválido.");
+  }
+  // NT 2026.005: 1 só para CRT 1/2 (regime regular); 2–4 só para CRT 3 com
+  // opção pendente pelo Simples; MEI (CRT 4) e demais casos omitem o campo.
+  const erroTpRegime = validarTpRegimeIbscbs(Number(crt), tpRegimeIbscbs);
+  if (erroTpRegime) {
+    redirecionarErro(erroTpRegime);
+  }
+  if (formData.has("regime_federal") || formData.has("tp_regime_ibscbs")) {
+    const { error: regimeError } = await supabase
+      .from("empresas_fiscal")
+      .update({ regime_federal: regimeFederal, tp_regime_ibscbs: tpRegimeIbscbs })
+      .eq("empresa_id", empresaId);
+    if (regimeError && regimeError.code !== "42703" && regimeError.code !== "PGRST204") {
+      redirecionarErro("Não foi possível salvar o regime federal e o regime de IBS/CBS.");
+    }
   }
 
   if (rtCsrt) {

@@ -1,4 +1,5 @@
 import type { CodigoRegimeTributario } from "@/lib/fiscal/geranet/resolver-politica-ibscbs";
+import { exigirSuporteIcms } from "@/lib/fiscal/motor/suporte-icms";
 import { CSOSN, CST_ICMS, existeCodigo } from "@/lib/fiscal/tabelas-fiscais";
 
 export const MENSAGEM_CRT_SIMPLES_EXIGE_CSOSN =
@@ -80,6 +81,7 @@ export function resolverCamposIcmsItemGeranet(params: {
     ) {
       throw new Error(MENSAGEM_CRT_SIMPLES_EXIGE_CSOSN);
     }
+    exigirSuporteIcms(codigo);
     return { icmsCsosn: codigo };
   }
 
@@ -91,6 +93,7 @@ export function resolverCamposIcmsItemGeranet(params: {
     throw new Error(MENSAGEM_CRT_NORMAL_EXIGE_CST);
   }
 
+  exigirSuporteIcms(codigo);
   return { icmsCst: codigo };
 }
 

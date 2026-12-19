@@ -9,6 +9,8 @@ export type ResultadoEmissaoNfceVenda = {
   serie: string | number | null;
   numero: string | null;
   kind: ReturnType<typeof interpretarRespostaEmissaoVenda>["kind"];
+  /** Tributação mudou desde a 1ª tentativa: só o operador, em Vendas, confirma. */
+  revalidacaoTributariaNecessaria?: boolean;
 };
 
 function texto(valor: unknown) {
@@ -43,6 +45,20 @@ export async function chamarEmissaoNfceVenda(input: {
     });
 
     const data = (await response.json()) as Record<string, unknown>;
+    // A emissão automática do PDV nunca confirma revalidação tributária.
+    if (response.status === 409 && data.revalidacaoTributariaNecessaria === true) {
+      return {
+        ok: false,
+        autorizada: false,
+        status: "revalidacao_tributaria",
+        mensagem: `${texto(data.erro)} Abra a venda em Vendas para revisar e emitir.`.trim(),
+        emissaoId: null,
+        serie: null,
+        numero: null,
+        kind: "erro",
+        revalidacaoTributariaNecessaria: true,
+      };
+    }
     const interpretado = interpretarRespostaEmissaoVenda({
       ok: data.ok,
       autorizada: data.autorizada,

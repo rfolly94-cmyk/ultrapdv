@@ -53,6 +53,14 @@ type Props = {
   provedorNome?: string | null;
   state: PixGeranetCheckoutState | null;
   ocupado: boolean;
+  /** Carrinho para a pré-validação fiscal do servidor (ids são só filtro). */
+  itensFiscais?: Array<{
+    produtoId: string | null;
+    descricao?: string | null;
+    avulso?: boolean;
+    quantidade?: number | null;
+    valorUnitarioCentavos?: number | null;
+  }>;
   onState: (state: PixGeranetCheckoutState | null) => void;
   onErro: (mensagem: string | null) => void;
 };
@@ -174,6 +182,7 @@ export function PixGeranetCheckout({
   provedorNome,
   state,
   ocupado,
+  itensFiscais,
   onState,
   onErro,
 }: Props) {
@@ -221,6 +230,8 @@ export function PixGeranetCheckout({
         valor,
         checkout_key: checkoutKey,
         saldo_restante_centavos: saldoRestanteCentavos,
+        // Pré-validação fiscal no servidor antes de criar a cobrança.
+        itens: itensFiscais ?? [],
         ...(clienteId ? { cliente_id: clienteId } : {}),
       });
 

@@ -86,11 +86,20 @@ test("C. CRT4 + CSOSN400 → icmsCsosn 400", () => {
   assert.equal(item.icmsCst, undefined);
 });
 
-test("D. CRT3 + CST00 → icmsCst 00 sem icmsCsosn", () => {
-  const { item } = montar({ empresaId: empresaB, crt: 3, icms: "00" });
-  assert.equal(item.icmsCst, "00");
+test("D. CRT3 + CST41 → icmsCst 41 sem icmsCsosn", () => {
+  // Fase 0: CST 00 exige base/alíquota/valor de ICMS, ainda não calculados
+  // pelo UltraPDV (bloqueio temporário). O mapeamento CRT → CST segue igual.
+  const { item } = montar({ empresaId: empresaB, crt: 3, icms: "41" });
+  assert.equal(item.icmsCst, "41");
   assert.equal(item.icmsCsosn, undefined);
   assert.equal("icmsCsosn" in item, false);
+});
+
+test("D2. CRT3 + CST00 sem alíquota na regra → bloqueado (Fase 2 calcula, não inventa)", () => {
+  assert.throws(
+    () => montar({ empresaId: empresaB, crt: 3, icms: "00" }),
+    /CST 00 exige alíquota de ICMS maior que zero/
+  );
 });
 
 test("E. CRT3 + CST60 → icmsCst 60", () => {
@@ -140,7 +149,7 @@ test("G. CRT3 tentando usar CSOSN500 → builder e preflight bloqueiam", () => {
 
 test("H. Empresa A CRT1 × Empresa B CRT3 isoladas no mesmo processo", () => {
   const fiscalA = { empresaId: empresaA, crt: 1 as const, icms: "500" };
-  const fiscalB = { empresaId: empresaB, crt: 3 as const, icms: "00" };
+  const fiscalB = { empresaId: empresaB, crt: 3 as const, icms: "60" };
 
   const itemA = montar(fiscalA).item;
   const itemB = montar(fiscalB).item;
@@ -150,7 +159,7 @@ test("H. Empresa A CRT1 × Empresa B CRT3 isoladas no mesmo processo", () => {
   assert.notEqual(fiscalA.empresaId, fiscalB.empresaId);
   assert.equal(itemA.icmsCsosn, "500");
   assert.equal(itemA.icmsCst, undefined);
-  assert.equal(itemB.icmsCst, "00");
+  assert.equal(itemB.icmsCst, "60");
   assert.equal(itemB.icmsCsosn, undefined);
   assert.notEqual(itemA.icmsCsosn, itemB.icmsCst);
 });
@@ -200,8 +209,8 @@ test("J. preview/testes não criam fiscal_emissao_tentativas", () => {
 });
 
 test("CRT2 usa icmsCst, não icmsCsosn", () => {
-  const { item } = montar({ empresaId: empresaB, crt: 2, icms: "00" });
-  assert.equal(item.icmsCst, "00");
+  const { item } = montar({ empresaId: empresaB, crt: 2, icms: "40" });
+  assert.equal(item.icmsCst, "40");
   assert.equal(item.icmsCsosn, undefined);
 });
 

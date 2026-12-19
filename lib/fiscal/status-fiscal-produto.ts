@@ -1,3 +1,5 @@
+import { avaliarSuporteIcms } from "@/lib/fiscal/motor/suporte-icms";
+
 export type GrupoFiscalResumo = {
   id: string;
   nome: string;
@@ -83,6 +85,11 @@ export function avaliarStatusFiscalProduto(input: {
 
     if (!input.grupo.icms_cst_csosn) {
       motivos.push("ICMS não configurado");
+    } else {
+      const suporte = avaliarSuporteIcms(input.grupo.icms_cst_csosn);
+      if (!suporte.suportado) {
+        motivos.push(suporte.mensagem);
+      }
     }
 
     if (!input.grupo.pis_cst) {

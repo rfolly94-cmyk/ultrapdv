@@ -1,3 +1,10 @@
+import {
+  alertaVigenciaPendente,
+  vigenciaAtiva,
+  vigenciaIbscbsDoCrt,
+  type ModeloVigencia,
+} from "@/lib/fiscal/reforma/vigencias-ibscbs";
+
 export type AmbienteGeranet = "1" | "2";
 
 export type CodigoRegimeTributario =
@@ -20,19 +27,18 @@ export type PoliticaIbscbs = {
     | "homologacao_forcada";
 
   motivo: string;
+
+  /** Obrigação provável sem data oficial cadastrada (não ativa o grupo). */
+  alerta?: string | null;
 };
 
 /**
- * Data centralizada para a ativação técnica
- * dos grupos IBS/CBS em emitentes CRT 1/2/4
- * conforme o cronograma atual da NF-e/NFC-e.
- *
- * Antes de entrar em produção em 2027,
- * revisar a NT vigente e alterar somente aqui
- * caso o cronograma oficial seja atualizado.
+ * Início do IBS/CBS para CRT 1/2/4, lido da tabela de vigências
+ * (`lib/fiscal/reforma/vigencias-ibscbs.ts`). Mantido como export
+ * por compatibilidade; a fonte de verdade é a tabela, por regime.
  */
-export const INICIO_IBSCBS_SIMPLES_NFE =
-  "2027-01-04";
+export const INICIO_IBSCBS_SIMPLES_NFE: string | null =
+  vigenciaIbscbsDoCrt(1).inicio;
 
 function somenteData(
   valor: Date | string
@@ -99,6 +105,7 @@ export function resolverPoliticaIbscbs({
   dataEmissao,
   ambiente,
   forcarIbscbsHomologacao = false,
+  modelo = "55",
 }: {
   codigoRegimeTributario:
     CodigoRegimeTributario;
@@ -108,24 +115,25 @@ export function resolverPoliticaIbscbs({
   ambiente: AmbienteGeranet;
 
   forcarIbscbsHomologacao?: boolean;
+
+  modelo?: ModeloVigencia;
 }): PoliticaIbscbs {
   const data = somenteData(
     dataEmissao
   );
 
-  const simplesOuMei =
-    codigoRegimeTributario === 1 ||
-    codigoRegimeTributario === 2 ||
-    codigoRegimeTributario === 4;
-
   const usaCsosnIcms =
     codigoRegimeTributario === 1 ||
     codigoRegimeTributario === 4;
 
-  if (
-    simplesOuMei &&
-    data < INICIO_IBSCBS_SIMPLES_NFE
-  ) {
+  const vigencia = vigenciaIbscbsDoCrt(
+    codigoRegimeTributario,
+    undefined,
+    modelo
+  );
+  const alerta = alertaVigenciaPendente(vigencia, data);
+
+  if (!vigenciaAtiva(vigencia, data)) {
     if (
       ambiente === "2" &&
       forcarIbscbsHomologacao
@@ -147,7 +155,10 @@ export function resolverPoliticaIbscbs({
       modo:
         "nao_obrigatorio_simples_2026",
       motivo:
-        "Emitente CRT 1/2/4 antes do início técnico do IBS/CBS para Simples/MEI; campos omitidos.",
+        vigencia.inicio
+          ? `Emitente CRT ${codigoRegimeTributario} antes do início do IBS/CBS (${vigencia.inicio}, ${vigencia.id}); campos omitidos.`
+          : `Emitente CRT ${codigoRegimeTributario}: início do IBS/CBS ainda sem norma oficial cadastrada (${vigencia.id}); campos omitidos.`,
+      alerta,
     };
   }
 

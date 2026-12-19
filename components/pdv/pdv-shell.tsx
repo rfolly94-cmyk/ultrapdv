@@ -52,6 +52,7 @@ import {
   buscarConfiguracoesImpressaoAction,
 } from "@/app/configuracoes/impressao/actions";
 import { criarAutorizacaoConector } from "@/lib/impressao/autorizacao-conector";
+import { preValidarTributacaoPdvAction } from "@/app/pdv/tributacao-actions";
 import { obterDispositivoId } from "@/lib/impressao/dispositivo";
 import { executarDestinoImpressao, imprimirPdfNoUltraPdvConector } from "@/lib/impressao/executar-cliente";
 import { gerarPdfSimples } from "@/lib/impressao/pdf-simples";
@@ -956,6 +957,10 @@ export function PdvShell({
   );
 
   const [avisoPagamento, setAvisoPagamento] = useState<string | null>(null);
+  // Pré-validação fiscal (somente aviso): mostrada antes da cobrança, não
+  // bloqueia a venda nem interfere no pagamento ou no TEF.
+  const [avisoFiscalPagamento, setAvisoFiscalPagamento] = useState<string[] | null>(null);
+  const preValidacaoFiscalRef = useRef(0);
 
   const [
     configsImpressao,
@@ -2318,6 +2323,43 @@ export function PdvShell({
     marcoOperadorRef.current = performance.now();
     setModalPagamento(
       true
+    );
+    preValidarTributacaoAntesDaCobranca();
+  }
+
+  // Carrinho para a pré-validação fiscal (tela, TEF e PIX integrado). O
+  // servidor usa os ids só como filtro e confere tudo contra a empresa ativa.
+  function itensParaPreValidacaoFiscal() {
+    return carrinho.map((item) => ({
+      produtoId: itemVendaEhAvulso(item) ? null : item.produtoId,
+      descricao: item.nome,
+      avulso: itemVendaEhAvulso(item),
+      quantidade: item.quantidade,
+      valorUnitarioCentavos: item.valorUnitarioCentavos,
+    }));
+  }
+
+  function preValidarTributacaoAntesDaCobranca() {
+    const rodada = ++preValidacaoFiscalRef.current;
+    setAvisoFiscalPagamento(null);
+    if (!emitirNfceAutomaticoPdv || carrinho.length === 0) {
+      return;
+    }
+    const itens = itensParaPreValidacaoFiscal();
+    preValidarTributacaoPdvAction(itens).then(
+      (resultado) => {
+        if (rodada !== preValidacaoFiscalRef.current) return;
+        if ("erro" in resultado) {
+          setAvisoFiscalPagamento([`Não foi possível conferir a tributação antes da cobrança: ${resultado.erro}`]);
+          return;
+        }
+        if (resultado.aplicavel && !resultado.ok) {
+          setAvisoFiscalPagamento(resultado.impeditivos);
+        }
+      },
+      () => {
+        // Falha de rede na conferência não impede a venda; a emissão valida de novo.
+      }
     );
   }
 
@@ -5328,6 +5370,7 @@ export function PdvShell({
                     : null
                 }
                 ocupado={isPending}
+                itensFiscais={itensParaPreValidacaoFiscal()}
                 onState={setPixGeranet}
                 onErro={setErroPagamento}
               />
@@ -5335,6 +5378,28 @@ export function PdvShell({
 
             {avisoPagamento && (
               <p className="mt-3 text-sm text-zinc-700">{avisoPagamento}</p>
+            )}
+
+            {avisoFiscalPagamento && avisoFiscalPagamento.length > 0 && (
+              <div
+                role="alert"
+                className="mt-3 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950"
+              >
+                <p className="font-medium">
+                  Erro fiscal impeditivo: a NFC-e desta venda seria inválida com a configuração atual.
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  {avisoFiscalPagamento.slice(0, 5).map((mensagem) => (
+                    <li key={mensagem}>{mensagem}</li>
+                  ))}
+                </ul>
+                {avisoFiscalPagamento.length > 5 && (
+                  <p className="mt-1">E mais {avisoFiscalPagamento.length - 5} pendência(s).</p>
+                )}
+                <p className="mt-1">
+                  Cobrança no cartão (TEF) e PIX integrado ficam bloqueadas até a correção do cadastro fiscal.
+                </p>
+              </div>
             )}
 
             {estadosVendaTef.length > 0 && (

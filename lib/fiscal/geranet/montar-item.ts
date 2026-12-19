@@ -1,3 +1,4 @@
+import { gtinParaNotaFiscal } from "@/lib/fiscal/gtin";
 import {
   resolverIpiGeranet,
 } from "./resolver-ipi";
@@ -13,6 +14,18 @@ import {
   type PoliticaIbscbs,
 } from "./resolver-politica-ibscbs";
 import { resolverCamposIcmsItemGeranet } from "./resolver-icms-geranet";
+import {
+  calcularItem,
+  type CalculoItem,
+  type TributacaoCalculo,
+} from "@/lib/fiscal/motor-tributario/calculo/calcular-item";
+import { camposGeranetDoCalculo } from "@/lib/fiscal/motor-tributario/calculo/campos-geranet";
+import {
+  montarCamposReformaItem,
+  type CamposReformaItem,
+  type ConfiguracaoReformaItem,
+} from "@/lib/fiscal/reforma/campos-reforma-item";
+import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
 
 export type OperacaoFiscal =
   | "interna"
@@ -92,6 +105,17 @@ export type GrupoFiscalGeranetFonte = {
   ipiCst?: string | null;
   ipiAliquota?: number | string | null;
   ipiEnquadramento?: string | null;
+
+  /**
+   * Parâmetros de cálculo e da Reforma vindos do snapshot ou da matriz
+   * tributária da empresa (ICMS, ST, FCP, desoneração, crédito do Simples,
+   * cBenef, cAtivSN, gTribSN etc.). Ausente: só o que o grupo define.
+   */
+  tributacaoMotor?: (TributacaoCalculo &
+    ConfiguracaoReformaItem & {
+      icms_codigo_beneficio?: string | null;
+      informacao_adicional?: string | null;
+    }) | null;
 };
 
 export type MontarItemGeranetInput = {
@@ -127,6 +151,15 @@ export type MontarItemGeranetInput = {
    * Em produção este parâmetro não força nada.
    */
   forcarIbscbsHomologacao?: boolean;
+
+  /** Destino: padrão interna; "exterior" quando a UF do destinatário é EX. */
+  operacaoDestino?: "interna" | "interestadual" | "exterior";
+  /** indFinal = 1. Padrão: true (NFC-e e venda a consumidor). */
+  consumidorFinal?: boolean;
+  /** indIEDest = 1. Padrão: false. */
+  destinatarioContribuinte?: boolean;
+  /** emit/tpRegimeIBSCBS da empresa (NT 2026.005), quando aplicável. */
+  tpRegimeIbscbs?: string | null;
 };
 
 type CamposIbscbsGeranet = {
@@ -182,22 +215,24 @@ export type ItemGeranet = {
   icmsCst?: string;
   icmsCsosn?: string;
 
-  pisCst: string;
-  pisAliquota: string;
+  pisCst?: string;
+  pisAliquota?: string;
 
-  cofinsCst: string;
-  cofinsAliquota: string;
+  cofinsCst?: string;
+  cofinsAliquota?: string;
 
   federaisRetido: "nao";
   aliquotaInss: string;
   aliquotaIrrf: string;
   aliquotaCsll: string;
   } & Partial<CamposIbscbsGeranet> &
+  Omit<CamposReformaItem, keyof CamposIbscbsGeranet> &
+  Partial<Record<import("@/lib/fiscal/motor-tributario/calculo/campos-geranet").CampoGeranetCalculado, string>> &
   Partial<{
+    codigoBeneficio: string;
     ipiCst: string;
     ipiEnquadramento: string;
     ipiAliquota: string;
-    ipiManual: "0";
     documentoFiscalReferenciado: {
       chaveAcesso: string;
       numeroItem: number;
@@ -225,6 +260,9 @@ export type TotaisItemGeranet = {
 export type ResultadoItemGeranet = {
   item: ItemGeranet;
   politicaIbscbs: PoliticaIbscbs;
+  /** Cálculo tributário do item (decimal exato), para totais, simulador e snapshot. */
+  calculo: CalculoItem;
+  avisos: string[];
   valorBrutoItem: number;
   valorLiquidoFiscal: number;
 };
@@ -395,130 +433,6 @@ function obrigatorio(
   return texto;
 }
 
-function montarCamposIbscbs(
-  grupo: GrupoFiscalGeranetFonte
-): CamposIbscbsGeranet {
-  const cstIbscbs = obrigatorio(
-    grupo.cstIbscbs,
-    "CST IBS/CBS"
-  );
-
-  const cClassTribIbscbs =
-    obrigatorio(
-      grupo.classificacaoIbscbs,
-      "cClassTrib IBS/CBS"
-    );
-
-  if (!/^\d{3}$/.test(cstIbscbs)) {
-    throw new Error(
-      "CST IBS/CBS deve possuir 3 dígitos."
-    );
-  }
-
-  if (
-    !/^\d{6}$/.test(
-      cClassTribIbscbs
-    )
-  ) {
-    throw new Error(
-      "cClassTrib deve possuir 6 dígitos."
-    );
-  }
-
-  if (grupo.ibscbsManual) {
-    throw new Error(
-      "O fluxo padrão usa ibscbs_manual = false."
-    );
-  }
-
-  const aliquotaIbsUf = numero(
-    grupo.aliquotaIbsUf,
-    "Alíquota IBS UF"
-  );
-
-  const aliquotaIbsMun = numero(
-    grupo.aliquotaIbsMunicipio,
-    "Alíquota IBS Município"
-  );
-
-  const aliquotaCbs = numero(
-    grupo.aliquotaCbs,
-    "Alíquota CBS"
-  );
-
-  const reducaoIbsUf = numero(
-    grupo.percentualReducaoIbsUf,
-    "Redução IBS UF"
-  );
-
-  const reducaoIbsMun = numero(
-    grupo
-      .percentualReducaoIbsMunicipio,
-    "Redução IBS Município"
-  );
-
-  const reducaoCbs = numero(
-    grupo.percentualReducaoCbs,
-    "Redução CBS"
-  );
-
-  validarPercentual(
-    aliquotaIbsUf,
-    "Alíquota IBS UF"
-  );
-
-  validarPercentual(
-    aliquotaIbsMun,
-    "Alíquota IBS Município"
-  );
-
-  validarPercentual(
-    aliquotaCbs,
-    "Alíquota CBS"
-  );
-
-  validarPercentual(
-    reducaoIbsUf,
-    "Redução IBS UF"
-  );
-
-  validarPercentual(
-    reducaoIbsMun,
-    "Redução IBS Município"
-  );
-
-  validarPercentual(
-    reducaoCbs,
-    "Redução CBS"
-  );
-
-  return {
-    cstIbscbs,
-    cClassTribIbscbs,
-
-    aliquotaIbsUf:
-      aliquotaIbsUf.toFixed(4),
-
-    percentualReducaoIbsUf:
-      reducaoIbsUf.toFixed(2),
-
-    percentualReducaoIbsMun:
-      reducaoIbsMun.toFixed(2),
-
-    aliquotaIbsMun:
-      aliquotaIbsMun.toFixed(4),
-
-    percentualReducaoCbs:
-      reducaoCbs.toFixed(2),
-
-    aliquotaCbs:
-      aliquotaCbs.toFixed(4),
-
-    // Geranet calcula base/valores.
-    ibscbsManual: "0",
-  };
-}
-
 export function montarItemGeranet(
   input: MontarItemGeranetInput
 ): ResultadoItemGeranet {
@@ -536,6 +450,8 @@ export function montarItemGeranet(
       forcarIbscbsHomologacao:
         input
           .forcarIbscbsHomologacao,
+
+      modelo: input.modelo,
     });
 
   const quantidade = numero(
@@ -672,22 +588,43 @@ export function montarItemGeranet(
     codigoIcms: input.grupo.icmsCstCsosn,
   });
 
-  const pisCst = obrigatorio(
-    input.grupo.pisCst,
-    "CST PIS"
-  );
+  // A partir de 2027 o CST vazio omite o grupo (contrato Geranet).
+  const pisCofinsOmissivel = pisCofinsOmissivelNaData(input.dataEmissao);
+  const pisCst = pisCofinsOmissivel && !String(input.grupo.pisCst ?? "").trim()
+    ? ""
+    : obrigatorio(input.grupo.pisCst, "CST PIS");
 
-  const cofinsCst = obrigatorio(
-    input.grupo.cofinsCst,
-    "CST COFINS"
-  );
+  const cofinsCst = pisCofinsOmissivel && !String(input.grupo.cofinsCst ?? "").trim()
+    ? ""
+    : obrigatorio(input.grupo.cofinsCst, "CST COFINS");
 
-  const camposIbscbs =
-    politicaIbscbs.incluirIbscbs
-      ? montarCamposIbscbs(
-          input.grupo
-        )
-      : {};
+  const motor = input.grupo.tributacaoMotor ?? {};
+
+  // IBS/CBS, gTribSN e cAtivSN: a Geranet calcula valores a partir das
+  // alíquotas; aqui só códigos e alíquotas configurados (sem zero genérico).
+  const reforma = montarCamposReformaItem({
+    crt: input.codigoRegimeTributario,
+    incluirIbscbs: politicaIbscbs.incluirIbscbs,
+    tpRegimeIbscbs: input.tpRegimeIbscbs,
+    config: {
+      cst_ibscbs: input.grupo.cstIbscbs,
+      classificacao_ibscbs: input.grupo.classificacaoIbscbs,
+      aliquota_ibs_uf: input.grupo.aliquotaIbsUf,
+      aliquota_ibs_municipio: input.grupo.aliquotaIbsMunicipio,
+      aliquota_cbs: input.grupo.aliquotaCbs,
+      percentual_reducao_ibs_uf: input.grupo.percentualReducaoIbsUf,
+      percentual_reducao_ibs_municipio: input.grupo.percentualReducaoIbsMunicipio,
+      percentual_reducao_cbs: input.grupo.percentualReducaoCbs,
+      ibscbs_manual: input.grupo.ibscbsManual,
+      ...motor,
+    },
+  });
+
+  if (reforma.erros.length > 0) {
+    throw new Error(reforma.erros.join(" "));
+  }
+
+  const camposIbscbs = reforma.campos;
 
   const camposIpi = resolverIpiGeranet({
     modelo: input.modelo,
@@ -699,6 +636,45 @@ export function montarItemGeranet(
       ipiEnquadramento: input.grupo.ipiEnquadramento,
     },
   });
+
+  // Cálculo tributário (decimal exato). ICMS, ST, FCP, crédito do Simples,
+  // PIS, COFINS e IPI: a Geranet usa os valores informados e não os calcula.
+  const ipiDestacado = "ipiAliquota" in camposIpi;
+  const calculo = calcularItem({
+    crt: input.codigoRegimeTributario,
+    modelo: input.modelo,
+    operacao:
+      input.operacaoDestino ??
+      (input.operacao === "interestadual" ? "interestadual" : "interna"),
+    consumidorFinal: input.consumidorFinal ?? true,
+    destinatarioContribuinte: input.destinatarioContribuinte ?? false,
+    quantidade,
+    valorUnitario,
+    desconto,
+    frete,
+    seguro,
+    outro,
+    ipiDestacado,
+    pisCofinsOmissivel,
+    tributacao: {
+      ...motor,
+      icms_cst_csosn: input.grupo.icmsCstCsosn,
+      pis_cst: input.grupo.pisCst,
+      pis_aliquota: input.grupo.pisAliquota,
+      cofins_cst: input.grupo.cofinsCst,
+      cofins_aliquota: input.grupo.cofinsAliquota,
+      ipi_cst: input.grupo.ipiCst,
+      ipi_aliquota: input.grupo.ipiAliquota,
+    },
+  });
+
+  if (!calculo.ok) {
+    throw new Error(calculo.erros.join(" "));
+  }
+
+  const camposCalculados = camposGeranetDoCalculo(calculo);
+  const codigoBeneficio = String(motor.icms_codigo_beneficio ?? "").trim();
+  const informacaoAdicionalRegra = String(motor.informacao_adicional ?? "").trim();
 
   const codigoBarras =
     input.produto.codigoBarras
@@ -743,7 +719,7 @@ export function montarItemGeranet(
 
     informacaoAdicional:
       input.informacaoAdicional
-        ?.trim() ?? "",
+        ?.trim() || informacaoAdicionalRegra,
 
     ncmProduto: ncm,
     cest,
@@ -752,10 +728,10 @@ export function montarItemGeranet(
       input.produto.tipoItem
         ?.trim() || "00",
 
-    // Padrão NF-e/NFC-e para
-    // produto sem GTIN.
+    // Só GTIN válido vai no cEAN/cEANTrib;
+    // código interno ou inválido sai como "SEM GTIN".
     eanProduto:
-      codigoBarras || "SEM GTIN",
+      gtinParaNotaFiscal(codigoBarras),
 
     codigoProduto:
       obrigatorio(
@@ -781,25 +757,18 @@ export function montarItemGeranet(
     origemProduto,
     ...camposIcms,
 
-    pisCst,
+    ...(pisCst
+      ? { pisCst, pisAliquota: decimal(input.grupo.pisAliquota, 4, "Alíquota PIS") }
+      : {}),
 
-    pisAliquota: decimal(
-      input.grupo.pisAliquota,
-      4,
-      "Alíquota PIS"
-    ),
-
-    cofinsCst,
-
-    cofinsAliquota: decimal(
-      input.grupo
-        .cofinsAliquota,
-      4,
-      "Alíquota COFINS"
-    ),
+    ...(cofinsCst
+      ? { cofinsCst, cofinsAliquota: decimal(input.grupo.cofinsAliquota, 4, "Alíquota COFINS") }
+      : {}),
 
     ...camposIbscbs,
     ...camposIpi,
+    ...camposCalculados,
+    ...(codigoBeneficio ? { codigoBeneficio } : {}),
 
     federaisRetido: "nao",
     aliquotaInss: "0.0000",
@@ -810,6 +779,11 @@ export function montarItemGeranet(
   return {
     item,
     politicaIbscbs,
+    calculo,
+    avisos: [
+      ...reforma.avisos,
+      ...(politicaIbscbs.alerta ? [politicaIbscbs.alerta] : []),
+    ],
     valorBrutoItem,
     valorLiquidoFiscal,
   };

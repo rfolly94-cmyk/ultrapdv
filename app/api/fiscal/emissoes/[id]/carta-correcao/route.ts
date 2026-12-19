@@ -239,7 +239,8 @@ export async function POST(
           chave_acesso,
           protocolo,
           cstat,
-          cancelada_at
+          cancelada_at,
+          xml_hex
         `)
         .eq(
           "empresa_id",
@@ -742,8 +743,15 @@ export async function POST(
     // ========================================================
     // 6. Geranet
     // ========================================================
+    // Contrato Geranet (revisado em 19/12/2026): o DACCE só é gerado com o
+    // XML autorizado em xmlNfe (texto ou hexadecimal). Vai só na chamada,
+    // nunca no payload_resumo persistido.
+    const xmlNfeAutorizado = String(
+      (emissao as { xml_hex?: string | null }).xml_hex ?? ""
+    ).trim();
     const payloadGeranet = {
       ...payloadResumo,
+      ...(xmlNfeAutorizado ? { xmlNfe: xmlNfeAutorizado } : {}),
       certificadoDigital:
         certificado,
       senhaCertificadoDigital:

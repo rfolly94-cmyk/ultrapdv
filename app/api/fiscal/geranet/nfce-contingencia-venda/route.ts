@@ -91,6 +91,15 @@ import {
   validarPagamentosEletronicosParaEmissao,
 } from "@/lib/fiscal/validar-pagamentos-eletronicos";
 import { filtrarPagamentosFinanceiros } from "@/lib/vendas/pagamentos-financeiros";
+import {
+  aplicarMotorTributarioNaEmissao,
+  dataLocalDaEmissao,
+} from "@/lib/fiscal/motor-tributario/aplicar-emissao";
+import {
+  carregarRegrasMatrizEmpresa,
+  carregarTpRegimeIbscbsEmpresa,
+} from "@/lib/fiscal/motor-tributario/carregar-regras";
+import type { ContextoOperacaoFiscal } from "@/lib/fiscal/motor-tributario/tipos";
 
 type Body = {
   confirmar?: string;
@@ -1213,7 +1222,7 @@ export async function POST(
       !/^[A-Z]{2}$/.test(
         uf
       ) ||
-      ![1, 2, 3].includes(
+      ![1, 2, 3, 4].includes(
         crt
       )
     ) {
@@ -1452,6 +1461,42 @@ export async function POST(
       crt as
         CodigoRegimeTributario;
 
+    // Motor tributário (matriz + cálculo): o mesmo núcleo da emissão normal.
+    let regrasMatriz: Awaited<ReturnType<typeof carregarRegrasMatrizEmpresa>>;
+    let tpRegimeIbscbs: string | null;
+    let contextoMotor: ContextoOperacaoFiscal;
+    try {
+      [regrasMatriz, tpRegimeIbscbs] = await Promise.all([
+        carregarRegrasMatrizEmpresa(
+          supabase as unknown as Parameters<typeof carregarRegrasMatrizEmpresa>[0],
+          empresaId
+        ),
+        carregarTpRegimeIbscbsEmpresa(
+          supabase as unknown as Parameters<typeof carregarTpRegimeIbscbsEmpresa>[0],
+          empresaId
+        ),
+      ]);
+      contextoMotor = {
+        empresaId,
+        crt: codigoRegimeTributario,
+        ufEmitente: uf,
+        modelo: "65",
+        tipoNota: "1",
+        finalidade: "1",
+        dataEmissao: dataLocalDaEmissao(dataHoraFiscal),
+        ambiente,
+        tpRegimeIbscbs,
+        destinatario: { uf, consumidorFinal: true, indicadorIe: "9" },
+      };
+    } catch (errorMotor) {
+      return erro(
+        errorMotor instanceof Error
+          ? errorMotor.message
+          : "Não foi possível carregar a tributação da empresa.",
+        500
+      );
+    }
+
     const itensFiscais: ItemGeranet[] = [];
 
     const snapshots:
@@ -1560,10 +1605,29 @@ export async function POST(
         return erro(tributacao.mensagem);
       }
 
+      const motorItem = aplicarMotorTributarioNaEmissao({
+        contexto: contextoMotor,
+        regras: regrasMatriz.regras,
+        item: {
+          indice: indice + 1,
+          produtoId: itemVenda.produto_id,
+          descricao: itemVenda.produto_nome,
+          snapshot: tributacao.valor.snapshot,
+          quantidade: numero(itemVenda.quantidade),
+          valorUnitario: numero(itemVenda.valor_unitario),
+          desconto:
+            descontosFiscais.get(itemVenda.id) ??
+            numero(itemVenda.desconto),
+        },
+      });
+      if (!motorItem.ok) {
+        return erro(motorItem.mensagem);
+      }
+
       const ncm = tributacao.valor.ncm;
       const cest = tributacao.valor.cest;
       const origemProduto = tributacao.valor.origemProduto;
-      const cfop = tributacao.valor.cfop;
+      const cfop = motorItem.cfop || tributacao.valor.cfop;
       const icms = tributacao.valor.icms;
       const pis = tributacao.valor.pis;
       const cofins = tributacao.valor.cofins;
@@ -1604,7 +1668,9 @@ export async function POST(
             origemProduto,
           },
 
-          grupo: tributacao.valor.grupoGeranet,
+          // Base (tributacao.valor.grupoGeranet) + matriz, resolvida pelo motor.
+          grupo: motorItem.grupo,
+          tpRegimeIbscbs,
 
           modelo: "65",
           perfilIpi: null,
@@ -2033,6 +2099,7 @@ export async function POST(
                 .tipo_atividade
             ) ||
             "3",
+          tpRegimeIbscbs,
           informacaoComplementar:
             fiscal
               .informacao_complementar_padrao,

@@ -41,6 +41,7 @@ import {
   rotuloStatusOperacaoFiscal,
 } from "@/lib/fiscal/operacoes/status-operacao";
 import type { PoliticaCancelamentoPublica } from "@/lib/fiscal/politica-cancelamento";
+import { postarEmissaoFiscal } from "@/lib/fiscal/emitir-com-revalidacao";
 
 const moeda = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -208,15 +209,10 @@ export function OperacaoFiscalEditor({
     if (emitindo.current || pending) return;
     emitindo.current = true;
     startTransition(async () => {
-      const resposta = await fetch("/api/fiscal/geranet/nfe-emitir-operacao", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": operacao.id,
-        },
-        body: JSON.stringify({ operacao_id: operacao.id }),
+      const { response: resposta, dados } = await postarEmissaoFiscal("/api/fiscal/geranet/nfe-emitir-operacao", {
+        idempotencia: operacao.id,
+        corpo: { operacao_id: operacao.id },
       });
-      const dados = await resposta.json().catch(() => ({}));
       if (!resposta.ok || dados.ok === false) {
         setErro(String(dados.erro ?? "Falha ao emitir a NF-e."));
         setPendencias(Array.isArray(dados.pendencias) ? dados.pendencias : []);

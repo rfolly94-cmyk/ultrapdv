@@ -24,6 +24,8 @@ type Resposta = {
   numero?: string;
   serie?: number;
   cstat?: string | null;
+  revalidacaoTributariaNecessaria?: boolean;
+  diferencas?: string[];
 };
 
 export function EmitirNfceVendaButton({
@@ -74,7 +76,11 @@ export function EmitirNfceVendaButton({
     setMensagem(null);
     setSucesso(false);
 
+    // A tributação congelada na primeira tentativa mudou: o servidor bloqueia
+    // (409) até o operador confirmar explicitamente a revalidação.
+    let revalidarTributacao = false;
     try {
+      for (;;) {
       const response =
         await fetch(
           "/api/fiscal/geranet/nfce-emitir-venda",
@@ -95,6 +101,9 @@ export function EmitirNfceVendaButton({
                     : "EMITIR_NFCE_VENDA_HOMOLOGACAO",
                 venda_id:
                   vendaId,
+                ...(revalidarTributacao
+                  ? { revalidar_tributacao: true }
+                  : {}),
                 ...(serie
                   ? {
                       serie,
@@ -107,6 +116,24 @@ export function EmitirNfceVendaButton({
       const data =
         (await response.json()) as
           Resposta;
+
+      if (
+        response.status === 409 &&
+        data.revalidacaoTributariaNecessaria === true &&
+        !revalidarTributacao
+      ) {
+        const diferencas = (data.diferencas ?? []).slice(0, 8).join("\n• ");
+        const confirmouRevalidacao = window.confirm(
+          `A tributação desta venda mudou desde a primeira tentativa de emissão:\n\n• ${diferencas}\n\nConfira o cadastro fiscal. Emitir com a tributação atual?`
+        );
+        if (!confirmouRevalidacao) {
+          setMensagem(data.erro ?? "Emissão não realizada: revalidação da tributação pendente.");
+          router.refresh();
+          return;
+        }
+        revalidarTributacao = true;
+        continue;
+      }
 
       if (
         !response.ok ||
@@ -135,6 +162,8 @@ export function EmitirNfceVendaButton({
       );
 
       router.refresh();
+      return;
+      }
     } catch (error) {
       setMensagem(
         error instanceof Error

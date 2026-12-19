@@ -41,6 +41,8 @@ import { montarPayloadNfeOperacaoPreparada } from "@/lib/fiscal/nfe55/payload-nf
 import { argsNumeroManualReservaNfe } from "@/lib/fiscal/nfe55/cabecalho-fiscal";
 import { assertIdentidadeFiscalNfe } from "@/lib/fiscal/operacoes/resolver-natureza";
 import { operacaoPodeEmitir } from "@/lib/fiscal/operacoes/status-operacao";
+import { montarDecisaoFiscal } from "@/lib/fiscal/motor-tributario/decisao-fiscal";
+import { registrarDecisaoFiscal } from "@/lib/fiscal/motor-tributario/persistir-decisao";
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status });
@@ -113,6 +115,8 @@ export async function POST(request: NextRequest) {
     const empresaId = String(vinculo.empresa_id);
     const body = (await request.json().catch(() => ({}))) as {
       operacao_id?: string;
+      /** Confirma a revalidação quando a tributação mudou entre tentativas. */
+      revalidar_tributacao?: boolean;
     };
     const operacaoId = texto(body.operacao_id);
     if (!operacaoId) {
@@ -213,6 +217,25 @@ export async function POST(request: NextRequest) {
           podeRetransmitir: false,
         }
       );
+    }
+
+    // Decisão fiscal congelada por documento; mudança exige revalidação.
+    const registroDecisao = await registrarDecisaoFiscal(
+      admin as unknown as Parameters<typeof registrarDecisaoFiscal>[0],
+      {
+        empresaId,
+        chaveDocumento: chaveIdempotencia,
+        modelo: "55",
+        decisao: montarDecisaoFiscal(preparado.contextoMotor, preparado.resultadosMotor),
+        usuarioId: String(claimsData.claims.sub),
+        revalidacaoConfirmada: body.revalidar_tributacao === true,
+      }
+    );
+    if (!registroDecisao.ok) {
+      return erro(registroDecisao.mensagem, 409, {
+        revalidacaoTributariaNecessaria: true,
+        diferencas: registroDecisao.diferencas,
+      });
     }
 
     const { data: reservaData, error: reservaError } = await admin.rpc(

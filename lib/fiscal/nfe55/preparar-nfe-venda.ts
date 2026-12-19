@@ -19,6 +19,19 @@ import {
 } from "@/lib/fiscal/snapshot-tributario-venda";
 import { mensagemEmissaoItemAvulsoSemFiscal } from "@/lib/pdv/item-avulso";
 import {
+  aplicarMotorTributarioNaEmissao,
+  dataLocalDaEmissao,
+} from "@/lib/fiscal/motor-tributario/aplicar-emissao";
+import {
+  carregarRegrasMatrizEmpresa,
+  carregarTpRegimeIbscbsEmpresa,
+} from "@/lib/fiscal/motor-tributario/carregar-regras";
+import type {
+  ContextoOperacaoFiscal,
+  Crt,
+  ResultadoItemTributacao,
+} from "@/lib/fiscal/motor-tributario/tipos";
+import {
   DistribuicaoDescontoFiscalError,
   conferirSomaItensFiscaisComVenda,
   distribuirDescontoItens,
@@ -1172,7 +1185,7 @@ export async function prepararNfeVenda(input: {
     }
 
     if (
-      ![1, 2, 3].includes(
+      ![1, 2, 3, 4].includes(
         crt
       )
     ) {
@@ -1637,6 +1650,52 @@ export async function prepararNfeVenda(input: {
           : "Não foi possível ratear o desconto fiscal da venda. Nenhum número foi reservado."
       );
     }
+    // Motor tributário (matriz + cálculo), com o destinatário e a natureza
+    // desta NF-e, antes de reservar numeração.
+    let regrasMatriz: Awaited<ReturnType<typeof carregarRegrasMatrizEmpresa>>;
+    let tpRegimeIbscbs: string | null;
+    let contextoMotor: ContextoOperacaoFiscal;
+    try {
+      [regrasMatriz, tpRegimeIbscbs] = await Promise.all([
+        carregarRegrasMatrizEmpresa(
+          supabase as unknown as Parameters<typeof carregarRegrasMatrizEmpresa>[0],
+          empresaId
+        ),
+        carregarTpRegimeIbscbsEmpresa(
+          supabase as unknown as Parameters<typeof carregarTpRegimeIbscbsEmpresa>[0],
+          empresaId
+        ),
+      ]);
+      const perfilIpiMotor = parsePerfilIpi(fiscal.perfil_ipi);
+      contextoMotor = {
+        empresaId,
+        crt: crt as Crt,
+        ufEmitente,
+        modelo: "55",
+        tipoNota: "1",
+        finalidade: "1",
+        naturezaOperacaoId: natureza.id ? String(natureza.id) : null,
+        dataEmissao: dataLocalDaEmissao(dataHoraFiscal),
+        ambiente,
+        tpRegimeIbscbs,
+        ipiIndustrial:
+          perfilIpiMotor === "INDUSTRIAL" ||
+          perfilIpiMotor === "EQUIPARADO_INDUSTRIAL",
+        destinatario: {
+          uf: clienteUf,
+          indicadorIe,
+          consumidorFinal: consumidorFinal === "1",
+        },
+      };
+    } catch (errorMotor) {
+      return falha(
+        errorMotor instanceof Error
+          ? errorMotor.message
+          : "Não foi possível carregar a tributação da empresa."
+      );
+    }
+    const resultadosMotor: ResultadoItemTributacao[] = [];
+
     const itensBaseVenda = itensVenda.map((item) => ({
       id: item.id,
       baseCentavos: valorBrutoItemEmCentavos({
@@ -1797,6 +1856,38 @@ export async function prepararNfeVenda(input: {
         );
       }
 
+      // O CFOP efetivo (snapshot ou regra de CFOP da natureza) é a base;
+      // a matriz pode sobrescrevê-lo com regra mais específica.
+      const motorItem = aplicarMotorTributarioNaEmissao({
+        contexto: contextoMotor,
+        regras: regrasMatriz.regras,
+        item: {
+          indice: indice + 1,
+          produtoId: itemVenda.produto_id,
+          descricao: itemVenda.produto_nome,
+          snapshot: {
+            ...tributacao.valor.snapshot,
+            cfop,
+            cfop_interno: cfop,
+            cfop_interestadual: cfop,
+          },
+          quantidade: numero(itemVenda.quantidade),
+          valorUnitario: numero(itemVenda.valor_unitario),
+          desconto:
+            descontosFiscais.get(itemVenda.id) ??
+            numero(itemVenda.desconto),
+          frete: fretesPorItem.get(itemVenda.id) ?? 0,
+          seguro: segurosPorItem.get(itemVenda.id) ?? 0,
+          outro: outrosPorItem.get(itemVenda.id) ?? 0,
+        },
+      });
+      if (!motorItem.ok) {
+        return falha(motorItem.mensagem);
+      }
+      resultadosMotor.push(motorItem.resultado);
+      grupoGeranet = motorItem.grupo;
+      cfop = motorItem.cfop;
+
       const ncm = tributacao.valor.ncm;
       const cest = tributacao.valor.cest;
       const origemProduto = tributacao.valor.origemProduto;
@@ -1841,6 +1932,9 @@ export async function prepararNfeVenda(input: {
           },
 
           grupo: grupoGeranet,
+          tpRegimeIbscbs,
+          consumidorFinal: consumidorFinal === "1",
+          destinatarioContribuinte: indicadorIe === "1",
 
           modelo: "55",
           perfilIpi: parsePerfilIpi(
@@ -1975,6 +2069,9 @@ export async function prepararNfeVenda(input: {
 
     return {
       ok: true as const,
+      contextoMotor,
+      resultadosMotor,
+      tpRegimeIbscbs: contextoMotor.tpRegimeIbscbs ?? null,
       empresaId,
       venda,
       cliente,

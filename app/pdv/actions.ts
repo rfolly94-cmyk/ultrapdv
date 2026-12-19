@@ -54,6 +54,11 @@ import {
 } from "@/lib/fiscal/destinatario/resolver-destinatario-fiscal";
 import { mesclarSnapshotOperacao } from "@/lib/fiscal/nfe55/pagamentos-rascunho";
 import {
+  mensagemBloqueioFiscalCobranca,
+  normalizarItensPreValidacao,
+  preValidarCarrinhoPdvNoServidor,
+} from "@/lib/fiscal/motor-tributario/pre-validar-carrinho-servidor";
+import {
   criarCronometroFinalizacao,
   lerCorrelacaoFinalizacao,
 } from "@/lib/pdv/desempenho/cronometro-finalizacao";
@@ -1210,6 +1215,20 @@ export async function validarVendaPdvAntesDaCobranca(input: {
     !(await bancoRegistraPixMaquininha(supabase))
   ) {
     return { ok: false, erro: MENSAGEM_PIX_MAQUININHA_SEM_REGISTRO };
+  }
+
+  // Pré-validação fiscal: com NFC-e automática, erro impeditivo bloqueia a
+  // cobrança (o operador não ignora). Não toca no motor TEF.
+  const fiscal = await preValidarCarrinhoPdvNoServidor(
+    supabase,
+    empresaId,
+    normalizarItensPreValidacao(input.itens)
+  );
+  if (!fiscal.ok) {
+    return {
+      ok: false,
+      erro: "erro" in fiscal ? fiscal.erro : mensagemBloqueioFiscalCobranca(fiscal.impeditivos),
+    };
   }
 
   return estoque;

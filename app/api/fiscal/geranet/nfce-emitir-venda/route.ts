@@ -27,6 +27,20 @@ import {
   type OperacaoFiscal,
 } from "@/lib/fiscal/geranet/montar-item";
 import {
+  aplicarMotorTributarioNaEmissao,
+  dataLocalDaEmissao,
+} from "@/lib/fiscal/motor-tributario/aplicar-emissao";
+import {
+  carregarRegrasMatrizEmpresa,
+  carregarTpRegimeIbscbsEmpresa,
+} from "@/lib/fiscal/motor-tributario/carregar-regras";
+import { montarDecisaoFiscal } from "@/lib/fiscal/motor-tributario/decisao-fiscal";
+import { registrarDecisaoFiscal } from "@/lib/fiscal/motor-tributario/persistir-decisao";
+import type {
+  ContextoOperacaoFiscal,
+  ResultadoItemTributacao,
+} from "@/lib/fiscal/motor-tributario/tipos";
+import {
   resolverTributacaoItemVenda,
   snapshotTributarioItemCompleto,
   vendaTemTributacaoItensCongelada,
@@ -107,6 +121,8 @@ type Body = {
   confirmar?: string;
   venda_id?: string;
   serie?: number | string;
+  /** Confirma a revalidação quando a tributação mudou entre tentativas. */
+  revalidar_tributacao?: boolean;
 };
 
 type PayloadNfceMutavel = {
@@ -924,7 +940,7 @@ export async function POST(
     }
 
     if (
-      ![1, 2, 3].includes(crt)
+      ![1, 2, 3, 4].includes(crt)
     ) {
       return erro(
         "CRT não suportado pelo motor Geranet atual."
@@ -1139,6 +1155,44 @@ export async function POST(
     const operacao:
       OperacaoFiscal = "interna";
 
+    // Motor tributário (matriz da empresa + cálculo), aplicado antes de
+    // reservar numeração. Sem a migration da matriz, segue só a regra base.
+    let regrasMatriz: Awaited<ReturnType<typeof carregarRegrasMatrizEmpresa>>;
+    let tpRegimeIbscbs: string | null;
+    let contextoMotor: ContextoOperacaoFiscal;
+    try {
+      [regrasMatriz, tpRegimeIbscbs] = await Promise.all([
+        carregarRegrasMatrizEmpresa(
+          supabase as unknown as Parameters<typeof carregarRegrasMatrizEmpresa>[0],
+          empresaId
+        ),
+        carregarTpRegimeIbscbsEmpresa(
+          supabase as unknown as Parameters<typeof carregarTpRegimeIbscbsEmpresa>[0],
+          empresaId
+        ),
+      ]);
+      contextoMotor = {
+        empresaId,
+        crt: codigoRegimeTributario,
+        ufEmitente: uf,
+        modelo: "65",
+        tipoNota: "1",
+        finalidade: "1",
+        dataEmissao: dataLocalDaEmissao(dataHoraFiscal),
+        ambiente,
+        tpRegimeIbscbs,
+        destinatario: { uf, consumidorFinal: true, indicadorIe: "9" },
+      };
+    } catch (errorMotor) {
+      return erro(
+        errorMotor instanceof Error
+          ? errorMotor.message
+          : "Não foi possível carregar a tributação da empresa.",
+        500
+      );
+    }
+    const resultadosMotor: ResultadoItemTributacao[] = [];
+
     const itensFiscais: ItemGeranet[] = [];
 
     const snapshots:
@@ -1242,10 +1296,32 @@ export async function POST(
         return erro(tributacao.mensagem);
       }
 
+      const motorItem = aplicarMotorTributarioNaEmissao({
+        contexto: contextoMotor,
+        regras: regrasMatriz.regras,
+        item: {
+          indice: indice + 1,
+          produtoId: itemVenda.produto_id,
+          descricao: itemVenda.produto_nome,
+          snapshot: tributacao.valor.snapshot,
+          quantidade: numero(itemVenda.quantidade),
+          valorUnitario: numero(itemVenda.valor_unitario),
+          desconto:
+            descontosFiscais.get(itemVenda.id) ??
+            numero(itemVenda.desconto),
+        },
+      });
+
+      if (!motorItem.ok) {
+        return erro(motorItem.mensagem);
+      }
+
+      resultadosMotor.push(motorItem.resultado);
+
       const ncm = tributacao.valor.ncm;
       const cest = tributacao.valor.cest;
       const origemProduto = tributacao.valor.origemProduto;
-      const cfop = tributacao.valor.cfop;
+      const cfop = motorItem.cfop || tributacao.valor.cfop;
       const icms = tributacao.valor.icms;
       const pis = tributacao.valor.pis;
       const cofins = tributacao.valor.cofins;
@@ -1277,7 +1353,9 @@ export async function POST(
           origemProduto,
         },
 
-        grupo: tributacao.valor.grupoGeranet,
+        // Base (tributacao.valor.grupoGeranet) + matriz, resolvida pelo motor.
+        grupo: motorItem.grupo,
+        tpRegimeIbscbs,
 
         modelo: "65",
         perfilIpi: null,
@@ -1405,6 +1483,26 @@ export async function POST(
         status: bloqueioRascunho.emissao.status,
         podeConsultarNovamente: true,
         podeRetransmitir: false,
+      });
+    }
+
+    // Decisão fiscal congelada por documento (chave = venda). Mudança na
+    // tributação entre tentativas exige revalidação explícita e é registrada.
+    const registroDecisao = await registrarDecisaoFiscal(
+      admin as unknown as Parameters<typeof registrarDecisaoFiscal>[0],
+      {
+        empresaId,
+        chaveDocumento: vendaId,
+        modelo: "65",
+        decisao: montarDecisaoFiscal(contextoMotor, resultadosMotor),
+        usuarioId: String(claimsData.claims.sub),
+        revalidacaoConfirmada: body.revalidar_tributacao === true,
+      }
+    );
+    if (!registroDecisao.ok) {
+      return erro(registroDecisao.mensagem, 409, {
+        revalidacaoTributariaNecessaria: true,
+        diferencas: registroDecisao.diferencas,
       });
     }
 
@@ -1687,6 +1785,7 @@ export async function POST(
             texto(
               fiscal.tipo_atividade
             ) || "3",
+          tpRegimeIbscbs,
           informacaoComplementar:
             fiscal.informacao_complementar_padrao,
         },

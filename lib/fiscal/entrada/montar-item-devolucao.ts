@@ -1,3 +1,4 @@
+import { gtinParaNotaFiscal } from "@/lib/fiscal/gtin";
 import {
   impostoXmlDoSnapshot,
   parseTributosOriginaisNfe,
@@ -166,7 +167,7 @@ export function montarItemDevolucaoFornecedor(params: {
     ncmProduto: ncm,
     cest: cest.length === 7 ? cest : "",
     tipoItem: "00",
-    eanProduto: somenteDigitos(params.ean) || "SEM GTIN",
+    eanProduto: gtinParaNotaFiscal(params.ean),
     codigoProduto: texto(params.codigo),
     nomeProduto: texto(params.descricao),
     cfop,
@@ -209,7 +210,6 @@ export function montarItemDevolucaoFornecedor(params: {
   if (tributos.ipiCst) {
     item.ipiCst = tributos.ipiCst;
     item.ipiEnquadramento = tributos.ipiEnquadramento || "999";
-    item.ipiManual = "0";
     if (tributos.ipiAliquota > 0) {
       item.ipiAliquota = decimal(tributos.ipiAliquota, 4);
     }

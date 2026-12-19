@@ -19,6 +19,7 @@ import {
   podeImprimirAutomaticamente,
 } from "@/lib/impressao/regras";
 import { useRecursoLiberado } from "@/lib/plataforma/entitlements/contexto-ui";
+import { postarEmissaoFiscal } from "@/lib/fiscal/emitir-com-revalidacao";
 
 type Props = {
   vendaId: string;
@@ -90,39 +91,21 @@ export function EmitirNfeVendaButton({
     setSucesso(false);
 
     try {
-      const response =
-        await fetch(
-          "/api/fiscal/geranet/nfe-emitir-venda",
-          {
-            method:
-              "POST",
-            headers: {
-              "Content-Type":
-                "application/json",
-              "Idempotency-Key":
-                vendaId,
-            },
-            body:
-              JSON.stringify({
-                confirmar:
-                  ambiente === 1
-                    ? "EMITIR_NFE55_VENDA_PRODUCAO"
-                    : "EMITIR_NFE55_VENDA_HOMOLOGACAO",
-                venda_id:
-                  vendaId,
-                ...(serie
-                  ? {
-                      serie,
-                    }
-                  : {}),
-              }),
-          }
-        );
-
-      const data =
-        (
-          await response.json()
-        ) as Resposta;
+      const { response, dados } = await postarEmissaoFiscal(
+        "/api/fiscal/geranet/nfe-emitir-venda",
+        {
+          idempotencia: vendaId,
+          corpo: {
+            confirmar:
+              ambiente === 1
+                ? "EMITIR_NFE55_VENDA_PRODUCAO"
+                : "EMITIR_NFE55_VENDA_HOMOLOGACAO",
+            venda_id: vendaId,
+            ...(serie ? { serie } : {}),
+          },
+        }
+      );
+      const data = dados as Resposta;
 
       if (
         !response.ok ||

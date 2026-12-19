@@ -260,6 +260,13 @@ export function grupoGeranetDoSnapshotTributario(
     percentualReducaoIbsMunicipio: snap.percentual_reducao_ibs_municipio,
     percentualReducaoCbs: snap.percentual_reducao_cbs,
     ibscbsManual: snap.ibscbs_manual,
+    // Parâmetros de cálculo congelados na venda (ICMS próprio e FCP).
+    tributacaoMotor: {
+      icms_aliquota: snap.icms_aliquota,
+      icms_modalidade_bc: snap.icms_modalidade_bc,
+      icms_percentual_reducao_bc: snap.icms_percentual_reducao_bc,
+      fcp_aliquota: snap.fcp_aliquota,
+    },
     ...camposIpiDoGrupo({
       ipi_aplicavel: snap.ipi_aplicavel,
       ipi_cst: snap.ipi_cst,

@@ -38,6 +38,8 @@ function texto(valor: unknown) {
 
 export type PreparadaParaPayloadNfeVenda = {
   empresaId: string;
+  /** nfe.empresa.tpRegimeIBSCBS; nulo = omitido. */
+  tpRegimeIbscbs?: string | null;
   empresa: {
     cnpj: unknown;
     razao_social: unknown;
@@ -216,6 +218,7 @@ export function montarPayloadNfeVendaPreparada(input: {
       cep: p.fiscal.cep as string,
       codigoRegimeTributario: p.crt,
       tipoAtividade: (p.fiscal.tipo_atividade ?? "3") as string,
+      tpRegimeIbscbs: p.tpRegimeIbscbs ?? null,
       informacaoComplementar: p.fiscal
         .informacao_complementar_padrao as string | null,
     },

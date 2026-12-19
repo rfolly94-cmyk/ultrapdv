@@ -18,6 +18,7 @@ import {
   FiscalCodeSelect,
 } from "./fiscal-code-select";
 import { CampoValor } from "@/components/ui/campo-valor";
+import { avaliarSuporteIcms } from "@/lib/fiscal/motor/suporte-icms";
 
 import {
   IbsCbsSelect,
@@ -168,7 +169,7 @@ export function GrupoFiscalForm({
   const [ipiAplicavel, setIpiAplicavel] =
     useState(Boolean(grupo?.ipi_aplicavel));
 
-  const opcoesIcms =
+  const opcoesIcmsBase =
     tipoIcms === "CSOSN"
       ? CSOSN
       : tipoIcms === "CST"
@@ -185,6 +186,17 @@ export function GrupoFiscalForm({
                 `CST - ${item.descricao}`,
             })),
           ];
+
+  // Códigos cujo cálculo de ICMS ainda não existe no UltraPDV (bloqueio
+  // temporário da Fase 0): continuam visíveis, mas sinalizados.
+  const opcoesIcms = opcoesIcmsBase.map((item) =>
+    avaliarSuporteIcms(item.codigo).suportado
+      ? item
+      : {
+          ...item,
+          descricao: `${item.descricao} (emissão temporariamente indisponível)`,
+        }
+  );
 
   return (
     <form

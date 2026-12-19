@@ -14,7 +14,6 @@ import {
 export type CamposIpiGeranet = {
   ipiCst: string;
   ipiEnquadramento: string;
-  ipiManual: "0";
   ipiAliquota?: string;
 };
 
@@ -89,7 +88,8 @@ export function resolverIpiGeranet(
   const base: CamposIpiGeranet = {
     ipiCst: cst,
     ipiEnquadramento: cenq,
-    ipiManual: "0",
+    // ipiManual não existe na OpenAPI da Geranet (só num exemplo da
+    // documentação): não é enviado. Os valores de IPI vão calculados.
   };
 
   if (!cstIpiTributado(cst)) {

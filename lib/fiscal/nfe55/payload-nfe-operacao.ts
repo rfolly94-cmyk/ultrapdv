@@ -24,6 +24,8 @@ import {
 export { camposFiscaisEquivalentesNfe };
 
 export type PreparadaParaPayloadNfeOperacao = {
+  /** nfe.empresa.tpRegimeIBSCBS; nulo = omitido. */
+  tpRegimeIbscbs?: string | null;
   operacao: {
     snapshot_fiscal?: unknown;
     fin_nfe?: unknown;
@@ -127,6 +129,7 @@ export function montarPayloadNfeOperacaoPreparada(input: {
       cep: String(p.fiscal.cep ?? ""),
       codigoRegimeTributario: p.crt as "1" | "2" | "3" | "4",
       tipoAtividade: (p.fiscal.tipo_atividade ?? "3") as "1" | "2" | "3",
+      tpRegimeIbscbs: p.tpRegimeIbscbs ?? null,
       informacaoComplementar: p.fiscal.informacao_complementar_padrao as string | null,
     },
     destinatario: {

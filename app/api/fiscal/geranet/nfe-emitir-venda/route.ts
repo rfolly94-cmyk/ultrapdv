@@ -186,11 +186,15 @@ import {
 } from "@/lib/fiscal/transporte/dados-transporte-venda";
 import { transporteNfeParaPayloadGeranet } from "@/lib/fiscal/transporte/mapear-transporte-geranet";
 import { carregarTransporteNfe55 } from "@/lib/fiscal/transporte/resolver-transporte-nfe";
+import { montarDecisaoFiscal } from "@/lib/fiscal/motor-tributario/decisao-fiscal";
+import { registrarDecisaoFiscal } from "@/lib/fiscal/motor-tributario/persistir-decisao";
 
 type Body = {
   confirmar?: string;
   venda_id?: string;
   serie?: number | string;
+  /** Confirma a revalidação quando a tributação mudou entre tentativas. */
+  revalidar_tributacao?: boolean;
 };
 
 function json(
@@ -565,6 +569,25 @@ export async function POST(
     }
     if (bloqueioRascunho.tipo === "bloquear") {
       return erro(bloqueioRascunho.mensagem, 409, extraBloqueioRetransmissaoFiscal(bloqueioRascunho.emissao));
+    }
+
+    // Decisão fiscal congelada por documento (chave determinística da NF-e).
+    const registroDecisao = await registrarDecisaoFiscal(
+      admin as unknown as Parameters<typeof registrarDecisaoFiscal>[0],
+      {
+        empresaId,
+        chaveDocumento: chaveIdempotencia,
+        modelo: "55",
+        decisao: montarDecisaoFiscal(preparado.contextoMotor, preparado.resultadosMotor),
+        usuarioId: String(claimsData.claims.sub),
+        revalidacaoConfirmada: body.revalidar_tributacao === true,
+      }
+    );
+    if (!registroDecisao.ok) {
+      return erro(registroDecisao.mensagem, 409, {
+        revalidacaoTributariaNecessaria: true,
+        diferencas: registroDecisao.diferencas,
+      });
     }
 
     // Congela os dados fiscais resolvidos ANTES da reserva.

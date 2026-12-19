@@ -1,3 +1,18 @@
+import {
+  aplicarMotorTributarioNaEmissao,
+  dataLocalDaEmissao,
+} from "@/lib/fiscal/motor-tributario/aplicar-emissao";
+import { baseTributariaDoItem } from "@/lib/fiscal/motor-tributario/base-tributaria";
+import {
+  carregarRegrasMatrizEmpresa,
+  carregarTpRegimeIbscbsEmpresa,
+} from "@/lib/fiscal/motor-tributario/carregar-regras";
+import type {
+  ContextoOperacaoFiscal,
+  Crt,
+  ResultadoItemTributacao,
+} from "@/lib/fiscal/motor-tributario/tipos";
+import { formatarDataHoraGeranet } from "@/lib/fiscal/geranet/data-hora";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { registroPertenceAEmpresaAtiva } from "@/lib/empresa/assert-registro-empresa-ativa";
@@ -10,7 +25,7 @@ import {
 } from "@/lib/fiscal/distribuir-desconto-itens";
 import { montarItemGeranet } from "@/lib/fiscal/geranet/montar-item";
 import { lerCodigoRegimeTributario } from "@/lib/fiscal/geranet/resolver-icms-geranet";
-import { camposIpiDoGrupo, parsePerfilIpi } from "@/lib/fiscal/ipi";
+import { parsePerfilIpi } from "@/lib/fiscal/ipi";
 import {
   escolherNumeracaoNfe55,
   lerCabecalhoFiscalDoSnapshot,
@@ -94,6 +109,8 @@ export async function prepararNfeOperacao(input: {
   modo: ModoPreparacaoNfeOperacao;
 }): Promise<
   | ({ ok: true } & PreparadaParaPayloadNfeOperacao & {
+      contextoMotor: ContextoOperacaoFiscal;
+      resultadosMotor: ResultadoItemTributacao[];
       numeracao: { serie: number | string };
       cabecalhoRascunho: ReturnType<typeof lerCabecalhoFiscalDoSnapshot>;
       ambienteNumero: 1 | 2;
@@ -447,7 +464,53 @@ export async function prepararNfeOperacao(input: {
   const ambienteNumero = Number(fiscal.ambiente) === 1 ? 1 : 2;
   const ambiente = ambienteNumero === 1 ? "1" : "2";
   const itensFiscais = [];
+  const resultadosMotor: ResultadoItemTributacao[] = [];
   const totaisNota = totaisNotaDoSnapshot(operacao.snapshot_fiscal);
+
+  // Motor tributário: operação sem snapshot por item usa o grupo fiscal atual
+  // como regra base (mesmo formato do snapshot) e aplica a matriz da empresa.
+  let regrasMatriz: Awaited<ReturnType<typeof carregarRegrasMatrizEmpresa>>;
+  let tpRegimeIbscbs: string | null;
+  let contextoMotor: ContextoOperacaoFiscal;
+  try {
+    [regrasMatriz, tpRegimeIbscbs] = await Promise.all([
+      carregarRegrasMatrizEmpresa(
+        supabase as unknown as Parameters<typeof carregarRegrasMatrizEmpresa>[0],
+        empresaId
+      ),
+      carregarTpRegimeIbscbsEmpresa(
+        supabase as unknown as Parameters<typeof carregarTpRegimeIbscbsEmpresa>[0],
+        empresaId
+      ),
+    ]);
+    const perfilIpiMotor = parsePerfilIpi(fiscal.perfil_ipi);
+    const finalidadeMotor = texto(naturezaCongelada.fin_nfe) || "1";
+    contextoMotor = {
+      empresaId,
+      crt: crt as Crt,
+      ufEmitente: texto(fiscal.uf).toUpperCase(),
+      modelo: "55",
+      tipoNota: texto(naturezaCongelada.tp_nf) === "0" ? "0" : "1",
+      finalidade: (["1", "2", "3", "4", "5", "6"].includes(finalidadeMotor) ? finalidadeMotor : "1") as ContextoOperacaoFiscal["finalidade"],
+      naturezaOperacaoId: naturezaCongelada.id ? String(naturezaCongelada.id) : null,
+      dataEmissao: dataLocalDaEmissao(
+        formatarDataHoraGeranet(new Date(), texto(fiscal.fuso_horario) || "America/Sao_Paulo")
+      ),
+      ambiente,
+      tpRegimeIbscbs,
+      ipiIndustrial:
+        perfilIpiMotor === "INDUSTRIAL" || perfilIpiMotor === "EQUIPARADO_INDUSTRIAL",
+      destinatario: {
+        uf: String(destinatario.uf),
+        indicadorIe: destinatario.indicadorIEdestinatario as "1" | "2" | "9",
+        consumidorFinal: String(destinatario.consumidorFinal) === "1",
+      },
+    };
+  } catch (errorMotor) {
+    return falha(
+      errorMotor instanceof Error ? errorMotor.message : "Não foi possível carregar a tributação da empresa."
+    );
+  }
   const itensBase = itens.map((item) => ({
     id: String(item.id),
     baseCentavos: valorBrutoItemEmCentavos({
@@ -523,6 +586,35 @@ export async function prepararNfeOperacao(input: {
     if (!cfopResolvido.ok) {
       return falha(cfopResolvido.mensagem);
     }
+    const baseMotor = baseTributariaDoItem({ grupo, fiscalProduto, produto });
+    if (!baseMotor) {
+      return falha(`Grupo fiscal de ${produto.nome} não encontrado ou inativo.`);
+    }
+    const motorItem = aplicarMotorTributarioNaEmissao({
+      contexto: contextoMotor,
+      regras: regrasMatriz.regras,
+      item: {
+        indice: itensFiscais.length + 1,
+        produtoId: String(produto.id),
+        descricao: String(produto.nome),
+        snapshot: {
+          ...baseMotor,
+          cfop: cfopResolvido.cfop,
+          cfop_interno: cfopResolvido.cfop,
+          cfop_interestadual: cfopResolvido.cfop,
+        },
+        quantidade: item.quantidade,
+        valorUnitario: item.valor_unitario,
+        desconto: descontosFiscais.get(String(item.id)) ?? 0,
+        frete: fretesPorItem.get(String(item.id)) ?? 0,
+        seguro: segurosPorItem.get(String(item.id)) ?? 0,
+        outro: outrosPorItem.get(String(item.id)) ?? 0,
+      },
+    });
+    if (!motorItem.ok) {
+      return falha(motorItem.mensagem);
+    }
+    resultadosMotor.push(motorItem.resultado);
     const montado = montarItemGeranet({
       produto: {
         codigo: String(produto.codigo ?? produto.id),
@@ -537,25 +629,11 @@ export async function prepararNfeOperacao(input: {
         cest: fiscalProduto?.cest,
         origemProduto: fiscalProduto?.origem_produto,
       },
-      grupo: {
-        cfopInterno: cfopResolvido.cfop,
-        cfopInterestadual: cfopResolvido.cfop,
-        icmsCstCsosn: grupo.icms_cst_csosn,
-        pisCst: grupo.pis_cst,
-        pisAliquota: grupo.pis_aliquota,
-        cofinsCst: grupo.cofins_cst,
-        cofinsAliquota: grupo.cofins_aliquota,
-        cstIbscbs: grupo.cst_ibscbs,
-        classificacaoIbscbs: grupo.classificacao_ibscbs,
-        aliquotaIbsUf: grupo.aliquota_ibs_uf,
-        aliquotaIbsMunicipio: grupo.aliquota_ibs_municipio,
-        aliquotaCbs: grupo.aliquota_cbs,
-        percentualReducaoIbsUf: grupo.percentual_reducao_ibs_uf,
-        percentualReducaoIbsMunicipio: grupo.percentual_reducao_ibs_municipio,
-        percentualReducaoCbs: grupo.percentual_reducao_cbs,
-        ibscbsManual: grupo.ibscbs_manual,
-        ...camposIpiDoGrupo(grupo),
-      },
+      // Regra base (grupo atual) + matriz + parâmetros de cálculo, pelo motor.
+      grupo: motorItem.grupo,
+      tpRegimeIbscbs,
+      consumidorFinal: String(destinatario.consumidorFinal) === "1",
+      destinatarioContribuinte: destinatario.indicadorIEdestinatario === "1",
       modelo: "55",
       perfilIpi: parsePerfilIpi(fiscal.perfil_ipi),
       codigoRegimeTributario: crt,
@@ -709,6 +787,9 @@ export async function prepararNfeOperacao(input: {
 
   return {
     ok: true,
+    contextoMotor,
+    resultadosMotor,
+    tpRegimeIbscbs: contextoMotor.tpRegimeIbscbs ?? null,
     operacao,
     empresa,
     fiscal,

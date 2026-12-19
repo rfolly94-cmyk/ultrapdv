@@ -30,6 +30,11 @@ export const FISCAL_CONFIG_ABAS = [
     description: "Naturezas usadas na emissão.",
   },
   {
+    label: "Matriz tributária",
+    href: "/configuracoes/fiscal/matriz",
+    description: "Regras de tributação por regime, produto, destino e vigência, com simulador.",
+  },
+  {
     label: "Credenciais Fiscais",
     href: "/configuracoes/fiscal/integracao",
     description: "Certificado digital A1 e CSC da NFC-e.",

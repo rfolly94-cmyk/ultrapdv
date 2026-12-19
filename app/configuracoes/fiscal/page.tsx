@@ -196,6 +196,10 @@ export default async function FiscalPage({
                   <option value="3">
                     3 - Regime Normal
                   </option>
+
+                  <option value="4">
+                    4 - Simples Nacional - MEI
+                  </option>
                 </select>
               </div>
 
@@ -204,6 +208,42 @@ export default async function FiscalPage({
                 name="tipo_atividade"
                 defaultValue={fiscal.tipo_atividade}
               />
+
+              <div>
+                <Label>Regime de apuração federal (PIS/COFINS)</Label>
+                <select
+                  name="regime_federal"
+                  defaultValue={String(fiscal.regime_federal ?? "")}
+                  className={inputClass}
+                >
+                  <option value="">Não informado</option>
+                  <option value="mei">MEI</option>
+                  <option value="simples_nacional">Simples Nacional</option>
+                  <option value="lucro_presumido">Lucro Presumido</option>
+                  <option value="lucro_real">Lucro Real</option>
+                </select>
+                <p className="mt-1 text-xs text-zinc-500">
+                  Usado pela matriz tributária. Não muda o CRT nem calcula tributo sozinho.
+                </p>
+              </div>
+
+              <div>
+                <Label>Regime de IBS/CBS (tpRegimeIBSCBS)</Label>
+                <select
+                  name="tp_regime_ibscbs"
+                  defaultValue={String(fiscal.tp_regime_ibscbs ?? "")}
+                  className={inputClass}
+                >
+                  <option value="">Não informado</option>
+                  <option value="1">1 - CRT 1 ou 2 com opção pelo regime regular do IBS/CBS</option>
+                  <option value="2">2 - CRT 3 com opção pendente pelo Simples (CRT 1), sem regime regular</option>
+                  <option value="3">3 - CRT 3 com opção pendente pelo Simples (CRT 2), sem regime regular</option>
+                  <option value="4">4 - CRT 3 com opção pendente pelo Simples, com regime regular</option>
+                </select>
+                <p className="mt-1 text-xs text-zinc-500">
+                  NT 2026.005. Deixe "Não informado" nas demais situações (inclusive MEI). Confirme com a contabilidade.
+                </p>
+              </div>
             </div>
           </div>
 
