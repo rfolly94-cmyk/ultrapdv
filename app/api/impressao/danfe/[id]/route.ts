@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { buscarVinculoEmpresaAtiva } from "@/lib/empresa/empresa-ativa";
 import { obterDocumentoFiscal } from "@/lib/fiscal/obter-documento-fiscal";
 import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacional";
+import { ajustarDanfeNfceALarguraUtil } from "@/lib/impressao/ajustar-danfe-nfce";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   const { id } = await context.params;
   const supabase = await createClient();
   const { data: claimsData, error } = await supabase.auth.getClaims();
@@ -76,7 +77,14 @@ export async function GET(_request: Request, context: RouteContext) {
     });
 
     const modeloNome = emissao.modelo === "55" ? "nfe" : "nfce";
-    return new NextResponse(new Uint8Array(documento.buffer), {
+    // NFC-e em bobina térmica: enquadra o PDF da Geranet na largura útil do
+    // papel configurado neste computador (58/80 mm). NF-e e A4 seguem iguais.
+    const papel = new URL(request.url).searchParams.get("papel");
+    const pdf =
+      emissao.modelo !== "55" && (papel === "58mm" || papel === "80mm")
+        ? ajustarDanfeNfceALarguraUtil(documento.buffer, papel).pdf
+        : documento.buffer;
+    return new NextResponse(new Uint8Array(pdf), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",

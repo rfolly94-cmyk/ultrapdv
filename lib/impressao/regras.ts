@@ -203,3 +203,12 @@ export function decidirDestinoImpressaoAutomatica(input: {
 
   return destino;
 }
+
+/**
+ * URL do DANFE para impressão. A NFC-e em bobina recebe o papel do
+ * computador, para o servidor enquadrar o PDF na largura útil.
+ */
+export function urlDanfeImpressao(emissaoId: string, papel?: string | null) {
+  const base = `/api/impressao/danfe/${encodeURIComponent(emissaoId)}`;
+  return papel === "58mm" || papel === "80mm" ? `${base}?papel=${papel}` : base;
+}
