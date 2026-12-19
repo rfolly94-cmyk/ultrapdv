@@ -19,7 +19,7 @@ import { VendasModuleTabs } from "@/components/vendas/vendas-module-tabs";
 import { VendasPeriodoFiltro } from "@/components/vendas/vendas-periodo-filtro";
 import { lerDestinoImpressao } from "@/lib/impressao/destino-local";
 import { imprimirUrlPdfNoUltraPdvConector } from "@/lib/impressao/imprimir-pdf";
-import { urlDanfeImpressao } from "@/lib/impressao/regras";
+import { urlDanfeParaImprimir } from "@/lib/impressao/danfe-impressao-cliente";
 import { reimprimirCancelamentoTef } from "@/lib/pdv/tef/imprimir-cancelamento-cliente";
 import { useRecursoLiberado } from "@/lib/plataforma/entitlements/contexto-ui";
 import {
@@ -256,7 +256,12 @@ export function VendasLista({
     const destino = await lerDestinoImpressao(tipo);
     const papel = destino.definido ? destino.papel : modelo === "55" ? "a4" : "80mm";
     const resultado = await imprimirUrlPdfNoUltraPdvConector({
-      url: urlDanfeImpressao(emissaoId, modelo === "65" ? papel : null),
+      url: await urlDanfeParaImprimir({
+        emissaoId,
+        modelo,
+        papel,
+        impressora: destino.impressora,
+      }),
       tipoDocumento: tipo,
       papel,
       copias: destino.copias,

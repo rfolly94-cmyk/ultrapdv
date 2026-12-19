@@ -62,6 +62,7 @@ import {
   planejarRollbackPorta,
 } from "./conector-ciclo.mjs";
 import { gerarPdfTesteConector } from "./pdf-teste.mjs";
+import { obterGeometriaImpressora } from "./geometria-impressora.mjs";
 import { pastaDados, resolverRaizAgente } from "./raiz.mjs";
 import { iniciarTray } from "./tray.mjs";
 import { APP_CONECTOR, carregarVersao, NOME_CONECTOR, SERVICO_CONECTOR } from "./versao.mjs";
@@ -237,6 +238,7 @@ export function criarServidor(deps = {}) {
   const localizar = deps.localizarMotorPdf ?? localizarMotorPdf;
   const listar = deps.listarImpressoras ?? listarImpressoras;
   const imprimir = deps.imprimirPdfComSumatra ?? imprimirPdfComSumatra;
+  const geometria_ = deps.obterGeometriaImpressora ?? obterGeometriaImpressora;
   const origensBase = deps.origens ?? ORIGENS_FIXAS;
   const nome = deps.nome ?? NOME_CONECTOR;
   const versao = deps.versao ?? VERSAO_INFO.version;
@@ -715,6 +717,30 @@ export function criarServidor(deps = {}) {
       if (req.method === "GET" && url.pathname === "/printers") {
         const impressoras = await listar();
         json(res, 200, { ok: true, impressoras }, origemCheck.origem, origens);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/printers/geometria") {
+        // Área imprimível real declarada pelo driver (DANFE NFC-e).
+        const impressoras = await listar();
+        const cfg = await obterConfig();
+        const impressora = escolherImpressora({
+          pedida: url.searchParams.get("nome") || undefined,
+          lastPrinter: cfg.lastPrinter,
+          impressoras,
+        });
+        if (!impressora) {
+          json(res, 404, { ok: false, erro: mensagemErroImpressora({ pedida: url.searchParams.get("nome"), lastPrinter: cfg.lastPrinter }) }, origemCheck.origem, origens);
+          return;
+        }
+        const geometria = await geometria_(impressora).catch(() => null);
+        json(
+          res,
+          geometria ? 200 : 422,
+          geometria ? { ok: true, geometria } : { ok: false, erro: "Geometria da impressora indisponível." },
+          origemCheck.origem,
+          origens
+        );
         return;
       }
 

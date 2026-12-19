@@ -208,7 +208,25 @@ export function decidirDestinoImpressaoAutomatica(input: {
  * URL do DANFE para impressão. A NFC-e em bobina recebe o papel do
  * computador, para o servidor enquadrar o PDF na largura útil.
  */
-export function urlDanfeImpressao(emissaoId: string, papel?: string | null) {
+export function urlDanfeImpressao(
+  emissaoId: string,
+  papel?: string | null,
+  geometria?: {
+    imprimivelXmm?: number | null;
+    imprimivelLarguraMm?: number | null;
+    dpi?: number | null;
+  } | null
+) {
   const base = `/api/impressao/danfe/${encodeURIComponent(emissaoId)}`;
-  return papel === "58mm" || papel === "80mm" ? `${base}?papel=${papel}` : base;
+  if (papel !== "58mm" && papel !== "80mm") return base;
+  const params = new URLSearchParams({ papel });
+  const largura = Number(geometria?.imprimivelLarguraMm);
+  if (Number.isFinite(largura) && largura > 0) {
+    params.set("areaW", largura.toFixed(2));
+    const x = Number(geometria?.imprimivelXmm);
+    if (Number.isFinite(x) && x >= 0) params.set("areaX", x.toFixed(2));
+    const dpi = Number(geometria?.dpi);
+    if (Number.isFinite(dpi) && dpi > 0) params.set("dpi", String(Math.round(dpi)));
+  }
+  return `${base}?${params.toString()}`;
 }

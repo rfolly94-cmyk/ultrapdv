@@ -2,11 +2,8 @@ import { imprimirPdfNoUltraPdvConector } from "./imprimir-pdf";
 import type { ConfiguracaoImpressao, DestinoImpressaoAutomatica } from "./tipos";
 import { baixarPdfComoBase64 } from "./agente";
 import type { AutorizacaoConector } from "./autorizacao-conector";
-import {
-  configDoTipo,
-  podeImprimirAutomaticamente,
-  urlDanfeImpressao,
-} from "./regras";
+import { configDoTipo, podeImprimirAutomaticamente } from "./regras";
+import { urlDanfeParaImprimir } from "./danfe-impressao-cliente";
 import type {
   EtapaFinalizacao,
   MedidorFinalizacao,
@@ -86,8 +83,15 @@ export async function executarDestinoImpressao(input: {
       return { ok: true as const, pulou: true as const };
     }
     adiantarAutorizacao();
-    const pdfBase64 = await medir("impressao_baixar_pdf", () =>
-      baixarPdfComoBase64(urlDanfeImpressao(destino.emissaoId, config.papel))
+    const pdfBase64 = await medir("impressao_baixar_pdf", async () =>
+      baixarPdfComoBase64(
+        await urlDanfeParaImprimir({
+          emissaoId: destino.emissaoId,
+          modelo: tipo === "danfe_nfe" ? "55" : "65",
+          papel: config.papel,
+          impressora: config.impressoraNome,
+        })
+      )
     );
     return await medir("impressao_conector", () =>
       imprimirPdfNaConfiguracao(config, pdfBase64, autorizar)

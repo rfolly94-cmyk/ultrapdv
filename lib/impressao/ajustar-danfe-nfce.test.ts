@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { deflateSync } from "node:zlib";
+
 import {
   ajustarDanfeNfceALarguraUtil,
-  escalaDanfeNoPapel,
+  faixaDesenhada,
+  FOLGA_LATERAL_MM,
+  geometriaDosParametros,
+  planoDanfeTermica,
 } from "./ajustar-danfe-nfce";
-import { dimensoesPapel } from "./dimensoes-papel";
 import { urlDanfeImpressao } from "./regras";
 
 /**
@@ -58,41 +62,104 @@ function cm(pdf: Buffer) {
   return { s: Number(m[1]), sy: Number(m[2]), tx: Number(m[3]), ty: Number(m[4]) };
 }
 
-for (const papel of ["80mm", "58mm"] as const) {
-  test(`DANFE NFC-e ${papel}: página na largura nominal e conteúdo inteiro na largura útil`, () => {
-    const original = pdfGeranet();
-    const r = ajustarDanfeNfceALarguraUtil(original, papel);
-    const dim = dimensoesPapel(papel);
+const PT_POR_MM = 72 / 25.4;
+// Faixa desenhada pela Geranet: separadores de 5,67 a 221,10 pt.
+const DESENHO = { inicio: 5.67, fim: 221.1 };
 
+const CENARIOS = [
+  // Medida real deste computador: driver declara a bobina inteira, X=0.
+  { nome: "Bematech MP-4200 HS (80 mm)", papel: "80mm", geo: { imprimivelXmm: 0, imprimivelLarguraMm: 79.95, dpi: 203 }, paginaMm: 79.95, faixaMm: 72, faixaPx: 575 },
+  // Connector antigo: assume o mesmo driver típico (página nominal, cabeça na origem).
+  { nome: "sem geometria (80 mm)", papel: "80mm", geo: null, paginaMm: 80, faixaMm: 72, faixaPx: 575 },
+  // Driver que já declara só a faixa da cabeça (ex.: X=4 mm, 72 mm, 180 dpi).
+  { nome: "driver com margem física (80 mm)", papel: "80mm", geo: { imprimivelXmm: 4, imprimivelLarguraMm: 72, dpi: 180 }, paginaMm: 72, faixaMm: 72, faixaPx: 510 },
+  { nome: "bobina 58 mm", papel: "58mm", geo: { imprimivelXmm: 0, imprimivelLarguraMm: 58, dpi: 203 }, paginaMm: 58, faixaMm: 48, faixaPx: 383 },
+] as const;
+
+for (const c of CENARIOS) {
+  test(`DANFE NFC-e ${c.nome}: página = área imprimível, desenho centrado na faixa da cabeça`, () => {
+    const original = pdfGeranet();
+    const r = ajustarDanfeNfceALarguraUtil(original, c.papel, c.geo);
     assert.equal(r.ajustado, true);
     // Atualização incremental: o documento original fica intacto no início.
     assert.ok(r.pdf.subarray(0, original.length).equals(original));
 
+    const plano = planoDanfeTermica(c.papel, c.geo);
+    assert.equal(plano.paginaMm, c.paginaMm);
+    assert.equal(plano.faixaMm, c.faixaMm);
+    assert.equal(plano.faixaPx, c.faixaPx);
+
     const pagina = ultimaPagina(r.pdf);
     const mb = pagina.match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/);
     assert.ok(mb);
-    assert.equal(Number(mb[1]), dim.larguraPt);
+    assert.ok(Math.abs(Number(mb[1]) - c.paginaMm * PT_POR_MM) < 0.01, "largura = área imprimível declarada");
 
     const { s, sy, tx } = cm(r.pdf);
-    assert.equal(s, sy, "escala uniforme: QR Code e textos mantêm a proporção");
-    assert.equal(r.escala, escalaDanfeNoPapel(226.771653543307, papel));
+    assert.equal(s, sy, "escala uniforme: colunas, QR Code e textos mantêm a proporção");
 
-    // Toda a página original (0..226,77 pt) cai dentro da faixa útil centrada.
-    const esquerda = tx;
-    const direita = tx + 226.771653543307 * s;
-    assert.ok(esquerda >= dim.margemPt - 0.01, `margem esquerda ${esquerda}`);
-    assert.ok(direita <= dim.margemPt + dim.larguraUtilPt + 0.01, `borda direita ${direita}`);
-    assert.ok(Math.abs(esquerda - (dim.larguraPt - direita)) < 0.01, "centralizado");
+    // Desenho inteiro dentro da faixa da cabeça, com 1 mm de folga, centrado.
+    const faixaPt = c.faixaMm * PT_POR_MM;
+    const esquerda = tx + DESENHO.inicio * s;
+    const direita = tx + DESENHO.fim * s;
+    assert.ok(Math.abs(esquerda - FOLGA_LATERAL_MM * PT_POR_MM) < 0.05, `margem esquerda ${esquerda}`);
+    assert.ok(Math.abs(faixaPt - direita - FOLGA_LATERAL_MM * PT_POR_MM) < 0.05, `margem direita ${faixaPt - direita}`);
 
-    // Último valor à direita (termina em 221,10 pt) e chave de acesso completa.
-    assert.ok(tx + 221.1 * s < dim.margemPt + dim.larguraUtilPt);
-    // QR Code: centro do QR coincide com o centro do papel.
+    // QR Code centralizado na faixa (o centro físico da bobina).
     const centroQr = tx + (41.85 + 143.07 / 2) * s;
-    assert.ok(Math.abs(centroQr - dim.larguraPt / 2) < 0.5);
+    assert.ok(Math.abs(centroQr - faixaPt / 2) < 0.5);
+
+    // Validação em pixels na resolução da impressora.
+    assert.ok(r.pixels);
+    assert.equal(r.pixels.faixaPx, c.faixaPx);
+    assert.ok(r.pixels.conteudoPx + r.pixels.margemEsquerdaPx + r.pixels.margemDireitaPx === c.faixaPx);
+    assert.ok(Math.abs(r.pixels.margemEsquerdaPx - r.pixels.margemDireitaPx) <= 1, "margens iguais em pixels");
+    assert.ok(r.pixels.margemEsquerdaPx >= 6 && r.pixels.margemEsquerdaPx <= 9, "margem mínima, sem excesso");
 
     assert.match(pagina, /\/Contents \[7 0 R 4 0 R 8 0 R\]/);
   });
 }
+
+test("Bematech 80 mm: 559 de 575 pontos, 8 de margem de cada lado", () => {
+  const r = ajustarDanfeNfceALarguraUtil(pdfGeranet(), "80mm", { imprimivelXmm: 0, imprimivelLarguraMm: 79.95, dpi: 203 });
+  assert.deepEqual(r.pixels, { dpi: 203, faixaPx: 575, conteudoPx: 559, margemEsquerdaPx: 8, margemDireitaPx: 8 });
+  assert.ok(Math.abs((r.escala ?? 0) - 0.9211) < 0.001);
+});
+
+test("margens próprias da Geranet são aproveitadas (faixa desenhada)", () => {
+  const g = faixaDesenhada("BT 7.09 400 Td (x) Tj ET\n5.67 350 m 221.10 350 l S", 0, 226.77);
+  assert.equal(g.inicio, 5.67);
+  assert.ok(Math.abs(g.fim - 221.1) < 0.001);
+  // Texto alinhado à direita termina na margem espelhada.
+  const f = faixaDesenhada("BT 7.09 400 Td (x) Tj ET\nBT 204.12 380 Td (1,00) Tj ET", 0, 226.77);
+  assert.equal(f.inicio, 7.09);
+  assert.ok(Math.abs(f.fim - (226.77 - 7.09)) < 0.001);
+  // Sem coordenadas legíveis: página inteira.
+  assert.deepEqual(faixaDesenhada(null, 0, 226.77), { inicio: 0, fim: 226.77 });
+});
+
+test("conteúdo comprimido (FlateDecode) também é medido", () => {
+  const base = pdfGeranet().toString("latin1");
+  const bruto = base.match(/4 0 obj\n<<\/Length \d+>>\nstream\n([\s\S]*?)\nendstream/);
+  assert.ok(bruto);
+  const comprimido = deflateSync(Buffer.from(bruto[1], "latin1")).toString("latin1");
+  const pdf = Buffer.from(
+    base.replace(bruto[0], `4 0 obj\n<</Filter /FlateDecode /Length ${comprimido.length}>>\nstream\n${comprimido}\nendstream`),
+    "latin1"
+  );
+  const r = ajustarDanfeNfceALarguraUtil(pdf, "80mm", null);
+  assert.equal(r.pixels?.conteudoPx, 559);
+});
+
+test("geometria da URL é validada", () => {
+  assert.equal(geometriaDosParametros(new URLSearchParams("papel=80mm")), null);
+  assert.deepEqual(geometriaDosParametros(new URLSearchParams("areaW=79.95&areaX=0&dpi=203")), {
+    imprimivelXmm: 0,
+    imprimivelLarguraMm: 79.95,
+    dpi: 203,
+  });
+  assert.equal(geometriaDosParametros(new URLSearchParams("areaW=210")), null);
+  assert.equal(geometriaDosParametros(new URLSearchParams("areaW=72&dpi=5"))?.dpi, null);
+});
 
 test("xref e startxref da atualização apontam para os objetos certos", () => {
   const r = ajustarDanfeNfceALarguraUtil(pdfGeranet(), "80mm");
@@ -138,16 +205,6 @@ test("estrutura não suportada devolve o PDF original sem bloquear a impressão"
   assert.equal(ajustarDanfeNfceALarguraUtil(naoPdf, "80mm").pdf, naoPdf);
 });
 
-test("página já estreita não é ampliada, só centralizada", () => {
-  const estreita = Buffer.from(
-    pdfGeranet().toString("latin1").replace("226.771653543307", "120.00000000000"),
-    "latin1"
-  );
-  const r = ajustarDanfeNfceALarguraUtil(estreita, "80mm");
-  assert.equal(r.escala, 1);
-  assert.ok(Math.abs(cm(r.pdf).tx - (dimensoesPapel("80mm").larguraPt - 120) / 2) < 0.001);
-});
-
 test("URL do DANFE leva o papel só para bobina térmica", () => {
   assert.equal(urlDanfeImpressao("abc", "80mm"), "/api/impressao/danfe/abc?papel=80mm");
   assert.equal(urlDanfeImpressao("abc", "58mm"), "/api/impressao/danfe/abc?papel=58mm");
@@ -155,21 +212,30 @@ test("URL do DANFE leva o papel só para bobina térmica", () => {
   assert.equal(urlDanfeImpressao("abc", null), "/api/impressao/danfe/abc");
 });
 
-test("impressão automática e reimpressões enviam o papel do computador", () => {
-  const ler = (caminho: string) => readFileSync(caminho, "utf8");
-  assert.match(
-    ler("lib/impressao/executar-cliente.ts"),
-    /urlDanfeImpressao\(destino\.emissaoId, config\.papel\)/
+test("URL leva a geometria detectada pelo Connector", () => {
+  assert.equal(
+    urlDanfeImpressao("abc", "80mm", { imprimivelXmm: 0, imprimivelLarguraMm: 79.95, dpi: 203 }),
+    "/api/impressao/danfe/abc?papel=80mm&areaW=79.95&areaX=0.00&dpi=203"
   );
+  assert.equal(urlDanfeImpressao("abc", "a4", { imprimivelLarguraMm: 200 }), "/api/impressao/danfe/abc");
+});
+
+test("impressão automática e reimpressões consultam a geometria antes do DANFE", () => {
+  const ler = (caminho: string) => readFileSync(caminho, "utf8");
+  const automatica = ler("lib/impressao/executar-cliente.ts");
+  assert.match(automatica, /urlDanfeParaImprimir\(\{[\s\S]*?papel: config\.papel,[\s\S]*?impressora: config\.impressoraNome/);
   for (const arquivo of [
     "components/vendas/documento-fiscal-botoes.tsx",
     "components/vendas/vendas-lista.tsx",
   ]) {
-    assert.match(ler(arquivo), /urlDanfeImpressao\(emissaoId, modelo === "65" \? papel : null\)/);
+    assert.match(ler(arquivo), /url: await urlDanfeParaImprimir\(\{[\s\S]*?impressora: destino\.impressora/);
   }
+  const cliente = ler("lib/impressao/danfe-impressao-cliente.ts");
+  assert.match(cliente, /consultarGeometriaImpressoraAgente\(input\.impressora\)/);
+  assert.match(cliente, /input\.modelo === "55" \|\| !termica/);
   const rota = ler("app/api/impressao/danfe/[id]/route.ts");
   assert.match(rota, /emissao\.modelo !== "55" && \(papel === "58mm" \|\| papel === "80mm"\)/);
-  assert.match(rota, /ajustarDanfeNfceALarguraUtil\(documento\.buffer, papel\)/);
-  // O recibo comercial não passa por este ajuste.
-  assert.doesNotMatch(ler("app/api/impressao/recibo/[id]/route.ts"), /ajustarDanfe/);
+  assert.match(rota, /geometriaDosParametros\(params\)/);
+  // O recibo comercial e o TEF não passam por este ajuste.
+  assert.doesNotMatch(ler("app/api/impressao/recibo/[id]/route.ts"), /ajustarDanfe|geometria/i);
 });

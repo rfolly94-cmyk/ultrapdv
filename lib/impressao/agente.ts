@@ -130,3 +130,39 @@ export async function baixarPdfComoBase64(url: string) {
   }
   return btoa(binario);
 }
+
+export type GeometriaImpressoraAgente = {
+  impressora: string;
+  papelLarguraMm: number;
+  imprimivelXmm: number;
+  imprimivelLarguraMm: number;
+  dpi: number;
+};
+
+/**
+ * Área imprimível real declarada pelo driver da impressora deste computador.
+ * Connector antigo (sem a rota) ou falha → null; o servidor usa o padrão.
+ */
+export async function consultarGeometriaImpressoraAgente(
+  impressora?: string | null
+): Promise<GeometriaImpressoraAgente | null> {
+  try {
+    const nome = String(impressora ?? "").trim();
+    const caminho = `/printers/geometria${nome ? `?nome=${encodeURIComponent(nome)}` : ""}`;
+    const resposta = await fetchConector(caminho, undefined, TIMEOUT_MS);
+    if (!resposta.ok) return null;
+    const data = (await resposta.json()) as { geometria?: Partial<GeometriaImpressoraAgente> };
+    const g = data.geometria;
+    const largura = Number(g?.imprimivelLarguraMm);
+    if (!g || !Number.isFinite(largura) || largura <= 0) return null;
+    return {
+      impressora: String(g.impressora ?? ""),
+      papelLarguraMm: Number(g.papelLarguraMm) || 0,
+      imprimivelXmm: Number(g.imprimivelXmm) || 0,
+      imprimivelLarguraMm: largura,
+      dpi: Number(g.dpi) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
