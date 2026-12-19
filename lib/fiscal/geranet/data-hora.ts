@@ -203,3 +203,42 @@ export function formatarDataHoraFiscalPtBr(
 
   return `${dia}/${mes}/${ano} às ${horaMinuto}`;
 }
+
+/*
+ * dhEmi (data/hora de emissão) não é enviada à Geranet.
+ *
+ * A Geranet documenta que dataEmissao/dataSaida omitidas usam o instante
+ * atual da API, com o fuso da UF do emitente. Em 19/12/2026 a NFC-e 65
+ * série 1 nº 52 (MT) foi rejeitada com cStat 704: enviamos a hora local
+ * correta ("09:50:09", -04:00) e o XML voltou com dhEmi 08:50:09-04:00,
+ * uma hora atrasado. Enviar a hora de parede depende de como a Geranet a
+ * interpreta em cada UF; omitir faz o próprio emissor carimbar o instante
+ * real, sem depender de fuso, relógio do servidor ou data salva antes
+ * (rascunho, reenvio após rejeição, retomada de reserva).
+ */
+export const DATA_EMISSAO_GERANET_OMITIDA = "";
+
+function normalizarParede(valor: unknown) {
+  const bruto = String(valor ?? "").trim();
+  const m = bruto.match(
+    /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/
+  );
+  if (!m) return null;
+  return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6] ?? "00"}`;
+}
+
+/**
+ * Data de saída/entrada (dhSaiEnt) da NF-e 55: só é enviada quando foi
+ * informada e é posterior ao instante local da emissão (mesmo fuso). Uma
+ * data igual ou anterior (padrão, rascunho antigo ou reenvio) é omitida e a
+ * Geranet usa o instante atual.
+ */
+export function dataSaidaParaGeranet(
+  dataSaida: unknown,
+  agoraLocal: unknown
+) {
+  const saida = normalizarParede(dataSaida);
+  const agora = normalizarParede(agoraLocal);
+  if (!saida || !agora) return "";
+  return saida > agora ? saida : "";
+}

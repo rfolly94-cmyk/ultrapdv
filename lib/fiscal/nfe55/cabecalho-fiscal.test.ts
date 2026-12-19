@@ -298,7 +298,8 @@ test("payload Geranet usa data/hora manuais, intermediador do snapshot e não so
   assert.equal(payload.indicadorPresenca, "5");
   assert.equal(payload.indicativoIntermediador, "1");
   assert.equal(payload.finNfe, "4");
-  assert.equal(payload.dataEmissao, "2026-08-18 08:10:00");
+  // Data de emissão salva no snapshot não é reaproveitada (rejeição 704).
+  assert.equal(payload.dataEmissao, "2026-08-19 12:00:00");
   assert.equal(payload.dataSaida, "2026-08-19 09:15:00");
   assert.equal(payload.serie, 2);
   assert.equal(payload.numero, 80);

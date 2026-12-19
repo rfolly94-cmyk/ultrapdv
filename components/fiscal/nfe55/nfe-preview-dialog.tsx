@@ -301,7 +301,7 @@ export function NfePreviewDialog({
                   <p>
                     <span className="text-zinc-500">Emissão prevista</span>
                     <br />
-                    <strong>{texto(nfe.dataEmissao) || "—"}</strong>
+                    <strong>{texto(nfe.dataEmissao) || "Definida na transmissão"}</strong>
                   </p>
                 </div>
               </Bloco>

@@ -465,8 +465,6 @@ export function NfeEmissaoForm({
     operacao.numeracaoAutomatica !== false
   );
   const [numeroEdit, setNumeroEdit] = useState(operacao.numeroEmissao || numeroPrevisto || "");
-  const [dataEmissao, setDataEmissao] = useState(operacao.dataEmissao ?? "");
-  const [horaEmissao, setHoraEmissao] = useState(operacao.horaEmissao ?? "");
   const [dataSaida, setDataSaida] = useState(operacao.dataSaida ?? "");
   const [horaSaida, setHoraSaida] = useState(operacao.horaSaida ?? "");
   const [cabecalhoSujo, setCabecalhoSujo] = useState(false);
@@ -1160,10 +1158,12 @@ export function NfeEmissaoForm({
       finNfe: extra?.finNfe ?? finNfe,
       indicadorPresenca: extra?.indicadorPresenca ?? presenca,
       indicativoIntermediador: extra?.indicativoIntermediador ?? intermediadorEdit,
-      dataEmissao: extra?.dataEmissao || dataEmissao || agora.data,
-      horaEmissao: extra?.horaEmissao || horaEmissao || agora.hora,
-      dataSaida: extra?.dataSaida || dataSaida || agora.data,
-      horaSaida: extra?.horaSaida || horaSaida || agora.hora,
+      // dhEmi é definida na transmissão; limpa valores antigos do snapshot.
+      dataEmissao: null,
+      horaEmissao: null,
+      // Saída só é persistida quando informada (nunca o "agora" do navegador).
+      dataSaida: extra?.dataSaida || dataSaida || null,
+      horaSaida: extra?.horaSaida || horaSaida || null,
       informacaoComplementarUsuario: infoUsuario,
       informacaoAdicionalFisco: infoFisco,
     });
@@ -1990,44 +1990,15 @@ export function NfeEmissaoForm({
             </div>
           </NfeCampo>
           <NfeCampo
-            label="Data de emissão"
-            ajuda="Não é a data de saída da mercadoria. Sem valor manual, a transmissão usa o horário atual."
+            label="Data e hora de emissão"
+            ajuda="Definidas no momento da transmissão, com o fuso fiscal da empresa. Não é a data de saída da mercadoria."
           >
             <input
               className={nfeInput}
-              type="date"
-              value={dataEmissao || agora.data}
-              disabled={!podeEditarCabecalho}
-              onChange={(event) => {
-                setDataEmissao(event.target.value);
-                setCabecalhoSujo(true);
-                setValidadaLocalmente(false);
-              }}
-              onBlur={() => {
-                if (podeEditarCabecalho && operacao.id) {
-                  executar(persistirCabecalhoFiscal);
-                  setCabecalhoSujo(false);
-                }
-              }}
-            />
-          </NfeCampo>
-          <NfeCampo label="Hora de emissão" ajuda="Persistida no snapshot fiscal desta NF-e.">
-            <input
-              className={nfeInput}
-              type="time"
-              value={horaEmissao || agora.hora}
-              disabled={!podeEditarCabecalho}
-              onChange={(event) => {
-                setHoraEmissao(event.target.value);
-                setCabecalhoSujo(true);
-                setValidadaLocalmente(false);
-              }}
-              onBlur={() => {
-                if (podeEditarCabecalho && operacao.id) {
-                  executar(persistirCabecalhoFiscal);
-                  setCabecalhoSujo(false);
-                }
-              }}
+              type="text"
+              value="Definida na transmissão"
+              disabled
+              readOnly
             />
           </NfeCampo>
           <NfeCampo label="Data de saída" ajuda="Independente da data de emissão.">

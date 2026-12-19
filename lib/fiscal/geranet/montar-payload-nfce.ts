@@ -5,7 +5,10 @@ import {
 } from "./montar-item";
 import { sanitizarConsultaGeranet } from "./classificar-consulta";
 import { aplicarContingenciaContratoGeranet } from "./contingencia-contrato";
-import { resolverOffsetFiscal } from "./data-hora";
+import {
+  DATA_EMISSAO_GERANET_OMITIDA,
+  resolverOffsetFiscal,
+} from "./data-hora";
 import { assertIcmsContratoGeranet } from "./resolver-icms-geranet";
 import { camposClienteNfceGeranet } from "@/lib/fiscal/destinatario/resolver-destinatario-fiscal";
 import { campoTpRegimeIbscbs } from "@/lib/fiscal/reforma/tp-regime-ibscbs";
@@ -347,11 +350,13 @@ export function montarPayloadNfceGeranet({
 
       codigoNumerico,
 
+      // dhEmi omitida: a Geranet carimba o instante atual (ver data-hora.ts).
+      // NFC-e não tem dhSaiEnt.
       dataSaida:
-        texto(config.dataSaida),
+        DATA_EMISSAO_GERANET_OMITIDA,
 
       dataEmissao:
-        texto(config.dataEmissao),
+        DATA_EMISSAO_GERANET_OMITIDA,
 
       fusoHorario:
         resolverOffsetFiscal(

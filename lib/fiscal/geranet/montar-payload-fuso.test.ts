@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { empresaA, empresaB } from "@/lib/multiempresa/cenario";
 import {
   MENSAGEM_FUSO_CONTRATO_AUSENTE,
+  dataSaidaParaGeranet,
   resolverOffsetFiscal,
 } from "./data-hora";
 import {
@@ -48,7 +49,7 @@ function destinatario() {
   };
 }
 
-function payloadNfe(iana: string) {
+function payloadNfe(iana: string, dataSaida = DATA_EMISSAO) {
   return montarPayloadNfeGeranet({
     ambiente: "2",
     ufEmitente: "MT",
@@ -60,7 +61,7 @@ function payloadNfe(iana: string) {
       serie: 1,
       numeroNota: 1,
       codigoNumerico: "12345678",
-      dataSaida: DATA_EMISSAO,
+      dataSaida,
       dataEmissao: DATA_EMISSAO,
       fusoHorario: iana,
       indicadorPresenca: "1",
@@ -116,8 +117,9 @@ test("payload NF-e 55: A recebe offset de Cuiaba e B o de Sao Paulo", () => {
   assert.equal(payloadB.nfe.fusoHorario, "-03:00");
   assert.notEqual(payloadA.nfe.fusoHorario, ianaA);
   assert.notEqual(payloadB.nfe.fusoHorario, ianaB);
-  assert.equal(payloadA.nfe.dataEmissao, DATA_EMISSAO);
-  assert.equal(payloadA.nfe.dataSaida, DATA_EMISSAO);
+  // dhEmi nunca vai à Geranet; saída igual à emissão também é omitida.
+  assert.equal(payloadA.nfe.dataEmissao, "");
+  assert.equal(payloadA.nfe.dataSaida, "");
 });
 
 test("payload NFC-e 65 também envia offset Geranet", () => {
@@ -150,6 +152,27 @@ test("payload NFC-e 65 também envia offset Geranet", () => {
   });
 
   assert.equal(payload.nfe.fusoHorario, "-04:00");
+  // Regressão NFC-e 52 (cStat 704): a hora de parede não é enviada.
+  assert.equal(payload.nfe.dataEmissao, "");
+  assert.equal(payload.nfe.dataSaida, "");
+});
+
+test("dataSaida da NF-e só vai à Geranet quando é posterior à emissão", () => {
+  const agora = "2026-12-19 09:50:09";
+  assert.equal(dataSaidaParaGeranet("2026-12-20 08:00:00", agora), "2026-12-20 08:00:00");
+  assert.equal(dataSaidaParaGeranet("2026-12-19T10:00", agora), "2026-12-19 10:00:00");
+  // Igual, anterior (rascunho antigo, reenvio) ou inválida: omitida.
+  assert.equal(dataSaidaParaGeranet(agora, agora), "");
+  assert.equal(dataSaidaParaGeranet("2026-12-18 17:00:00", agora), "");
+  assert.equal(dataSaidaParaGeranet("", agora), "");
+  assert.equal(dataSaidaParaGeranet("19/12/2026", agora), "");
+  assert.equal(dataSaidaParaGeranet("2026-12-20 08:00:00", ""), "");
+});
+
+test("NF-e com saída futura envia dataSaida e nunca dataEmissao", () => {
+  const payload = payloadNfe("America/Cuiaba", "2026-08-19 08:00:00");
+  assert.equal(payload.nfe.dataEmissao, "");
+  assert.equal(payload.nfe.dataSaida, "2026-08-19 08:00:00");
 });
 
 test("fuso IANA vazio bloqueia antes de montar o contrato Geranet", () => {

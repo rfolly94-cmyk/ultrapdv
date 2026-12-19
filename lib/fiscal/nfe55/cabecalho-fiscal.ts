@@ -317,15 +317,14 @@ export function resolverPayloadCabecalhoNfe(params: {
     (ehIndicadorIntermediadorNfe(params.indicativoIntermediadorPadraoEmpresa)
       ? params.indicativoIntermediadorPadraoEmpresa
       : "0");
-  const dataEmissaoManual =
-    cabecalho.dataEmissao && cabecalho.horaEmissao
-      ? montarDataHoraSaidaGeranet(cabecalho.dataEmissao, cabecalho.horaEmissao)
-      : null;
   const dataSaida =
     cabecalho.dataSaida && cabecalho.horaSaida
       ? montarDataHoraSaidaGeranet(cabecalho.dataSaida, cabecalho.horaSaida)
       : null;
-  const dataEmissao = dataEmissaoManual ?? params.dataHoraEmissao;
+  // dhEmi é sempre o instante real da transmissão. data_emissao/hora_emissao
+  // antigos do snapshot (rascunho salvo antes, reenvio após rejeição) não
+  // são reaproveitados: gerariam rejeição 704/228 ou documento retroativo.
+  const dataEmissao = params.dataHoraEmissao;
   return {
     tpNf,
     indicadorPresenca: indicador,

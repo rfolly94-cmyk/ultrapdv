@@ -4,7 +4,11 @@ import {
 } from "@/lib/fiscal/operacoes/catalogo";
 import { sanitizarConsultaGeranet } from "@/lib/fiscal/geranet/classificar-consulta";
 import { aplicarContingenciaContratoGeranet } from "@/lib/fiscal/geranet/contingencia-contrato";
-import { resolverOffsetFiscal } from "@/lib/fiscal/geranet/data-hora";
+import {
+  DATA_EMISSAO_GERANET_OMITIDA,
+  dataSaidaParaGeranet,
+  resolverOffsetFiscal,
+} from "@/lib/fiscal/geranet/data-hora";
 import { IBPT_AUTOMATICO_GERANET } from "@/lib/fiscal/geranet/montar-item";
 import { assertIcmsContratoGeranet } from "@/lib/fiscal/geranet/resolver-icms-geranet";
 import { campoTpRegimeIbscbs } from "@/lib/fiscal/reforma/tp-regime-ibscbs";
@@ -1053,11 +1057,15 @@ export function montarPayloadNfeGeranet(
           config.codigoNumerico
         ),
 
+      // dhEmi omitida: a Geranet carimba o instante atual (ver data-hora.ts).
       dataSaida:
-        config.dataSaida,
+        dataSaidaParaGeranet(
+          config.dataSaida,
+          config.dataEmissao
+        ),
 
       dataEmissao:
-        config.dataEmissao,
+        DATA_EMISSAO_GERANET_OMITIDA,
 
       fusoHorario:
         resolverOffsetFiscal(
