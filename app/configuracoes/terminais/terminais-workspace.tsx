@@ -12,6 +12,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { formatarDataHora } from "@/lib/relatorios/formatacao";
 import {
   EVENTO_TERMINAL_IDENTIFICADO,
+  cadastrarSemConector,
   comProva,
   identificarComputador,
 } from "@/lib/terminais/navegador";
@@ -24,6 +25,7 @@ import type {
 
 import {
   ativarTerminal,
+  cadastrarComputadorSemConector,
   desativarTerminal,
   renomearTerminal,
   substituirComputador,
@@ -81,6 +83,7 @@ export function TerminaisWorkspace({
   const [sucesso, setSucesso] = useState<string | null>(null);
 
   const [identificadoId, setIdentificadoId] = useState<string | null>(null);
+  const [semCadastro, setSemCadastro] = useState(false);
   const atualId = terminalAtualId ?? identificadoId;
   const atual = terminais.find((item) => item.id === atualId) ?? null;
   const candidatos = janela
@@ -93,6 +96,9 @@ export function TerminaisWorkspace({
     const atualizar = (evento: Event) => {
       const { detail } = evento as CustomEvent<RespostaIdentificacao>;
       setIdentificadoId(detail?.terminalId ?? null);
+      setSemCadastro(
+        detail?.estado === "nao_identificado" && detail.conector === false
+      );
       router.refresh();
     };
     window.addEventListener(EVENTO_TERMINAL_IDENTIFICADO, atualizar);
@@ -124,7 +130,13 @@ export function TerminaisWorkspace({
       setPareando(false);
       setSucesso(mensagem);
       // Este computador pode ter mudado de terminal: renova a credencial.
-      await identificarComputador("/configuracoes/terminais").catch(() => false);
+      const identificado = await identificarComputador(
+        "/configuracoes/terminais"
+      ).catch(() => null);
+      if (identificado?.terminalId) {
+        setIdentificadoId(identificado.terminalId);
+        setSemCadastro(false);
+      }
       router.refresh();
     });
   }
@@ -163,22 +175,43 @@ export function TerminaisWorkspace({
           </p>
         </div>
         {podeParear && atual?.status !== "desativado" ? (
-          <button
-            type="button"
-            className="updv-btn updv-btn-primary"
-            disabled={pending}
-            onClick={() => {
-              setErro(null);
-              setSucesso(null);
-              setPareando(true);
-            }}
-          >
-            {pending
-              ? "Aguarde..."
-              : atual?.protecao
-                ? "Parear de novo"
-                : "Parear este computador"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {semCadastro && !atual ? (
+              <button
+                type="button"
+                className="updv-btn updv-btn-ghost"
+                title="Só para computador que não terá o Connector. Ele não poderá ser pareado."
+                disabled={pending}
+                onClick={() =>
+                  executar(
+                    () =>
+                      cadastrarSemConector((dispositivoId) =>
+                        cadastrarComputadorSemConector({ dispositivoId })
+                      ),
+                    "Computador cadastrado."
+                  )
+                }
+              >
+                Cadastrar sem Connector
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="updv-btn updv-btn-primary"
+              disabled={pending}
+              onClick={() => {
+                setErro(null);
+                setSucesso(null);
+                setPareando(true);
+              }}
+            >
+              {pending
+                ? "Aguarde..."
+                : atual?.protecao
+                  ? "Parear de novo"
+                  : "Parear este computador"}
+            </button>
+          </div>
         ) : null}
       </div>
 

@@ -40,14 +40,16 @@ export async function POST(request: NextRequest) {
     chaveOperacao?: unknown;
   } | null;
 
+  const conector = corpo?.conector === true;
   const terminal = await identificarTerminal({
     usuarioId: sessao.usuarioId,
     empresaId: sessao.empresaId,
     claims,
     gestor: temPermissao(sessao.permissoes, "configuracoes", "editar_empresa"),
     dispositivoId: corpo?.dispositivoId,
-    conector: corpo?.conector === true,
-    cadastrar: corpo?.cadastrar === true,
+    conector,
+    // Sem Connector, só pelo botão do administrador em Configurações > Terminais.
+    cadastrar: conector && corpo?.cadastrar === true,
     chaveOperacao: corpo?.chaveOperacao,
   });
   return NextResponse.json({

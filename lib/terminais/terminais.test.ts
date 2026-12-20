@@ -75,7 +75,9 @@ test("o Connector só é procurado onde o terminal importa", () => {
   assert.equal(telaProcuraConector("/caixas"), false);
   assert.equal(telaProcuraConector("/painel"), false);
   assert.equal(telaCadastraTerminal("/painel", true), false);
-  assert.equal(telaCadastraTerminal("/pdv", false), true);
+  assert.equal(telaCadastraTerminal("/pdv", false), false);
+  assert.equal(telaCadastraTerminal("/caixa", false), false);
+  assert.equal(telaCadastraTerminal("/pdv", true), true);
   assert.equal(telaCadastraTerminal("/configuracoes/terminais", false), false);
   assert.equal(telaCadastraTerminal("/configuracoes/terminais", true), true);
 });
@@ -102,6 +104,19 @@ test("a gestão exige permissão na rota e em cada ação", () => {
   for (const bloco of actions.split("export async function ").slice(1)) {
     assert.match(bloco, /executar\(|await contexto\(\)/);
   }
+});
+
+test("sem Connector, só o administrador cadastra o computador", () => {
+  assert.match(
+    ler("app/api/terminais/identificar/route.ts"),
+    /cadastrar: conector && corpo\?\.cadastrar === true/
+  );
+  const acao = ler("app/configuracoes/terminais/actions.ts")
+    .split("export async function ")
+    .find((bloco) => bloco.startsWith("cadastrarComputadorSemConector"))!;
+  assert.ok(
+    acao.indexOf('!== "administrador"') < acao.indexOf("identificarTerminal({")
+  );
 });
 
 test("a empresa nunca vem do navegador", () => {

@@ -12,6 +12,8 @@ import { telaProcuraConector } from "@/lib/terminais/tipos";
 const INTERVALO_ULTIMO_ACESSO_MS = 10 * 60 * 1000;
 /** Caixa por terminal ou venda assinada: a credencial dura 15 minutos e é renovada aos 5. */
 const INTERVALO_RENOVACAO_MS = 4 * 60 * 1000;
+/** O Connector pode estar abrindo ou aguardando a permissão do navegador. */
+const ESPERAS_CONECTOR_MS = [5_000, 15_000, 30_000, 60_000];
 
 /** Identifica o computador em segundo plano. Falha aqui nunca atrapalha a tela. */
 export function IdentificadorTerminal() {
@@ -30,6 +32,8 @@ export function IdentificadorTerminal() {
     let ultima = 0;
     let renovar = false;
     let emCurso = false;
+    let semConector = false;
+    let tentativas = 0;
 
     const executar = async () => {
       if (emCurso) {
@@ -37,9 +41,13 @@ export function IdentificadorTerminal() {
       }
       emCurso = true;
       window.clearTimeout(espera);
-      const saida = await identificarComputador(area).catch(() => null);
+      const saida = await identificarComputador(area, {
+        soComConector: semConector && tentativas <= ESPERAS_CONECTOR_MS.length,
+      }).catch(() => null);
       emCurso = false;
       ultima = Date.now();
+      semConector = area !== "/painel" && !saida?.conector;
+      tentativas = semConector ? tentativas + 1 : 0;
       if (!ativo) {
         return;
       }
@@ -66,7 +74,8 @@ export function IdentificadorTerminal() {
             agendar();
           }
         },
-        renovar ? INTERVALO_RENOVACAO_MS : INTERVALO_ULTIMO_ACESSO_MS
+        (semConector && ESPERAS_CONECTOR_MS[tentativas - 1]) ||
+          (renovar ? INTERVALO_RENOVACAO_MS : INTERVALO_ULTIMO_ACESSO_MS)
       );
     };
     // O computador voltou da suspensão: não espera o próximo intervalo.

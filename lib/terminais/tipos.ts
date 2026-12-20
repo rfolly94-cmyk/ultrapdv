@@ -55,6 +55,8 @@ export type RespostaIdentificacao = Partial<IdentificacaoTerminal> & {
   /** A credencial anterior não valia: a tela precisa ser recarregada. */
   primeira?: boolean;
   renovada?: boolean;
+  /** O Connector respondeu nesta identificação. */
+  conector?: boolean;
   empresaId?: string;
   sessaoId?: string;
   /** Relógio do servidor: o do computador pode estar errado. */
@@ -116,12 +118,12 @@ export function telaProcuraConector(pathname: string) {
   );
 }
 
-/** Sem Connector, só o PDV e o Caixa pedem autorização para o computador. */
+/**
+ * Só o Connector cadastra sozinho. Sem resposta dele, o identificador é o do
+ * navegador, e cadastrá-lo duplicaria o terminal quando o Connector voltasse.
+ */
 export function telaCadastraTerminal(pathname: string, conector: boolean) {
-  return (
-    telaProcuraConector(pathname) &&
-    (conector || !pathname.startsWith("/configuracoes"))
-  );
+  return telaProcuraConector(pathname) && conector;
 }
 
 export function descreverEventoTerminal(

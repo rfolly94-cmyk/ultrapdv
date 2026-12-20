@@ -6,9 +6,12 @@ import { exigirEmpresaOperacionalOuRedirecionar } from "@/lib/assinatura/exigir-
 import { conferirSenha } from "@/lib/auth/conferir-senha";
 import { mensagemErroCaixa, uuidCaixaValido } from "@/lib/caixa/valor";
 import { exigirPermissaoNaAction } from "@/lib/permissoes/exigir-permissao";
+import { ehUuid } from "@/lib/impressao/regras";
 import { rpcServidor, type RpcServidor } from "@/lib/supabase/rpc-servidor";
+import { createClient } from "@/lib/supabase/server";
 import {
   criarDesafioTerminal,
+  identificarTerminal,
   parearTerminal,
 } from "@/lib/terminais/servidor";
 import {
@@ -89,6 +92,40 @@ export async function substituirComputador(input: {
   return executar("rpc_substituir_computador_terminal", input.terminalId, {
     p_novo_id: input.novoTerminalId,
   });
+}
+
+/** Único caminho que cadastra um computador sem o Connector. */
+export async function cadastrarComputadorSemConector(input: {
+  dispositivoId: string;
+}): Promise<ResultadoTerminal> {
+  const sessao = await contexto();
+  if ("ok" in sessao) {
+    return sessao;
+  }
+  if (sessao.perfil.trim().toLowerCase() !== "administrador") {
+    return {
+      ok: false,
+      erro: "Somente o administrador da empresa pode cadastrar este computador.",
+    };
+  }
+  const { data } = await (await createClient()).auth.getClaims();
+  if (!ehUuid(input.dispositivoId) || data?.claims?.sub !== sessao.usuarioId) {
+    return { ok: false, erro: "Não foi possível identificar este computador." };
+  }
+  const terminal = await identificarTerminal({
+    usuarioId: sessao.usuarioId,
+    empresaId: sessao.empresaId,
+    claims: data.claims,
+    gestor: true,
+    dispositivoId: input.dispositivoId,
+    conector: false,
+    cadastrar: true,
+  });
+  if (!terminal.terminalId) {
+    return { ok: false, erro: "Não foi possível cadastrar este computador agora." };
+  }
+  revalidatePath("/configuracoes/terminais");
+  return { ok: true };
 }
 
 /**

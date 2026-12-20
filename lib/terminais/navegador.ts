@@ -135,14 +135,24 @@ const enviarIdentificacao = async (metodo: "POST" | "PUT", corpo: object) => {
   return (await resposta.json().catch(() => null)) as RespostaIdentificacao | null;
 };
 
-/** Identifica o computador e, se estiver pareado, renova a credencial do login. */
-export async function identificarComputador(pathname: string) {
+/**
+ * Identifica o computador e, se estiver pareado, renova a credencial do login.
+ * Com `soComConector`, não envia nada se ele continuar sem responder.
+ */
+export async function identificarComputador(
+  pathname: string,
+  opcoes: { soComConector?: boolean } = {}
+): Promise<RespostaIdentificacao | null> {
   const computador = await lerComputador(telaProcuraConector(pathname));
-  const inicial = await enviarIdentificacao("POST", {
+  if (opcoes.soComConector && !computador.conector) {
+    return null;
+  }
+  const resposta = await enviarIdentificacao("POST", {
     ...computador,
     cadastrar: telaCadastraTerminal(pathname, computador.conector),
   });
-  anotarExigencia(inicial);
+  anotarExigencia(resposta);
+  const inicial = resposta && { ...resposta, conector: computador.conector };
   if (!inicial?.ok || !inicial.pedido) {
     return inicial;
   }
@@ -156,6 +166,17 @@ export async function identificarComputador(pathname: string) {
     exigencia.confirmadoEm = Date.now();
   }
   return { ...inicial, ...final, renovada };
+}
+
+/**
+ * Cadastro pedido pelo administrador em computador que não tem o Connector.
+ * Procura mais uma vez: se ele responder, vale a identificação normal.
+ */
+export async function cadastrarSemConector<T>(
+  cadastrar: (dispositivoId: string) => Promise<T>
+): Promise<T | { ok: true }> {
+  const computador = await lerComputador(true);
+  return computador.conector ? { ok: true } : cadastrar(computador.dispositivoId);
 }
 
 function anotarExigencia(resposta: RespostaIdentificacao | null) {
