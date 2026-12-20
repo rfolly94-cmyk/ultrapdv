@@ -7,7 +7,7 @@ import { exigirEmpresaOperacionalOuRedirecionar } from "@/lib/assinatura/exigir-
 import { exigirOperacaoCaixa } from "@/lib/caixa/acesso-operacao";
 import {
   conferenciaAbertaParaCliente,
-  conferenciaRevelaEsperado,
+  conferenciaBloqueadaParaUsuario,
   mapearConferenciaCaixa,
   mapearMeioConferenciaRpc,
   podeRevelarEsperadoCaixaCego,
@@ -306,8 +306,10 @@ export async function iniciarFechamentoCaixa(input: {
       fechamentoCegoEmpresa: cegoEmpresa,
     });
     if (
-      !podeRevelarEsperadoCego &&
-      conferenciaRevelaEsperado(conferenciaCliente)
+      conferenciaBloqueadaParaUsuario({
+        conferencia: conferenciaCliente,
+        podeRevelarEsperado: podeRevelarEsperadoCego,
+      })
     ) {
       return { ok: false, erro: "Não foi possível iniciar a conferência." };
     }

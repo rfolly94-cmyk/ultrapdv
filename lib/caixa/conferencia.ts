@@ -423,6 +423,21 @@ export function conferenciaRevelaEsperado(conferencia: {
   );
 }
 
+/**
+ * Trava do fechamento cego: a conferência não pode chegar com o esperado a quem não pode vê-lo.
+ * Com o cego desligado, quem fecha já vê o esperado na tela do caixa; nada é bloqueado.
+ */
+export function conferenciaBloqueadaParaUsuario(input: {
+  conferencia: Parameters<typeof conferenciaRevelaEsperado>[0];
+  podeRevelarEsperado: boolean;
+}) {
+  return (
+    input.conferencia.fechamento_cego === true &&
+    !input.podeRevelarEsperado &&
+    conferenciaRevelaEsperado(input.conferencia)
+  );
+}
+
 export function totaisParaConferencia(movimentos: Parameters<typeof totaisDoLivro>[0]) {
   const totais = totaisDoLivro(movimentos);
   return {

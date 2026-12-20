@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { totalContadoDinheiro } from "@/lib/caixa/contador-dinheiro";
 import {
   conferenciaAbertaParaCliente,
+  conferenciaBloqueadaParaUsuario,
   conferenciaRevelaEsperado,
   conferirMeios,
   deveOcultarEsperadoCaixaAberto,
@@ -708,7 +709,11 @@ test("action iniciarFechamento: cego não entrega dinheiro_fisico_esperado ao op
   assert.match(fonte("app/caixa/actions.ts"), /carregarFechamentoCego\(supabase, empresaId\)/);
   assert.match(
     fonte("app/caixa/actions.ts"),
-    /!podeRevelarEsperadoCego &&\s*conferenciaRevelaEsperado\(conferenciaCliente\)/
+    /conferenciaBloqueadaParaUsuario\(\{\s*conferencia: conferenciaCliente,\s*podeRevelarEsperado: podeRevelarEsperadoCego,/
+  );
+  assert.equal(
+    conferenciaBloqueadaParaUsuario({ conferencia: cliente, podeRevelarEsperado: false }),
+    false
   );
 });
 
@@ -800,4 +805,59 @@ test("cego desligado: action entrega esperado; histórico fechado também", () =
     }),
     false
   );
+});
+
+test("iniciar fechamento: administrador e vendedor autorizado, com cego ligado e desligado", () => {
+  const vendedorComCaixa = {
+    ...presetDoPerfil("vendedor"),
+    caixa: { ...presetDoPerfil("caixa").caixa, reabrir: true },
+  };
+  const perfis = [
+    ["administrador", presetDoPerfil("administrador")],
+    ["vendedor com caixa", vendedorComCaixa],
+  ] as const;
+  for (const [nome, permissoes] of perfis) {
+    assert.equal(temPermissao(permissoes, "caixa", "fechar"), true, nome);
+    const podeRevelarEsperado = podeRevelarEsperadoCaixaCego(permissoes);
+    for (const cego of [true, false]) {
+      // Mesmo que o banco esqueça a flag, a configuração da empresa decide.
+      for (const flagRpc of [true, false]) {
+        const mapeada = mapearConferenciaCaixa({ ...RPC_VAZAMENTO_CEGO, fechamento_cego: flagRpc });
+        const cliente = conferenciaAbertaParaCliente({
+          conferencia: mapeada!,
+          fechamentoCegoEmpresa: cego,
+        });
+        const cegoEfetivo = cego || flagRpc;
+        assert.equal(
+          conferenciaBloqueadaParaUsuario({ conferencia: cliente, podeRevelarEsperado }),
+          false,
+          `${nome}, cego ${cego}, flag ${flagRpc}`
+        );
+        assert.equal(conferenciaRevelaEsperado(cliente), !cegoEfetivo, `${nome}, cego ${cego}`);
+        if (cegoEfetivo) {
+          assert.equal("dinheiro_fisico_esperado" in cliente, false);
+        } else {
+          assert.equal(cliente.dinheiro_fisico_esperado, 950);
+        }
+      }
+    }
+  }
+  assert.equal(podeRevelarEsperadoCaixaCego(vendedorComCaixa), false);
+});
+
+test("iniciar fechamento: a trava ainda barra o esperado no cego para quem não pode revelar", () => {
+  const vazada = { ...mapearConferenciaCaixa(RPC_VAZAMENTO_CEGO)!, fechamento_cego: true };
+  assert.equal(conferenciaRevelaEsperado(vazada), true);
+  assert.equal(conferenciaBloqueadaParaUsuario({ conferencia: vazada, podeRevelarEsperado: false }), true);
+  assert.equal(conferenciaBloqueadaParaUsuario({ conferencia: vazada, podeRevelarEsperado: true }), false);
+});
+
+test("iniciar fechamento: vendedor sem permissão de fechar é recusado antes do banco", () => {
+  assert.equal(temPermissao(presetDoPerfil("vendedor"), "caixa", "fechar"), false);
+  assert.equal(temPermissao(presetDoPerfil("contador"), "caixa", "fechar"), false);
+  const acao = fonte("app/caixa/actions.ts");
+  const inicio = acao.slice(acao.indexOf("export async function iniciarFechamentoCaixa"));
+  const guarda = inicio.indexOf('acao: "fechar"');
+  const rpc = inicio.indexOf("rpc_iniciar_fechamento_caixa");
+  assert.ok(guarda > 0 && rpc > guarda);
 });
