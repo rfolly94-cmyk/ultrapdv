@@ -12,6 +12,7 @@ import {
   respostaNegacaoCarteira,
 } from "@/lib/carteira/acesso-operacao";
 import { obterClaimsSessao } from "@/lib/supabase/claims";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import {
   createClient,
 } from "@/lib/supabase/server";
@@ -321,7 +322,8 @@ export async function POST(
     data,
     error,
   } =
-    await supabase.rpc(
+    await rpcServidor(
+      String(claimsData.claims.sub),
       rpcReceber,
       {
         p_empresa_id:

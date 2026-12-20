@@ -806,7 +806,7 @@ export async function prepararNfeVenda(input: {
           indicadorIe,
         });
       const { error: snapVendaErro } =
-        await supabase
+        await admin
           .from("vendas")
           .update({
             snapshot_fiscal:
@@ -849,7 +849,7 @@ export async function prepararNfeVenda(input: {
       }
     }
 
-    let pagamentosConfirmados =
+    const pagamentosConfirmados =
       filtrarPagamentosFinanceiros(
         pagamentos
       );

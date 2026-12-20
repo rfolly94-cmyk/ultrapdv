@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { totaisDoLivro } from "./saldo";
@@ -24,6 +25,7 @@ import type {
   CaixaReabertura,
   CaixaResumoAnterior,
   CaixaSessao,
+  DevolucaoPendente,
   PainelCaixa,
   StatusCaixa,
   TipoMovimentoCaixa,
@@ -56,12 +58,18 @@ function tipoMovimento(valor: unknown): TipoMovimentoCaixa {
     bruto === "ajuste" ||
     bruto === "venda" ||
     bruto === "recebimento_carteira" ||
-    bruto === "estorno_recebimento"
+    bruto === "estorno_recebimento" ||
+    bruto === "ajuste_venda" ||
+    bruto === "estorno_venda"
   ) {
     return bruto;
   }
   return "ajuste";
 }
+
+type ClienteCaixa =
+  | Awaited<ReturnType<typeof createClient>>
+  | ReturnType<typeof createAdminClient>;
 
 type LinhaCaixa = {
   id: string;
@@ -189,7 +197,7 @@ function mapearMovimento(
 }
 
 async function nomesUsuarios(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: ClienteCaixa,
   ids: string[]
 ) {
   const unicos = [...new Set(ids.filter(Boolean))];
@@ -243,7 +251,7 @@ function mapearFechamentoMeio(linha: {
 }
 
 async function carregarHistoricoFechamentos(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: ClienteCaixa,
   empresaId: string,
   idsCaixa: string[]
 ) {
@@ -367,7 +375,7 @@ async function carregarHistoricoFechamentos(
 }
 
 async function carregarEventosGaveta(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: ClienteCaixa,
   empresaId: string,
   idsCaixa: string[],
   nomes: Map<string, string>
@@ -416,7 +424,7 @@ async function carregarEventosGaveta(
 }
 
 export async function carregarConfiguracaoCaixaEmpresa(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: ClienteCaixa,
   empresaId: string
 ) {
   const { data } = await supabase
@@ -447,7 +455,7 @@ export async function carregarConfiguracaoCaixaEmpresa(
 }
 
 export async function carregarFechamentoCego(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: ClienteCaixa,
   empresaId: string
 ) {
   const cfg = await carregarConfiguracaoCaixaEmpresa(supabase, empresaId);
@@ -455,7 +463,7 @@ export async function carregarFechamentoCego(
 }
 
 async function mapearLivro(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: ClienteCaixa,
   movimentos: LinhaMovimento[],
   idsUsuarios: string[]
 ) {
@@ -466,11 +474,42 @@ async function mapearLivro(
   };
 }
 
+async function carregarDevolucoesPendentes(
+  supabase: ClienteCaixa,
+  empresaId: string
+): Promise<DevolucaoPendente[]> {
+  const { data } = await supabase
+    .from("vendas_devolucoes")
+    .select(
+      "id, venda_id, venda_numero, cliente_nome, forma_nome, afeta_caixa_fisico, valor, created_at"
+    )
+    .eq("empresa_id", empresaId)
+    .eq("status", "pendente")
+    .order("created_at", { ascending: true })
+    .limit(100);
+
+  return (data ?? []).map((linha) => ({
+    id: String(linha.id),
+    venda_id: String(linha.venda_id),
+    venda_numero: linha.venda_numero == null ? null : Number(linha.venda_numero),
+    cliente_nome: texto(linha.cliente_nome),
+    forma_nome: texto(linha.forma_nome),
+    afeta_caixa_fisico: linha.afeta_caixa_fisico === true,
+    valor: numero(linha.valor),
+    created_at: String(linha.created_at),
+  }));
+}
+
+/**
+ * Lê o livro com o cliente do servidor: no fechamento cego, o banco esconde o
+ * caixa aberto de quem consulta direto. Quem chama valida sessão, permissão e
+ * empresa antes; toda consulta filtra por empresa.
+ */
 export async function carregarPainelCaixa(
   empresaId: string,
   opcoes?: { podeRevelarEsperadoCego?: boolean }
 ): Promise<PainelCaixa> {
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   const id = String(empresaId ?? "").trim();
 
   const { data: caixasBrutas } = await supabase
@@ -505,9 +544,10 @@ export async function carregarPainelCaixa(
     ...caixas.map((caixa) => caixa.usuario_fechamento_id ?? ""),
     ...movimentos.map((movimento) => movimento.usuario_id),
   ]);
-  const [historico, eventosPorCaixa] = await Promise.all([
+  const [historico, eventosPorCaixa, devolucoesPendentes] = await Promise.all([
     carregarHistoricoFechamentos(supabase, id, idsCaixa),
     carregarEventosGaveta(supabase, id, idsCaixa, nomes),
+    carregarDevolucoesPendentes(supabase, id),
   ]);
   const idsUsuariosEventos = [...eventosPorCaixa.values()].flatMap((lista) =>
     lista.map((evento) => evento.usuario_id)
@@ -585,6 +625,7 @@ export async function carregarPainelCaixa(
   return {
     atual: atualSanitizado,
     anteriores,
+    devolucoesPendentes,
     fechamentoCego,
     controleAtivo: configuracao.controleAtivo,
     caixaReabrirElegivelId: idCaixaReabrirElegivel(
@@ -604,7 +645,7 @@ export async function carregarDetalheCaixa(input: {
   caixaId: string;
   podeRevelarEsperadoCego?: boolean;
 }) {
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   const empresaId = String(input.empresaId ?? "").trim();
   const caixaId = String(input.caixaId ?? "").trim();
 

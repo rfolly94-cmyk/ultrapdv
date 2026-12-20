@@ -142,6 +142,49 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Tabela com larguras explícitas (colgroup). A coluna de nome usa 35% da
+ * tabela, entre 280 px e 500 px: porcentagem pura na <col> e limites por
+ * container query (clamp() com % em coluna é tratado como auto).
+ */
+.updv-table-scroll-fixo {
+  container-type: inline-size;
+}
+
+.updv-table-fixo {
+  table-layout: fixed;
+}
+
+.updv-table-fixo col.updv-col-nome {
+  width: 35%;
+}
+
+@container (max-width: 799px) {
+  .updv-table-fixo col.updv-col-nome {
+    width: 280px;
+  }
+}
+
+@container (min-width: 1429px) {
+  .updv-table-fixo col.updv-col-nome {
+    width: 500px;
+  }
+}
+
+.updv-table-fixo thead th {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.updv-table-fixo .updv-cell-nome {
+  overflow: hidden;
+}
+
+.updv-table-fixo thead th.updv-cell-acoes,
+.updv-table-fixo tbody td.updv-cell-acoes {
+  padding-inline: 4px;
+}
+
 .updv-table-empty {
   height: 160px !important;
   text-align: center;

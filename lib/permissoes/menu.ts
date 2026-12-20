@@ -46,6 +46,12 @@ export const ABAS_CONFIGURACOES_PERMISSAO = [
     acao: "acessar" as const,
   },
   {
+    label: "Terminais",
+    href: "/configuracoes/terminais",
+    modulo: "configuracoes" as const,
+    acao: "acessar" as const,
+  },
+  {
     label: "Usuários",
     href: "/configuracoes/usuarios",
     modulo: "usuarios" as const,

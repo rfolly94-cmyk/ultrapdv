@@ -324,6 +324,10 @@ export function resolverExigenciaRota(
     return { tipo: "permissao", modulo: "configuracoes", acao: "acessar" };
   }
 
+  if (pathname.startsWith("/configuracoes/terminais")) {
+    return { tipo: "permissao", modulo: "configuracoes", acao: "acessar" };
+  }
+
   if (pathname.startsWith("/configuracoes/balancas")) {
     return { tipo: "permissao", modulo: "configuracoes", acao: "acessar" };
   }

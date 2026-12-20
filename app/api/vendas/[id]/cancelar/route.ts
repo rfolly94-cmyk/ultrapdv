@@ -11,6 +11,12 @@ import {
   createAdminClient,
 } from "@/lib/supabase/admin";
 import {
+  rpcServidor,
+} from "@/lib/supabase/rpc-servidor";
+import { exigirOperacaoCaixa } from "@/lib/caixa/acesso-operacao";
+import { controleCaixaAtivo } from "@/lib/caixa/controle-servidor";
+import { buscarCaixaAbertoEmpresa } from "@/lib/caixa/sessao-aberta";
+import {
   exigirOperacaoVenda,
   respostaNegacaoVenda,
 } from "@/lib/vendas/acesso-operacao";
@@ -32,6 +38,8 @@ type Body = {
     | DestinoRecebido
     | null;
   confirmar_fiscal_comercial?: boolean;
+  /** O dinheiro saiu do caixa neste momento. */
+  dinheiro_entregue?: boolean;
 };
 
 function json(
@@ -136,6 +144,27 @@ async function contexto() {
   return {
     vinculo,
   };
+}
+
+/** Tirar dinheiro do caixa exige a permissão do Caixa, além da de cancelar. */
+async function podeEntregarDinheiro(empresaId: string) {
+  const admin = createAdminClient();
+  if (!(await controleCaixaAtivo(admin, empresaId))) {
+    return true;
+  }
+  try {
+    await exigirOperacaoCaixa({
+      empresaId,
+      acao: "movimentar",
+      origem: "api/vendas/cancelar",
+    });
+  } catch (error) {
+    if (respostaNegacaoVenda(error)) {
+      return false;
+    }
+    throw error;
+  }
+  return Boolean(await buscarCaixaAbertoEmpresa(admin, empresaId, { semAviso: true }));
 }
 
 export async function GET(
@@ -253,6 +282,8 @@ export async function GET(
           boolean;
         permite_troco:
           boolean;
+        afeta_caixa_fisico:
+          boolean;
       }
     >();
 
@@ -266,7 +297,7 @@ export async function GET(
           "formas_pagamento"
         )
         .select(
-          "id, permite_fiado, movimenta_caixa, permite_troco"
+          "id, permite_fiado, movimenta_caixa, permite_troco, afeta_caixa_fisico"
         )
         .eq(
           "empresa_id",
@@ -310,6 +341,11 @@ export async function GET(
               forma
                 .permite_troco
             ),
+          afeta_caixa_fisico:
+            Boolean(
+              forma
+                .afeta_caixa_fisico
+            ),
         }
       );
     }
@@ -348,6 +384,19 @@ export async function GET(
         },
         0
       );
+
+  /** Só para exibir: sem cliente, não há escolha entre devolução e crédito. */
+  const pagoNaVenda =
+    Math.max(
+      (pagamentos ?? []).reduce(
+        (total, pagamento) =>
+          formasPorId.get(pagamento.forma_pagamento_id)?.permite_fiado === false
+            ? total + Number(pagamento.valor ?? 0)
+            : total,
+        0
+      ) - Number(venda.troco ?? 0),
+      0
+    );
 
   const pagamentoImediatoLiquido =
     venda.cliente_id
@@ -526,9 +575,19 @@ export async function GET(
       .limit(1)
       .maybeSingle();
 
+  const recebeuDinheiro =
+    valorRecebidoFiado > 0 ||
+    (pagamentos ?? []).some(
+      (pagamento) =>
+        formasPorId.get(pagamento.forma_pagamento_id)?.afeta_caixa_fisico
+    );
+
   return json({
     ok: true,
     preflight: {
+      pode_entregar_dinheiro:
+        recebeuDinheiro &&
+        (await podeEntregarDinheiro(String(ctx.vinculo.empresa_id))),
       venda_id:
         venda.id,
       numero:
@@ -561,6 +620,8 @@ export async function GET(
           0
         ),
 
+      pago_na_venda:
+        Number(pagoNaVenda.toFixed(2)),
       pagamento_imediato_liquido:
         Number(
           pagamentoImediatoLiquido
@@ -712,23 +773,41 @@ export async function POST(
     );
   }
 
+  const dinheiroEntregue =
+    body.dinheiro_entregue === true && destino !== "CREDITO";
+
+  if (
+    dinheiroEntregue &&
+    !(await podeEntregarDinheiro(String(ctx.vinculo.empresa_id)))
+  ) {
+    return json(
+      {
+        ok: false,
+        erro:
+          "Para entregar o dinheiro agora é preciso caixa aberto e permissão de movimentar o caixa. Cancele sem marcar a entrega e registre a devolução depois.",
+      },
+      409
+    );
+  }
+
   const {
     data,
     error,
   } =
-    await admin.rpc(
+    await rpcServidor(
+      String(ctx.vinculo.usuario_id),
       "rpc_cancelar_venda_comercial",
       {
         p_empresa_id:
           ctx.vinculo.empresa_id,
-        p_usuario_id:
-          ctx.vinculo.usuario_id,
         p_venda_id:
           vendaId,
         p_motivo:
           motivo,
         p_destino_recebido:
           destino,
+        p_devolver_dinheiro:
+          dinheiroEntregue,
       }
     );
 

@@ -431,16 +431,25 @@ export function EstoqueWorkspace({
         }
       />
 
-        <DataTable minWidth={880}>
+        <DataTable minWidth={960} layout="fixo">
+          <colgroup>
+            <col style={{ width: 104 }} />
+            <col className="updv-col-nome" />
+            <col style={{ width: 120 }} />
+            <col style={{ width: 120 }} />
+            <col style={{ width: 100 }} />
+            <col style={{ width: 100 }} />
+            <col />
+          </colgroup>
           <thead>
             <tr>
+              <th>Ações</th>
               <th>Produto</th>
               <th>Código</th>
               <th className="num">Saldo</th>
               <th className="num">Mínimo</th>
               <th className="num">Máximo</th>
               <th>Status</th>
-              <th>Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -456,11 +465,30 @@ export function EstoqueWorkspace({
                   data-selected={produtoPainel?.id === produto.id}
                   onClick={() => abrirPainel(produto)}
                 >
-                  <td className="font-medium">
-                    {produto.nome}
-                    {!produto.ativo ? (
-                      <span className="ml-2 text-zinc-400">Inativo</span>
-                    ) : null}
+                  <td>
+                    <RowActions
+                      items={[
+                        {
+                          label: "Movimentações",
+                          onClick: () => abrirPainel(produto),
+                        },
+                        {
+                          label: "Limites",
+                          onClick: () => abrirLimites(produto),
+                          hidden: !ehAdmin,
+                        },
+                      ]}
+                    />
+                  </td>
+                  <td className="updv-cell-nome font-medium">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate" title={produto.nome}>
+                        {produto.nome}
+                      </span>
+                      {!produto.ativo ? (
+                        <span className="shrink-0 text-zinc-400">Inativo</span>
+                      ) : null}
+                    </div>
                   </td>
                   <td>{produto.codigo}</td>
                   <td className="num font-medium">
@@ -477,21 +505,6 @@ export function EstoqueWorkspace({
                   </td>
                   <td>
                     <StatusBadge status={baixo ? "baixo" : "normal"} />
-                  </td>
-                  <td>
-                    <RowActions
-                      items={[
-                        {
-                          label: "Movimentações",
-                          onClick: () => abrirPainel(produto),
-                        },
-                        {
-                          label: "Limites",
-                          onClick: () => abrirLimites(produto),
-                          hidden: !ehAdmin,
-                        },
-                      ]}
-                    />
                   </td>
                 </tr>
               );

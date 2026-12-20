@@ -32,13 +32,21 @@ export function uuidCaixaValido(valor: string) {
   );
 }
 
+/** Recusa lançada por uma função do banco (RAISE EXCEPTION). O Supabase a devolve como objeto simples. */
+function recusaDoBanco(erro: unknown) {
+  const objeto = erro as { code?: unknown; message?: unknown } | null;
+  return typeof objeto === "object" && objeto?.code === "P0001"
+    ? String(objeto.message ?? "")
+    : "";
+}
+
 export function mensagemErroCaixa(erro: unknown, fallback: string) {
   const texto =
     erro instanceof Error
       ? erro.message
       : typeof erro === "string"
         ? erro
-        : "";
+        : recusaDoBanco(erro);
   const limpo = String(texto ?? "").trim();
   if (!limpo) {
     return fallback;

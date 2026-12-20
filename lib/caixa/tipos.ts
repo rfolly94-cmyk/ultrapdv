@@ -9,6 +9,8 @@ export const TIPOS_MOVIMENTO_CAIXA = [
   "venda",
   "recebimento_carteira",
   "estorno_recebimento",
+  "ajuste_venda",
+  "estorno_venda",
 ] as const;
 export type TipoMovimentoCaixa = (typeof TIPOS_MOVIMENTO_CAIXA)[number];
 
@@ -110,21 +112,22 @@ export type CaixaTotais = {
   sangrias: number;
   outrasEntradas: number;
   outrasSaidas: number;
-  entradas: number;
-  saidas: number;
+  /** Nulo quando o fechamento cego oculta o valor. */
+  entradas: number | null;
+  saidas: number | null;
   saldoAtual: number | null;
-  vendasTotal: number;
+  vendasTotal: number | null;
   vendasDinheiro: number | null;
-  vendasPix: number;
-  vendasCredito: number;
-  vendasDebito: number;
-  vendasOutros: number;
-  recebimentosCarteira: number;
-  estornos: number;
-  meiosPix: number;
-  meiosCredito: number;
-  meiosDebito: number;
-  meiosOutros: number;
+  vendasPix: number | null;
+  vendasCredito: number | null;
+  vendasDebito: number | null;
+  vendasOutros: number | null;
+  recebimentosCarteira: number | null;
+  estornos: number | null;
+  meiosPix: number | null;
+  meiosCredito: number | null;
+  meiosDebito: number | null;
+  meiosOutros: number | null;
 };
 
 export type StatusDiferencaCaixa = "conferido" | "falta" | "sobra";
@@ -163,11 +166,11 @@ export type ConferenciaCaixa = {
   movimentos_qtd: number;
   fechamento_cego: boolean;
   saldo_inicial: number;
-  vendas_liquidas: number;
-  recebimentos_carteira: number;
+  vendas_liquidas?: number;
+  recebimentos_carteira?: number;
   suprimentos: number;
   sangrias: number;
-  estornos: number;
+  estornos?: number;
   dinheiro_fisico_esperado?: number;
   meios: MeioConferenciaCaixa[];
 };
@@ -178,7 +181,20 @@ export type CaixaResumoAnterior = CaixaSessao &
     conferencia: CaixaFechamentoMeio[];
   };
 
+/** Valor de venda cancelada que ainda não foi devolvido ao cliente. */
+export type DevolucaoPendente = {
+  id: string;
+  venda_id: string;
+  venda_numero: number | null;
+  cliente_nome: string | null;
+  forma_nome: string | null;
+  afeta_caixa_fisico: boolean;
+  valor: number;
+  created_at: string;
+};
+
 export type PainelCaixa = {
+  devolucoesPendentes: DevolucaoPendente[];
   atual: (CaixaSessao & CaixaTotais & { movimentos: CaixaMovimento[] }) | null;
   anteriores: CaixaResumoAnterior[];
   fechamentoCego: boolean;

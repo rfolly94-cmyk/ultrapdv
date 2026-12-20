@@ -48,6 +48,18 @@ function texto(valor: FormDataEntryValue | null) {
   return String(valor ?? "").trim();
 }
 
+/** Grava pelo servidor, depois de exigirAdministradorPix: o banco não aceita gravação de usuário comum. */
+async function gravarIntegracaoPix(
+  empresaId: string,
+  id: string | null | undefined,
+  registro: Record<string, unknown>
+) {
+  const tabela = createAdminClient().from("integracoes_pix");
+  return id
+    ? tabela.update(registro).eq("id", id).eq("empresa_id", empresaId)
+    : tabela.insert(registro);
+}
+
 export async function salvarConfiguracaoPixLocal(formData: FormData) {
   const { supabase, empresaId } = await exigirAdministradorPix();
 
@@ -99,9 +111,7 @@ export async function salvarConfiguracaoPixLocal(formData: FormData) {
     updated_at: new Date().toISOString(),
   };
 
-  const { error } = atual?.id
-    ? await supabase.from("integracoes_pix").update(registro).eq("id", atual.id)
-    : await supabase.from("integracoes_pix").insert(registro);
+  const { error } = await gravarIntegracaoPix(empresaId, atual?.id, registro);
 
   if (error) {
     return { ok: false as const, erro: error.message };
@@ -567,9 +577,7 @@ export async function salvarConfiguracaoPix(formData: FormData) {
     updated_at: new Date().toISOString(),
   };
 
-  const { error } = atual?.id
-    ? await supabase.from("integracoes_pix").update(registro).eq("id", atual.id)
-    : await supabase.from("integracoes_pix").insert(registro);
+  const { error } = await gravarIntegracaoPix(empresaId, atual?.id, registro);
 
   if (error) {
     return { ok: false as const, erro: error.message };

@@ -58,6 +58,7 @@ export function rotaOperacionalBloqueadaQuandoSuspensa(pathname: string) {
     "/configuracoes/financeiro",
     "/configuracoes/fiscal",
     "/configuracoes/caixa",
+    "/configuracoes/terminais",
     "/api/",
   ];
 

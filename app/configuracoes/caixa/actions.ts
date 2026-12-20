@@ -12,6 +12,7 @@ import { buscarCaixaAbertoEmpresa } from "@/lib/caixa/sessao-aberta";
 import { mensagemErroCaixa } from "@/lib/caixa/valor";
 import { ErroPermissao } from "@/lib/permissoes/erro";
 import { exigirPermissao } from "@/lib/permissoes/exigir-permissao";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import { createClient } from "@/lib/supabase/server";
 
 type Resultado =
@@ -68,7 +69,8 @@ export async function definirAbrirGavetaAposVendaDinheiro(input: {
     throw error;
   }
 
-  const { error } = await supabase.rpc(
+  const { error } = await rpcServidor(
+    String(usuarioId),
     "rpc_definir_abrir_gaveta_apos_venda_dinheiro",
     { p_ativo: input.ativo === true }
   );
@@ -137,7 +139,7 @@ export async function definirControleCaixa(input: {
     }
   }
 
-  const { error } = await supabase.rpc("rpc_definir_controle_caixa", {
+  const { error } = await rpcServidor(String(usuarioId), "rpc_definir_controle_caixa", {
     p_ativo: ativo,
   });
 

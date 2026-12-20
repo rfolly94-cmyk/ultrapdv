@@ -8,6 +8,7 @@ import { LogoEmpresa } from "@/components/empresa/logo-empresa";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { SinoNotificacoes } from "@/components/notificacoes/sino-notificacoes";
 import { AssistenteFlutuante } from "@/components/suporte/assistente-flutuante";
+import { IdentificadorTerminal } from "@/components/terminais/identificador-terminal";
 import type { IdentidadeEmpresaPublica } from "@/lib/empresa/logo";
 import { EntitlementsUiProvider } from "@/lib/plataforma/entitlements/contexto-ui";
 import { PermissoesUiProvider } from "@/lib/permissoes/contexto-ui";
@@ -52,6 +53,9 @@ export function AppShell({
     pathname.startsWith("/auth") ||
     pathname.startsWith("/pdv") ||
     pathname.startsWith("/catalogo");
+
+  const identificaTerminal =
+    pathname !== "/" && (!semChrome || pathname.startsWith("/pdv"));
 
   const largura = recolhida
     ? "w-[var(--sidebar-collapsed)]"
@@ -138,6 +142,9 @@ export function AppShell({
   return (
     <PermissoesUiProvider value={permissoes}>
       <EntitlementsUiProvider value={recursosLiberados}>
+        {identidade?.empresaId && identificaTerminal ? (
+          <IdentificadorTerminal key={`terminal-${identidade.empresaId}`} />
+        ) : null}
         {conteudo}
       </EntitlementsUiProvider>
     </PermissoesUiProvider>

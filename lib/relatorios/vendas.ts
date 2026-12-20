@@ -1,3 +1,9 @@
+import {
+  MENSAGEM_PAGAMENTOS_OCULTOS_CEGO,
+  inicioOcultoPeloFechamentoCego,
+  ocultaPeloFechamentoCego,
+} from "@/lib/caixa/cego-pagamentos";
+import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
 import { filtrarRegistrosDaEmpresaAtiva } from "@/lib/empresa/assert-registro-empresa-ativa";
 import {
   faturamentoVendas,
@@ -92,6 +98,22 @@ export async function carregarBaseVendas(filtros: FiltrosRelatorio) {
     usuarios,
     formas: formas.data ?? [],
   };
+}
+
+/** Vendas do caixa aberto que o fechamento cego tira dos totais por forma de pagamento. */
+export async function vendasOcultasPorForma(
+  base: Awaited<ReturnType<typeof carregarBaseVendas>>
+) {
+  const inicioOculto = await inicioOcultoPeloFechamentoCego({
+    supabase: base.ctx.supabase,
+    empresaId: base.ctx.empresaId,
+    permissoes: (await obterPermissoesSessao())?.permissoes,
+  });
+  return new Set(
+    base.vendas
+      .filter((venda) => ocultaPeloFechamentoCego(dataVenda(venda), inicioOculto))
+      .map((venda) => venda.id)
+  );
 }
 
 async function buscarPagamentos(
@@ -226,13 +248,20 @@ export async function carregarRelatorioVendas(
   if (filtros.vendedorId) {
     filtradas = filtradas.filter((venda) => venda.usuario_id === filtros.vendedorId);
   }
+  let aviso: string | null = null;
   if (filtros.formaId) {
+    const ocultas = await vendasOcultasPorForma(base);
+    if (ocultas.size > 0) {
+      aviso = MENSAGEM_PAGAMENTOS_OCULTOS_CEGO;
+    }
     const vendaIdsForma = new Set(
       base.pagamentos
         .filter((item) => String((item as { forma_pagamento_id?: string }).forma_pagamento_id ?? "") === filtros.formaId)
         .map((item) => item.venda_id)
     );
-    filtradas = filtradas.filter((venda) => vendaIdsForma.has(venda.id));
+    filtradas = filtradas.filter(
+      (venda) => vendaIdsForma.has(venda.id) && !ocultas.has(venda.id)
+    );
   }
 
   const validasFiltradas = filtradas.filter((venda) =>
@@ -256,6 +285,7 @@ export async function carregarRelatorioVendas(
 
   return {
     titulo: "Vendas no período",
+    aviso,
     vazio: "Nenhuma venda encontrada para este período.",
     indicadores: [
       { label: "Faturamento", valor: formatarMoeda(faturamento), hint: "Somente vendas finalizadas" },

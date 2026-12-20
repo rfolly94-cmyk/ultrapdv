@@ -1,3 +1,8 @@
+import {
+  MENSAGEM_PAGAMENTOS_OCULTOS_CEGO,
+  inicioOcultoPeloFechamentoCego,
+  ocultaPeloFechamentoCego,
+} from "@/lib/caixa/cego-pagamentos";
 import { autorizarFerramentaIa, recusaFerramentaIa } from "../permissoes";
 import { argumentosTentaramEmpresaId } from "../ferramentas/args";
 import type { ContextoFerramentaIa } from "../ferramentas/contexto";
@@ -7,9 +12,59 @@ import {
 } from "../tipos";
 import { fonteConsultaIa } from "./catalogo";
 import { criarCarregadorConsulta } from "./carregar";
-import { executarConsultaDados } from "./executar";
+import { executarConsultaDados, type CarregarFonteConsulta } from "./executar";
 import { registrarObservabilidadeConsulta } from "./observabilidade";
 import { validarConsultaDados } from "./validar";
+
+/** Pagamentos e recebimentos por forma não incluem o caixa aberto no fechamento cego. */
+async function carregadorSemCaixaCego(
+  ctx: ContextoFerramentaIa,
+  fontes: Set<string>,
+  aoOcultar: () => void
+): Promise<CarregarFonteConsulta> {
+  const carregar = criarCarregadorConsulta(ctx.supabase);
+  if (!fontes.has("pagamentos") && !fontes.has("recebimentos")) {
+    return carregar;
+  }
+  const inicioOculto = await inicioOcultoPeloFechamentoCego({
+    supabase: ctx.supabase,
+    empresaId: ctx.empresaId,
+    permissoes: ctx.permissoes,
+  });
+  if (!inicioOculto) {
+    return carregar;
+  }
+
+  const { data, error } = await ctx.supabase
+    .from("vendas")
+    .select("id")
+    .eq("empresa_id", ctx.empresaId)
+    .or(
+      `finalizada_at.gte.${inicioOculto.toISOString()},created_at.gte.${inicioOculto.toISOString()}`
+    )
+    .limit(5000);
+  if (error) {
+    throw new Error(error.message);
+  }
+  const vendasOcultas = new Set((data ?? []).map((venda) => String(venda.id)));
+
+  return async (params) => {
+    const linhas = await carregar(params);
+    const visiveis = linhas.filter((linha) => {
+      if (params.fonte.nome === "pagamentos") {
+        return !vendasOcultas.has(String(linha.venda_id));
+      }
+      if (params.fonte.nome === "recebimentos") {
+        return !ocultaPeloFechamentoCego(String(linha.created_at ?? ""), inicioOculto);
+      }
+      return true;
+    });
+    if (visiveis.length < linhas.length) {
+      aoOcultar();
+    }
+    return visiveis;
+  };
+}
 
 export async function consultarDadosIa(
   ctx: ContextoFerramentaIa,
@@ -81,12 +136,18 @@ export async function consultarDadosIa(
   }
 
   const inicio = Date.now();
+  let ocultou = false;
   try {
     const resultado = await executarConsultaDados({
       consulta: validada.consulta,
       empresaId: ctx.empresaId,
-      carregar: criarCarregadorConsulta(ctx.supabase),
+      carregar: await carregadorSemCaixaCego(ctx, fontes, () => {
+        ocultou = true;
+      }),
     });
+    if (ocultou && resultado.ok) {
+      resultado.avisos.push(MENSAGEM_PAGAMENTOS_OCULTOS_CEGO);
+    }
     registrarObservabilidadeConsulta({
       empresaId: ctx.empresaId,
       usuarioId: ctx.usuarioId,

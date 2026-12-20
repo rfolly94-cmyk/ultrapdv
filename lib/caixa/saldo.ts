@@ -97,7 +97,7 @@ export function totaisDoLivro(
       suprimentos += entrada;
     } else if (tipo === "sangria") {
       sangrias += saida;
-    } else if (tipo === "venda") {
+    } else if (tipo === "venda" || tipo === "ajuste_venda") {
       vendasTotal += liquido;
       if (movimento.afeta_caixa_fisico_snapshot === true) {
         vendasDinheiro += liquido;
@@ -121,7 +121,7 @@ export function totaisDoLivro(
     } else if (tipo === "recebimento_carteira") {
       recebimentosCarteira += liquido;
       acumularMeioNaoFisico(movimento, liquido, meios);
-    } else if (tipo === "estorno_recebimento") {
+    } else if (tipo === "estorno_recebimento" || tipo === "estorno_venda") {
       estornos += round2(saida - entrada);
       acumularMeioNaoFisico(movimento, liquido, meios);
     } else {

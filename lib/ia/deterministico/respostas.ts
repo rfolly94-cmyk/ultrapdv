@@ -257,7 +257,11 @@ const TEMPLATES: Record<NomeIntencaoDeterministica, Template> = {
       dados.saldoAtual == null
         ? "O saldo esperado está oculto neste caixa."
         : `O saldo esperado é ${formatarMoeda(num(dados.saldoAtual))}.`;
-    return `O caixa nº ${texto(dados.numero) || "atual"} está aberto. Entradas: ${formatarMoeda(num(dados.entradas))}. Saídas: ${formatarMoeda(num(dados.saidas))}. Suprimentos: ${formatarMoeda(num(dados.suprimentos))}. Sangrias: ${formatarMoeda(num(dados.sangrias))}. ${saldo}`;
+    const livro =
+      dados.entradas == null || dados.saidas == null
+        ? ""
+        : ` Entradas: ${formatarMoeda(num(dados.entradas))}. Saídas: ${formatarMoeda(num(dados.saidas))}.`;
+    return `O caixa nº ${texto(dados.numero) || "atual"} está aberto.${livro} Suprimentos: ${formatarMoeda(num(dados.suprimentos))}. Sangrias: ${formatarMoeda(num(dados.sangrias))}. ${saldo}`;
   },
   "notificacoes.resumo": (_intencao, dados) => {
     const contador = num(dados.contador);

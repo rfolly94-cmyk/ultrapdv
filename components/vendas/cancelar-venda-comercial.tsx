@@ -34,6 +34,9 @@ type Preflight = {
   valor_fiado_aberto?:
     number;
 
+  /** Valor pago na venda, com ou sem cliente identificado. */
+  pago_na_venda?:
+    number;
   pagamento_imediato_liquido?:
     number;
   fiado_recebido?:
@@ -44,6 +47,8 @@ type Preflight = {
   exige_destino_recebido?:
     boolean;
   permite_credito?:
+    boolean;
+  pode_entregar_dinheiro?:
     boolean;
 
   possui_documento_fiscal?:
@@ -89,6 +94,10 @@ type Resposta = {
       number;
     devolucao_status?:
       string | null;
+    devolucao_pendente?:
+      number;
+    devolucao_concluida?:
+      number;
   };
 };
 
@@ -180,8 +189,11 @@ export function CancelarVendaComercial({
   ] =
     useState(false);
 
+  const [dinheiroEntregue, setDinheiroEntregue] = useState(false);
+
   function fechar() {
     setAberto(false);
+    setDinheiroEntregue(false);
     setMensagem(null);
     setDestinoRecebido(null);
     setAvisoFiscalOk(false);
@@ -205,6 +217,7 @@ export function CancelarVendaComercial({
       null
     );
     setAvisoFiscalOk(false);
+    setDinheiroEntregue(false);
     setPreflight(null);
     setCarregandoAnalise(
       true
@@ -356,6 +369,8 @@ export function CancelarVendaComercial({
                   Boolean(
                     preflight?.possui_documento_fiscal
                   ) && avisoFiscalOk,
+                dinheiro_entregue:
+                  dinheiroEntregue && destinoRecebido !== "CREDITO",
               }),
           }
         );
@@ -401,7 +416,14 @@ export function CancelarVendaComercial({
       const devolucao =
         Number(
           resultado
-            .devolucao_registrada ??
+            .devolucao_pendente ??
+          0
+        );
+
+      const devolvido =
+        Number(
+          resultado
+            .devolucao_concluida ??
           0
         );
 
@@ -423,6 +445,12 @@ export function CancelarVendaComercial({
         );
       }
 
+      if (devolvido > 0) {
+        partes.push(
+          `${dinheiro(devolvido)} em dinheiro lançados como saída do caixa.`
+        );
+      }
+
       if (
         devolucao >
         0
@@ -430,7 +458,7 @@ export function CancelarVendaComercial({
         partes.push(
           `Devolução de ${dinheiro(
             devolucao
-          )} registrada como PENDENTE.`
+          )} pendente: confirme no Caixa quando o valor for devolvido.`
         );
       }
 
@@ -569,7 +597,9 @@ export function CancelarVendaComercial({
                 <p className="mt-1 font-semibold text-zinc-950">
                   {dinheiro(
                     preflight
-                      .pagamento_imediato_liquido
+                      .pago_na_venda ??
+                      preflight
+                        .pagamento_imediato_liquido
                   )}
                 </p>
               </div>
@@ -685,6 +715,25 @@ export function CancelarVendaComercial({
           </div>
         </div>
       )}
+
+      {preflight?.pode_entregar_dinheiro &&
+        destinoRecebido !== "CREDITO" && (
+          <label className="mt-4 flex items-start gap-2 rounded-xl border border-zinc-200 bg-white p-3 text-sm text-zinc-800">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              checked={dinheiroEntregue}
+              onChange={(event) => setDinheiroEntregue(event.target.checked)}
+            />
+            <span>
+              Entreguei o dinheiro ao cliente agora.
+              <span className="mt-0.5 block text-zinc-500">
+                Lança a saída no caixa aberto. Se não marcar, a devolução fica
+                pendente no Caixa.
+              </span>
+            </span>
+          </label>
+        )}
 
       <label className="mt-4 block">
         <span className="text-sm font-medium text-red-950">

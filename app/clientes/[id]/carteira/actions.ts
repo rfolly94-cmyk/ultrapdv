@@ -14,6 +14,7 @@ import {
   exigirOperacaoCarteira,
 } from "@/lib/carteira/acesso-operacao";
 import { ErroEntitlement } from "@/lib/plataforma/entitlements/erro";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import { createClient } from "@/lib/supabase/server";
 import { carregarResumoCarteiraListagem } from "@/lib/clientes/carregar-resumo-carteira";
 import { ErroPermissao } from "@/lib/permissoes/erro";
@@ -132,6 +133,8 @@ async function getContexto() {
 
   return {
     supabase,
+    usuarioId:
+      String(claimsData.claims.sub),
     empresaId:
       vinculo.empresa_id,
   };
@@ -143,6 +146,7 @@ export async function receberCarteira(
   try {
     const {
       supabase,
+      usuarioId,
       empresaId,
     } =
       await getContexto();
@@ -274,7 +278,8 @@ export async function receberCarteira(
     const {
       data,
       error,
-    } = await supabase.rpc(
+    } = await rpcServidor(
+      usuarioId,
       rpcReceber,
       {
         p_empresa_id:
@@ -415,7 +420,7 @@ export async function estornarRecebimentoCarteira(
   input: EstornarInput
 ): Promise<Resultado> {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { supabase, usuarioId, empresaId } = await getContexto();
 
     try {
       await exigirOperacaoCarteira({
@@ -456,7 +461,8 @@ export async function estornarRecebimentoCarteira(
     const controleAtivo = await controleCaixaAtivo(supabase, empresaId);
     const rpcEstornar = rpcEstornarCarteiraPorControle(controleAtivo);
 
-    const { data, error } = await supabase.rpc(
+    const { data, error } = await rpcServidor(
+      usuarioId,
       rpcEstornar,
       {
         p_empresa_id: empresaId,

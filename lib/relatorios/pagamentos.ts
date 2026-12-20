@@ -2,16 +2,21 @@ import { paginarSemAlterarTotais, somarPagamentosPorForma, vendaValidaParaFatura
 import { formatarDataHora, formatarMoeda, formatarPercentual, numeroSeguro } from "./formatacao";
 import { dataVenda } from "./periodo";
 import type { FiltrosRelatorio, RelatorioMontado } from "./tipos";
-import { carregarBaseVendas } from "./vendas";
+import { carregarBaseVendas, vendasOcultasPorForma } from "./vendas";
+import { MENSAGEM_PAGAMENTOS_OCULTOS_CEGO } from "@/lib/caixa/cego-pagamentos";
 import { pagamentoFinanceiramenteValido } from "@/lib/vendas/pagamentos-financeiros";
 
 export async function carregarRelatorioPagamentos(
   filtros: FiltrosRelatorio
 ): Promise<RelatorioMontado & { opcoes: Record<string, Array<{ id: string; nome: string }>> }> {
   const base = await carregarBaseVendas(filtros);
+  const ocultas = await vendasOcultasPorForma(base);
   const idsValidas = new Set(
     base.vendas
-      .filter((venda) => vendaValidaParaFaturamento(venda.status))
+      .filter(
+        (venda) =>
+          vendaValidaParaFaturamento(venda.status) && !ocultas.has(venda.id)
+      )
       .map((venda) => venda.id)
   );
 
@@ -49,6 +54,7 @@ export async function carregarRelatorioPagamentos(
 
   return {
     titulo: "Pagamentos",
+    aviso: ocultas.size > 0 ? MENSAGEM_PAGAMENTOS_OCULTOS_CEGO : null,
     vazio: "Nenhum pagamento confirmado neste período.",
     indicadores: resumo.length
       ? resumo.map((item) => ({

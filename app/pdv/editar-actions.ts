@@ -8,6 +8,7 @@ import { ehFormaPix } from "@/lib/pagamentos/pix/local-regras";
 import { avaliarTetoPagamentosNoServidor } from "@/lib/pdv/validar-teto-servidor";
 import { validarFormaPixNovaVenda } from "@/lib/pdv/formas-pagamento-checkout";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import { createClient } from "@/lib/supabase/server";
 import { ErroAssinaturaRestrita } from "@/lib/assinatura/exigir-empresa-operacional";
 import { exigirEmpresaOperacional } from "@/lib/assinatura/exigir-empresa-operacional";
@@ -387,7 +388,8 @@ export async function editarVendaPdv(
     }
 
     const { data, error } =
-      await supabase.rpc(
+      await rpcServidor(
+        String(claimsData.claims.sub),
         "rpc_editar_venda_pdv",
         {
           p_empresa_id:

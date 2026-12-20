@@ -19,6 +19,8 @@ const ROTULO_TIPO: Record<string, string> = {
   venda: "Venda",
   recebimento_carteira: "Recebimento Carteira",
   estorno_recebimento: "Estorno de recebimento",
+  ajuste_venda: "Edicao de venda",
+  estorno_venda: "Devolucao de venda",
 };
 
 export type RelatorioCaixaEmpresa = {

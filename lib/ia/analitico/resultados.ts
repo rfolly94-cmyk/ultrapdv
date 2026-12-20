@@ -487,11 +487,11 @@ export function calcularResultadoAnalitico(
     const comparacao: LinhaAnalitica["comparacao"] = consulta.comparacao ? {} : undefined;
     for (const metrica of permitidas) {
       if (metrica === "entradas" && fontes.caixa) {
-        valores[metrica] = acc.id === "empresa" ? arredondarMoeda(fontes.caixa.entradas) : null;
+        valores[metrica] = acc.id === "empresa" && fontes.caixa.entradas != null ? arredondarMoeda(fontes.caixa.entradas) : null;
         continue;
       }
       if (metrica === "saidas" && fontes.caixa) {
-        valores[metrica] = acc.id === "empresa" ? arredondarMoeda(fontes.caixa.saidas) : null;
+        valores[metrica] = acc.id === "empresa" && fontes.caixa.saidas != null ? arredondarMoeda(fontes.caixa.saidas) : null;
         continue;
       }
       if (metrica === "saldo_esperado") {

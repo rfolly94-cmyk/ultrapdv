@@ -130,6 +130,8 @@ export function ModalMovimentoCaixa({
   const [observacao, setObservacao] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // Só muda depois do sucesso: repetir após uma falha de rede não duplica.
+  const [chave, setChave] = useState(() => crypto.randomUUID());
   const titulo = tipo === "sangria" ? "Sangria" : "Suprimento";
 
   function confirmar() {
@@ -159,11 +161,13 @@ export function ModalMovimentoCaixa({
         valor,
         motivo,
         observacao,
+        chave,
       });
       if (!resultado.ok) {
         setErro(resultado.erro);
         return;
       }
+      setChave(crypto.randomUUID());
       setValor("");
       setMotivo("");
       setObservacao("");

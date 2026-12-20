@@ -19,6 +19,7 @@ import { DashboardRecentList } from "@/components/dashboard/dashboard-recent-lis
 import { DashboardSection } from "@/components/dashboard/dashboard-section";
 import { DashboardSummaryCard } from "@/components/dashboard/dashboard-summary-card";
 import { PageShell } from "@/components/layout/page-shell";
+import { MENSAGEM_PAGAMENTOS_OCULTOS_CEGO } from "@/lib/caixa/cego-pagamentos";
 import { carregarDashboard } from "@/lib/dashboard/carregar-dashboard";
 import { periodoValido } from "@/lib/dashboard/periodo";
 import { temAcessoModulo } from "@/lib/permissoes/tem-permissao";
@@ -105,7 +106,11 @@ export default async function PainelPage({ searchParams }: PageProps) {
             <DashboardMetricCard
               label="Recebido"
               value={moeda.format(dados.kpis.recebido)}
-              hint="Pagamentos confirmados + carteira"
+              hint={
+                dados.pagamentosOcultos
+                  ? "Não inclui o caixa aberto"
+                  : "Pagamentos confirmados + carteira"
+              }
               accent="pink"
               icon={<Wallet className="h-4 w-4" />}
             />
@@ -124,7 +129,14 @@ export default async function PainelPage({ searchParams }: PageProps) {
               <p className="mb-5 text-[28px] font-bold tracking-tight text-zinc-950">
                 {moeda.format(dados.kpis.recebido)}
               </p>
-              <DashboardPaymentBars itens={dados.graficoPagamentos} />
+              {dados.pagamentosOcultos ? (
+                <p className="mb-4 text-[12px] text-zinc-500">
+                  {MENSAGEM_PAGAMENTOS_OCULTOS_CEGO}
+                </p>
+              ) : null}
+              {dados.pagamentosOcultos && dados.graficoPagamentos.length === 0 ? null : (
+                <DashboardPaymentBars itens={dados.graficoPagamentos} />
+              )}
             </DashboardSection>
           </div>
 

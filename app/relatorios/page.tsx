@@ -133,6 +133,10 @@ export default async function RelatoriosPage({ searchParams }: PageProps) {
           periodo={janela.rotulo}
         />
 
+        {relatorio.aviso ? (
+          <p className="text-[13px] text-amber-800">{relatorio.aviso}</p>
+        ) : null}
+
         <RelatorioResumo indicadores={relatorio.indicadores} />
 
         {relatorio.grafico && relatorio.grafico.length > 1 ? (

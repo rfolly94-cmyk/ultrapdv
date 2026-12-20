@@ -69,3 +69,11 @@ Decisões em aberto para o plano:
 - queda do navegador entre a cobrança e o registro;
 - permissão de acesso à rede local exigida pelo navegador;
 - roteiro de homologação.
+
+## Servidor compartilhado na rede local
+
+Verificado em 19/12/2026, para o plano de múltiplos caixas:
+
+- Com o UltraPDV publicado na Vercel, o servidor não alcança o Connector de nenhum caixa. O TEF de múltiplos caixas pela nuvem continua impedido até a mudança descrita acima.
+- Rodar o Next em um computador da loja e abrir o sistema nos demais também não resolve: `127.0.0.1` é sempre o computador do servidor. Todos os caixas acionariam o mesmo Connector, com risco de cobrar no PinPad errado.
+- O Connector escuta só em `127.0.0.1`. Abrir a porta para a rede não é uma solução aceita.

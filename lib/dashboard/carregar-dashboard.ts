@@ -1,4 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
+import {
+  inicioOcultoPeloFechamentoCego,
+  ocultaPeloFechamentoCego,
+} from "@/lib/caixa/cego-pagamentos";
+import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
 import { pagamentoFinanceiramenteValido } from "@/lib/vendas/pagamentos-financeiros";
 import {
   chaveDiaSaoPaulo,
@@ -60,6 +65,8 @@ export type DashboardDados = {
   ultimasMovimentacoes: DashboardListaItem[];
   graficoVendas: Array<{ chave: string; rotulo: string; valor: number }>;
   graficoPagamentos: Array<{ nome: string; valor: number }>;
+  /** O fechamento cego deixou o caixa aberto fora do gráfico de pagamentos. */
+  pagamentosOcultos: boolean;
 };
 
 const moeda = new Intl.NumberFormat("pt-BR", {
@@ -306,10 +313,23 @@ export async function carregarDashboard(
   const idsVendasPeriodo = new Set(vendasPeriodo.map((venda) => venda.id));
   const pagamentos = pagamentosRes.data ?? [];
 
+  const inicioOculto = await inicioOcultoPeloFechamentoCego({
+    supabase,
+    empresaId,
+    permissoes: (await obterPermissoesSessao())?.permissoes,
+  });
+  const idsOcultos = new Set(
+    vendasPeriodo
+      .filter((venda) => ocultaPeloFechamentoCego(dataVenda(venda), inicioOculto))
+      .map((venda) => venda.id)
+  );
+
+  // Com o caixa aberto no total, a diferença para as formas revelaria o vendido.
   const recebidoVendas = pagamentos
     .filter(
       (pagamento) =>
         idsVendasPeriodo.has(pagamento.venda_id) &&
+        !idsOcultos.has(pagamento.venda_id) &&
         pagamentoFinanceiramenteValido(pagamento.status) &&
         !ehFiado(
           pagamento.forma_pagamento_codigo,
@@ -318,7 +338,10 @@ export async function carregarDashboard(
     )
     .reduce((total, pagamento) => total + numero(pagamento.valor), 0);
 
-  const recebidoCarteira = (recebimentosRes.data ?? []).reduce(
+  const recebimentosVisiveis = (recebimentosRes.data ?? []).filter(
+    (item) => !ocultaPeloFechamentoCego(item.created_at, inicioOculto)
+  );
+  const recebidoCarteira = recebimentosVisiveis.reduce(
     (total, item) => total + numero(item.valor),
     0
   );
@@ -339,6 +362,7 @@ export async function carregarDashboard(
   for (const pagamento of pagamentos) {
     if (
       !idsVendasPeriodo.has(pagamento.venda_id) ||
+      idsOcultos.has(pagamento.venda_id) ||
       !pagamentoFinanceiramenteValido(pagamento.status)
     ) {
       continue;
@@ -584,6 +608,9 @@ export async function carregarDashboard(
       rotulo: rotuloDiaSaoPaulo(chave),
       valor: vendasPorDia.get(chave) ?? 0,
     })),
+    pagamentosOcultos:
+      idsOcultos.size > 0 ||
+      recebimentosVisiveis.length < (recebimentosRes.data ?? []).length,
     graficoPagamentos: Array.from(pagamentosGrafico.entries())
       .map(([nome, valor]) => ({ nome, valor }))
       .sort((a, b) => b.valor - a.valor)

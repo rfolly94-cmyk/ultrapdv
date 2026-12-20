@@ -7,6 +7,7 @@ import {
 } from "@/lib/carteira/acesso-operacao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { obterClaimsSessao } from "@/lib/supabase/claims";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import { createClient } from "@/lib/supabase/server";
 import {
   conferirItensMesmaVenda,
@@ -377,14 +378,17 @@ export async function POST(request: NextRequest, context: Context) {
     );
   }
 
-  const { data, error } = await admin.rpc("rpc_cancelar_itens_carteira", {
-    p_empresa_id: empresaId,
-    p_usuario_id: ctx.vinculo.usuario_id,
-    p_cliente_id: clienteId,
-    p_item_ids: itemIds,
-    p_motivo: motivo,
-    p_destino_recebido: destino,
-  });
+  const { data, error } = await rpcServidor(
+    String(ctx.vinculo.usuario_id),
+    "rpc_cancelar_itens_carteira",
+    {
+      p_empresa_id: empresaId,
+      p_cliente_id: clienteId,
+      p_item_ids: itemIds,
+      p_motivo: motivo,
+      p_destino_recebido: destino,
+    }
+  );
 
   if (error) {
     return resposta({ ok: false, erro: error.message }, 422);

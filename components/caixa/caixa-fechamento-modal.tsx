@@ -305,18 +305,22 @@ export function ModalFecharCaixa({
                       {formatarMoeda(conferencia.saldo_inicial)}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-zinc-500">Vendas</dt>
-                    <dd className="font-medium">
-                      {formatarMoeda(conferencia.vendas_liquidas)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-zinc-500">Recebimentos Carteira</dt>
-                    <dd className="font-medium">
-                      {formatarMoeda(conferencia.recebimentos_carteira)}
-                    </dd>
-                  </div>
+                  {conferencia.vendas_liquidas == null ? null : (
+                    <div>
+                      <dt className="text-zinc-500">Vendas</dt>
+                      <dd className="font-medium">
+                        {formatarMoeda(conferencia.vendas_liquidas)}
+                      </dd>
+                    </div>
+                  )}
+                  {conferencia.recebimentos_carteira == null ? null : (
+                    <div>
+                      <dt className="text-zinc-500">Recebimentos Carteira</dt>
+                      <dd className="font-medium">
+                        {formatarMoeda(conferencia.recebimentos_carteira)}
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-zinc-500">Suprimentos</dt>
                     <dd className="font-medium">
@@ -329,12 +333,14 @@ export function ModalFecharCaixa({
                       {formatarMoeda(conferencia.sangrias)}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-zinc-500">Estornos</dt>
-                    <dd className="font-medium">
-                      {formatarMoeda(conferencia.estornos)}
-                    </dd>
-                  </div>
+                  {conferencia.estornos == null ? null : (
+                    <div>
+                      <dt className="text-zinc-500">Estornos</dt>
+                      <dd className="font-medium">
+                        {formatarMoeda(conferencia.estornos)}
+                      </dd>
+                    </div>
+                  )}
                   {cego ? null : (
                     <>
                       <div>

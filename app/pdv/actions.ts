@@ -21,6 +21,8 @@ import {
 import { avaliarTetoPagamentosNoServidor } from "@/lib/pdv/validar-teto-servidor";
 import { validarEstoqueNaFinalizacaoPdv } from "@/lib/pdv/venda-sem-estoque-servidor";
 import { obterClaimsSessao } from "@/lib/supabase/claims";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import { createClient } from "@/lib/supabase/server";
 import { ErroAssinaturaRestrita } from "@/lib/assinatura/exigir-empresa-operacional";
 import { exigirEmpresaOperacional } from "@/lib/assinatura/exigir-empresa-operacional";
@@ -860,7 +862,8 @@ export async function executarFinalizacaoVendaPdv(
       "supabase_rpc_finalizar",
       "supabase",
       () =>
-        supabase.rpc(
+        rpcServidor(
+      String(claimsData.claims.sub),
       rpcFinalizacao,
       {
         p_empresa_id:
@@ -975,7 +978,7 @@ export async function executarFinalizacaoVendaPdv(
             : null,
         });
         const { error: snapErro } = await relogio.medir("supabase_snapshot", "supabase", () =>
-          supabase
+          createAdminClient()
           .from("vendas")
           .update({
             snapshot_fiscal: mesclarSnapshotOperacao(
@@ -1006,7 +1009,7 @@ export async function executarFinalizacaoVendaPdv(
       const agora = new Date().toISOString();
       const usuarioId = String(claimsData.claims.sub);
 
-      let { data: vinculado, error: erroVinculo } = await supabase
+      const primeiraTentativa = await supabase
         .from("catalogo_pedidos")
         .update({
           status: "CONVERTIDO",
@@ -1022,7 +1025,8 @@ export async function executarFinalizacaoVendaPdv(
         .select("id")
         .maybeSingle();
 
-      if (erroVinculo) {
+      let vinculado = primeiraTentativa.data;
+      if (primeiraTentativa.error) {
         const fallback = await supabase
           .from("catalogo_pedidos")
           .update({

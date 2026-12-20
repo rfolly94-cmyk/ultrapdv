@@ -21,6 +21,7 @@ import {
   ModalMovimentoCaixa,
 } from "@/components/caixa/caixa-modais";
 import { CaixaConferenciaMeios } from "@/components/caixa/caixa-conferencia-meios";
+import { CaixaDevolucoesPendentes } from "@/components/caixa/caixa-devolucoes-pendentes";
 import { ModalFecharCaixa } from "@/components/caixa/caixa-fechamento-modal";
 import { CaixaResumoSessao } from "@/components/caixa/caixa-resumo-sessao";
 import { CaixaResumoValores } from "@/components/caixa/caixa-resumo-valores";
@@ -63,8 +64,8 @@ export function CaixaWorkspace({
 }) {
   const atual = painel.atual;
   const podeAbrir = useTemPermissao("caixa", "abrir") && painel.controleAtivo;
-  const podeMovimentar =
-    useTemPermissao("caixa", "movimentar") && painel.controleAtivo;
+  const podeMovimentarCaixa = useTemPermissao("caixa", "movimentar");
+  const podeMovimentar = podeMovimentarCaixa && painel.controleAtivo;
   const podeFechar = useTemPermissao("caixa", "fechar");
   const podeReabrir =
     useTemPermissao("caixa", "reabrir") && painel.controleAtivo;
@@ -181,6 +182,15 @@ export function CaixaWorkspace({
             Fechamento cego (não mostra o esperado durante a conferência)
           </span>
         </label>
+      ) : null}
+
+      {aba === "atual" ? (
+        <CaixaDevolucoesPendentes
+          devolucoes={painel.devolucoesPendentes}
+          podeRegistrar={
+            podeMovimentarCaixa && (Boolean(atual) || !painel.controleAtivo)
+          }
+        />
       ) : null}
 
       {aba === "atual" ? (

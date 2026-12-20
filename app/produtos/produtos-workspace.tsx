@@ -8,7 +8,10 @@ import {
 import { useRouter } from "next/navigation";
 
 import { useRecursoLiberado } from "@/lib/plataforma/entitlements/contexto-ui";
-import { rotuloUnidadeMedida } from "@/lib/produtos/unidades-medida";
+import {
+  normalizarUnidadeMedida,
+  rotuloUnidadeMedida,
+} from "@/lib/produtos/unidades-medida";
 
 import { AppModal } from "@/components/ui/app-modal";
 import { DataTable, DataTableEmpty } from "@/components/ui/data-table";
@@ -266,7 +269,16 @@ export function ProdutosWorkspace({
         </div>
       )}
 
-      <DataTable minWidth={900}>
+      <DataTable minWidth={900} layout="fixo">
+        <colgroup>
+          <col style={{ width: 40 }} />
+          <col style={{ width: 120 }} />
+          <col style={{ width: 80 }} />
+          <col />
+          <col style={{ width: 110 }} />
+          <col style={{ width: 128 }} />
+          <col style={{ width: 136 }} />
+        </colgroup>
         <thead>
           <tr>
             <th className="w-8">
@@ -282,9 +294,9 @@ export function ProdutosWorkspace({
                 aria-label="Selecionar produtos visíveis"
               />
             </th>
-            <th>Ações</th>
-            <th>Nome</th>
+            <th className="updv-cell-acoes">Ações</th>
             <th>Código</th>
+            <th>Descrição</th>
             <th className="num">Preço</th>
             <th className="num">Estoque</th>
             <th>Fiscal</th>
@@ -309,7 +321,7 @@ export function ProdutosWorkspace({
                     aria-label={`Selecionar ${produto.nome}`}
                   />
                 </td>
-                <td>
+                <td className="updv-cell-acoes">
                   <RowActions
                     onEdit={() => {
                       setErro(null);
@@ -342,27 +354,36 @@ export function ProdutosWorkspace({
                     ]}
                   />
                 </td>
-                <td>
-                  <div className="flex items-center gap-2">
+                <td className="truncate" title={String(produto.codigo ?? "")}>
+                  {produto.codigo}
+                </td>
+                <td className="updv-cell-nome">
+                  <div className="flex min-w-0 items-center gap-2">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-400 text-[10px] font-bold text-white">
                       {iniciais || "?"}
                     </span>
-                    <span className="font-medium">{produto.nome}</span>
-                    <StatusBadge
-                      status={produto.ativo ? "ativo" : "inativo"}
-                    />
-                    {produto.catalogo_publicado && (
-                      <StatusBadge status="ativo">Catálogo</StatusBadge>
-                    )}
+                    <span
+                      className="min-w-0 flex-1 truncate font-medium"
+                      title={produto.nome}
+                    >
+                      {produto.nome}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <StatusBadge
+                        status={produto.ativo ? "ativo" : "inativo"}
+                      />
+                      {produto.catalogo_publicado && (
+                        <StatusBadge status="ativo">Catálogo</StatusBadge>
+                      )}
+                    </span>
                   </div>
                 </td>
-                <td>{produto.codigo}</td>
                 <td className="num font-medium">
                   R$ {dinheiro(produto.preco_venda)}
                 </td>
                 <td className="num">
                   {quantidadeTexto(produto.quantidade)}{" "}
-                  {rotuloUnidadeMedida(produto.unidade_medida)}
+                  {normalizarUnidadeMedida(produto.unidade_medida) || "UN"}
                 </td>
                 <td>
                   <StatusBadge

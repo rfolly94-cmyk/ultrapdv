@@ -6,6 +6,12 @@ import {
   vendaValidaParaFaturamento,
   vendasNoPeriodo,
 } from "@/lib/relatorios/calculo";
+import {
+  MENSAGEM_PAGAMENTOS_OCULTOS_CEGO,
+  inicioOcultoPeloFechamentoCego,
+  ocultaPeloFechamentoCego,
+} from "@/lib/caixa/cego-pagamentos";
+import { dataVenda } from "@/lib/relatorios/periodo";
 import { filtrarRegistrosDaEmpresaAtiva } from "@/lib/empresa/assert-registro-empresa-ativa";
 import { buscarEmLotes } from "@/lib/relatorios/contexto";
 import type { ItemVendaRelatorio, PagamentoRelatorio, VendaRelatorio } from "@/lib/relatorios/calculo";
@@ -88,7 +94,16 @@ async function carregarVendasPeriodo(
         })
       : Promise.resolve([] as ItemVendaRelatorio[]),
   ]);
-  const idsValidas = new Set(validas.map((venda) => venda.id));
+  const inicioOculto = await inicioOcultoPeloFechamentoCego({
+    supabase: ctx.supabase,
+    empresaId: ctx.empresaId,
+    permissoes: ctx.permissoes,
+  });
+  const idsPorForma = new Set(
+    validas
+      .filter((venda) => !ocultaPeloFechamentoCego(dataVenda(venda), inicioOculto))
+      .map((venda) => venda.id)
+  );
   const faturamento = arredondarMoeda(faturamentoVendas(validas));
   const quantidade = quantidadeVendasValidas(validas);
   return {
@@ -101,13 +116,17 @@ async function carregarVendasPeriodo(
       total: faturamento,
       quantidadeVendas: quantidade,
       ticketMedio: arredondarMoeda(ticketMedio(faturamento, quantidade)),
-      formas: somarPagamentosPorForma(pagamentos, idsValidas)
+      formas: somarPagamentosPorForma(pagamentos, idsPorForma)
         .slice(0, 8)
         .map((item) => ({
           nome: item.nome,
           operacoes: item.operacoes,
           valor: arredondarMoeda(item.valor),
         })),
+      avisoFormas:
+        idsPorForma.size < validas.length
+          ? MENSAGEM_PAGAMENTOS_OCULTOS_CEGO
+          : undefined,
     },
   };
 }
@@ -518,6 +537,7 @@ export async function consultarFormasPagamentoIa(
     dados: {
       periodo: resultado.dados?.periodo,
       formas: resultado.dados?.formas ?? [],
+      avisoFormas: resultado.dados?.avisoFormas,
     },
   };
 }

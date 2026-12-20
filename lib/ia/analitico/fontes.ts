@@ -12,6 +12,11 @@ import {
   agregarCarteiraPorCliente,
   situacaoCarteiraCliente,
 } from "@/lib/clientes/listagem";
+import {
+  MENSAGEM_PAGAMENTOS_OCULTOS_CEGO,
+  inicioOcultoPeloFechamentoCego,
+  ocultaPeloFechamentoCego,
+} from "@/lib/caixa/cego-pagamentos";
 import { carregarPainelCaixa } from "@/lib/caixa/carregar";
 import { podeRevelarEsperadoCaixaCego } from "@/lib/caixa/conferencia";
 import { analisarGruposFiscaisProdutos } from "@/lib/fiscal/motor/analisar-lote";
@@ -176,6 +181,23 @@ export async function carregarFontesAnaliticas(params: {
         fontes.vendasAnterior = prev.vendas.filter((venda) => venda.empresa_id === ctx.empresaId);
         fontes.itensAnterior = prev.itens;
         fontes.pagamentosAnterior = prev.pagamentos;
+      }
+      if (
+        consulta.dimensoes.includes("forma_pagamento") ||
+        consulta.filtros.some((filtro) => filtro.campo === "forma_pagamento")
+      ) {
+        const inicioOculto = await inicioOcultoPeloFechamentoCego({
+          supabase: ctx.supabase,
+          empresaId: ctx.empresaId,
+          permissoes: ctx.permissoes,
+        });
+        const visivel = (venda: VendaFonte) =>
+          !ocultaPeloFechamentoCego(dataVenda(venda), inicioOculto);
+        if (!fontes.vendas.every(visivel) || !fontes.vendasAnterior.every(visivel)) {
+          fontes.vendas = fontes.vendas.filter(visivel);
+          fontes.vendasAnterior = fontes.vendasAnterior.filter(visivel);
+          fontes.avisos.push(MENSAGEM_PAGAMENTOS_OCULTOS_CEGO);
+        }
       }
       const usuarioIds = [
         ...new Set(
@@ -368,8 +390,8 @@ export async function carregarFontesAnaliticas(params: {
       } else {
         fontes.caixa = {
           aberto: painel.atual.status === "aberto",
-          entradas: Number(painel.atual.entradas ?? 0),
-          saidas: Number(painel.atual.saidas ?? 0),
+          entradas: painel.atual.entradas,
+          saidas: painel.atual.saidas,
           saldoAtual:
             painel.atual.saldoAtual == null ? null : Number(painel.atual.saldoAtual),
         };

@@ -72,8 +72,9 @@ export type FontesAnaliticas = {
   recebimentosAnterior: RecebimentoFonte[];
   caixa: {
     aberto: boolean;
-    entradas: number;
-    saidas: number;
+    /** Nulo quando o fechamento cego oculta o valor. */
+    entradas: number | null;
+    saidas: number | null;
     saldoAtual: number | null;
   } | null;
   fiscal: {

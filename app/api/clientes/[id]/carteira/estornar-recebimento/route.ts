@@ -9,6 +9,7 @@ import {
   respostaNegacaoCarteira,
 } from "@/lib/carteira/acesso-operacao";
 import { obterClaimsSessao } from "@/lib/supabase/claims";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import { createClient } from "@/lib/supabase/server";
 
 type Context = {
@@ -120,7 +121,8 @@ export async function POST(request: NextRequest, context: Context) {
   );
   const rpcEstornar = rpcEstornarCarteiraPorControle(controleAtivo);
 
-  const { data, error } = await supabase.rpc(
+  const { data, error } = await rpcServidor(
+    String(claimsData.claims.sub),
     rpcEstornar,
     {
       p_empresa_id: vinculo.empresa_id,

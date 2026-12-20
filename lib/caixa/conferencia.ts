@@ -1,6 +1,5 @@
 import {
   classificarFormaCaixa,
-  movimentoAfetaSaldoFisico,
   valorLiquidoMovimento,
 } from "./formas";
 import { totaisDoLivro } from "./saldo";
@@ -242,28 +241,37 @@ export function deveOcultarEsperadoCaixaAberto(input: {
 }
 
 export function sanitizarTotaisCaixaAbertoCego(totais: CaixaTotais): CaixaTotais {
+  // Total de vendas menos os outros meios revelaria o dinheiro: oculta o conjunto.
   return {
     ...totais,
+    entradas: null,
+    saidas: null,
     saldoAtual: null,
+    vendasTotal: null,
     vendasDinheiro: null,
+    vendasPix: null,
+    vendasCredito: null,
+    vendasDebito: null,
+    vendasOutros: null,
+    recebimentosCarteira: null,
+    estornos: null,
+    meiosPix: null,
+    meiosCredito: null,
+    meiosDebito: null,
+    meiosOutros: null,
   };
 }
 
 export function sanitizarMovimentosCaixaAbertoCego(
   movimentos: CaixaMovimento[]
 ): CaixaMovimento[] {
-  return movimentos.map((movimento) => {
-    if (!movimentoAfetaSaldoFisico(movimento)) {
-      return movimento;
-    }
-    return {
-      ...movimento,
-      entrada: 0,
-      saida: 0,
-      valor_liquido: 0,
-      valores_ocultos: true,
-    };
-  });
+  return movimentos.map((movimento) => ({
+    ...movimento,
+    entrada: 0,
+    saida: 0,
+    valor_liquido: 0,
+    valores_ocultos: true,
+  }));
 }
 
 export function sanitizarSessaoCaixaAbertoCego<
@@ -279,6 +287,9 @@ export function sanitizarSessaoCaixaAbertoCego<
 export function sanitizarConferenciaCega<T extends {
   fechamento_cego?: boolean;
   dinheiro_fisico_esperado?: number;
+  vendas_liquidas?: number;
+  recebimentos_carteira?: number;
+  estornos?: number;
   meios: MeioConferenciaCaixa[];
 }>(conferencia: T): T {
   if (!conferencia.fechamento_cego) {
@@ -287,6 +298,9 @@ export function sanitizarConferenciaCega<T extends {
 
   const resto = { ...conferencia };
   delete resto.dinheiro_fisico_esperado;
+  delete resto.vendas_liquidas;
+  delete resto.recebimentos_carteira;
+  delete resto.estornos;
 
   return {
     ...resto,

@@ -59,6 +59,8 @@ export type LinhaRelatorio = {
 
 export type RelatorioMontado = {
   titulo: string;
+  /** Explica por que parte dos valores não está no relatório. */
+  aviso?: string | null;
   vazio: string;
   indicadores: IndicadorRelatorio[];
   colunas: string[];

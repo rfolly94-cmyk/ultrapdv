@@ -500,7 +500,10 @@ test("cego + operador não recebe dinheiro esperado no caixa aberto", () => {
   assert.equal(totais.saldoAtual, null);
   assert.equal(totais.vendasDinheiro, null);
   assert.equal(totais.saldoInicial, 100);
-  assert.equal(totais.vendasTotal, 850);
+  // O total de vendas menos os outros meios revelaria o dinheiro.
+  assert.equal(totais.vendasTotal, null);
+  assert.equal(totais.entradas, null);
+  assert.equal(totais.meiosPix, null);
   assert.equal(
     deveOcultarEsperadoCaixaAberto({
       fechamentoCego: true,
@@ -564,8 +567,8 @@ test("cego + operador não recebe dinheiro esperado no caixa aberto", () => {
   assert.equal(linhas[0]?.valores_ocultos, true);
   assert.equal(linhas[0]?.entrada, 0);
   assert.equal(linhas[0]?.valor_liquido, 0);
-  assert.equal(linhas[1]?.valores_ocultos, undefined);
-  assert.equal(linhas[1]?.entrada, 200);
+  assert.equal(linhas[1]?.valores_ocultos, true);
+  assert.equal(linhas[1]?.entrada, 0);
 
   const page = fonte("app/caixa/page.tsx");
   const resumo = fonte("components/caixa/caixa-resumo-sessao.tsx");

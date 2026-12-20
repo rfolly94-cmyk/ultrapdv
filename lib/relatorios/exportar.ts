@@ -11,6 +11,7 @@ export function montarPlanilhaRelatorio(
     [empresaNome],
     [relatorio.titulo],
     [`Período: ${periodoRotulo}`],
+    ...(relatorio.aviso ? [[relatorio.aviso]] : []),
     [],
     ["Indicadores"],
     ...relatorio.indicadores.map((item) => [item.label, item.valor]),

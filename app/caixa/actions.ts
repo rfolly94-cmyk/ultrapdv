@@ -20,7 +20,9 @@ import { mensagemErroCaixa, parseValorCaixa, uuidCaixaValido } from "@/lib/caixa
 import { exigirPermissao } from "@/lib/permissoes/exigir-permissao";
 import { ErroPermissao } from "@/lib/permissoes/erro";
 import { ErroEntitlement } from "@/lib/plataforma/entitlements/erro";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import { createClient } from "@/lib/supabase/server";
+import { abrirCaixaNoTerminal } from "@/lib/terminais/servidor";
 
 type ResultadoErro = { ok: false; erro: string };
 type Resultado = { ok: true } | ResultadoErro;
@@ -50,6 +52,7 @@ async function getContexto() {
 
   return {
     supabase,
+    usuarioId: String(usuarioId),
     empresaId: String(vinculo.empresa_id),
   };
 }
@@ -69,7 +72,7 @@ export async function abrirCaixa(input: {
   observacao?: string;
 }): Promise<Resultado> {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { supabase, usuarioId, empresaId } = await getContexto();
 
     try {
       await exigirOperacaoCaixa({
@@ -97,10 +100,13 @@ export async function abrirCaixa(input: {
       return { ok: false, erro: "O saldo inicial não pode ser negativo." };
     }
 
-    const { error } = await supabase.rpc("rpc_abrir_caixa", {
+    const abertura = {
       p_saldo_inicial: saldo,
       p_observacao: String(input.observacao ?? "").trim() || null,
-    });
+    };
+    const { error } =
+      (await abrirCaixaNoTerminal(usuarioId, empresaId, abertura)) ??
+      (await rpcServidor(usuarioId, "rpc_abrir_caixa", abertura));
 
     if (error) {
       return {
@@ -129,16 +135,20 @@ export async function movimentarCaixa(input: {
   valor: string;
   motivo: string;
   observacao?: string;
+  /** Uma por confirmação: repetir o envio não lança de novo. */
+  chave: string;
 }): Promise<Resultado> {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { supabase, usuarioId, empresaId } = await getContexto();
 
+    let podeRevelarEsperadoCego = false;
     try {
-      await exigirOperacaoCaixa({
+      const sessao = await exigirOperacaoCaixa({
         empresaId,
         acao: "movimentar",
         origem: "movimentarCaixa",
       });
+      podeRevelarEsperadoCego = podeRevelarEsperadoCaixaCego(sessao.permissoes);
     } catch (error) {
       return resultadoNegacao(error);
     }
@@ -154,6 +164,9 @@ export async function movimentarCaixa(input: {
     if (!uuidCaixaValido(input.caixaId)) {
       return { ok: false, erro: "Caixa inválido." };
     }
+    if (!uuidCaixaValido(input.chave)) {
+      return { ok: false, erro: "Atualize a página e tente novamente." };
+    }
 
     const valor = parseValorCaixa(input.valor);
     if (valor === null || valor <= 0) {
@@ -165,19 +178,28 @@ export async function movimentarCaixa(input: {
       return { ok: false, erro: "Informe o motivo com pelo menos 3 caracteres." };
     }
 
-    const { error } = await supabase.rpc("rpc_movimentar_caixa", {
+    const { error } = await rpcServidor(usuarioId, "rpc_movimentar_caixa", {
       p_caixa_id: input.caixaId,
       p_tipo: input.tipo,
       p_valor: valor,
       p_motivo: motivo,
       p_observacao: String(input.observacao ?? "").trim() || null,
+      p_chave_idempotencia: input.chave,
     });
 
     if (error) {
+      // No fechamento cego, a recusa não pode revelar o saldo esperado.
+      if (
+        /Sangria maior que o saldo/i.test(String(error.message ?? "")) &&
+        !podeRevelarEsperadoCego &&
+        (await carregarFechamentoCego(supabase, empresaId))
+      ) {
+        return { ok: false, erro: "Sangria maior que o dinheiro disponível no caixa." };
+      }
       return {
         ok: false,
         erro: mensagemErroCaixa(
-          error,
+          error.message,
           input.tipo === "sangria"
             ? "Não foi possível registrar a sangria."
             : "Não foi possível registrar o suprimento."
@@ -206,7 +228,7 @@ export async function iniciarFechamentoCaixa(input: {
   { ok: true; conferencia: ConferenciaCaixa } | { ok: false; erro: string }
 > {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { supabase, usuarioId, empresaId } = await getContexto();
     let podeRevelarEsperadoCego = false;
 
     try {
@@ -226,7 +248,7 @@ export async function iniciarFechamentoCaixa(input: {
 
     const [cegoEmpresa, rpc] = await Promise.all([
       carregarFechamentoCego(supabase, empresaId),
-      supabase.rpc("rpc_iniciar_fechamento_caixa", {
+      rpcServidor(usuarioId, "rpc_iniciar_fechamento_caixa", {
         p_caixa_id: input.caixaId,
       }),
     ]);
@@ -282,7 +304,7 @@ export async function confirmarFechamentoCaixa(input: {
   | { ok: false; erro: string }
 > {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { usuarioId, empresaId } = await getContexto();
 
     try {
       await exigirOperacaoCaixa({
@@ -319,7 +341,7 @@ export async function confirmarFechamentoCaixa(input: {
       meios.push({ chave, valor_informado: informado });
     }
 
-    const { data, error } = await supabase.rpc("rpc_confirmar_fechamento_caixa", {
+    const { data, error } = await rpcServidor(usuarioId, "rpc_confirmar_fechamento_caixa", {
       p_caixa_id: input.caixaId,
       p_versao_livro: versao,
       p_meios: meios,
@@ -361,7 +383,7 @@ export async function definirFechamentoCaixaCego(input: {
   habilitado: boolean;
 }): Promise<Resultado> {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { usuarioId, empresaId } = await getContexto();
 
     try {
       await exigirOperacaoCaixa({
@@ -377,7 +399,7 @@ export async function definirFechamentoCaixaCego(input: {
       return resultadoNegacao(error);
     }
 
-    const { error } = await supabase.rpc("rpc_definir_fechamento_caixa_cego", {
+    const { error } = await rpcServidor(usuarioId, "rpc_definir_fechamento_caixa_cego", {
       p_habilitado: Boolean(input.habilitado),
     });
 
@@ -456,7 +478,7 @@ export async function reabrirCaixa(input: {
   motivo: string;
 }): Promise<Resultado> {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { supabase, usuarioId, empresaId } = await getContexto();
 
     try {
       await exigirOperacaoCaixa({
@@ -485,7 +507,7 @@ export async function reabrirCaixa(input: {
       return { ok: false, erro: motivo.erro };
     }
 
-    const { error } = await supabase.rpc("rpc_reabrir_caixa", {
+    const { error } = await rpcServidor(usuarioId, "rpc_reabrir_caixa", {
       p_caixa_id: input.caixaId,
       p_motivo: motivo.motivo,
     });
@@ -507,6 +529,48 @@ export async function reabrirCaixa(input: {
     return {
       ok: false,
       erro: mensagemErroCaixa(error, "Não foi possível reabrir o caixa."),
+    };
+  }
+}
+
+/** Confirma que o valor de uma venda cancelada foi devolvido ao cliente. */
+export async function registrarDevolucaoVenda(input: {
+  devolucaoId: string;
+}): Promise<Resultado> {
+  try {
+    const { usuarioId, empresaId } = await getContexto();
+
+    try {
+      await exigirOperacaoCaixa({
+        empresaId,
+        acao: "movimentar",
+        origem: "registrarDevolucaoVenda",
+      });
+    } catch (error) {
+      return resultadoNegacao(error);
+    }
+
+    if (!uuidCaixaValido(input.devolucaoId)) {
+      return { ok: false, erro: "Devolução inválida." };
+    }
+
+    const { error } = await rpcServidor(usuarioId, "rpc_registrar_devolucao_venda", {
+      p_devolucao_id: input.devolucaoId,
+    });
+
+    if (error) {
+      return {
+        ok: false,
+        erro: mensagemErroCaixa(error.message, "Não foi possível registrar a devolução."),
+      };
+    }
+
+    revalidatePath("/caixa");
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      erro: mensagemErroCaixa(error, "Não foi possível registrar a devolução."),
     };
   }
 }

@@ -16,6 +16,8 @@ const ROTULO_TIPO: Record<string, string> = {
   recebimento_carteira: "Recebimento Carteira",
   estorno_recebimento: "Estorno de recebimento",
   cancelamento_venda: "Cancelamento de venda",
+  ajuste_venda: "Edição de venda",
+  estorno_venda: "Devolução de venda",
 };
 
 const TOM_TIPO: Record<string, string> = {
@@ -27,6 +29,8 @@ const TOM_TIPO: Record<string, string> = {
   recebimento_carteira: "bg-sky-50 text-sky-800",
   estorno_recebimento: "bg-rose-50 text-rose-800",
   cancelamento_venda: "bg-rose-50 text-rose-800",
+  ajuste_venda: "bg-amber-50 text-amber-800",
+  estorno_venda: "bg-rose-50 text-rose-800",
 };
 
 const LIMITE_INICIAL = 12;

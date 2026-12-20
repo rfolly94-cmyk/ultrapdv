@@ -11,6 +11,11 @@ import {
 } from "../tipos";
 import type { ContextoFerramentaIa } from "./contexto";
 
+/** Nulo = oculto pelo fechamento cego. Nunca vira zero, que seria um valor falso. */
+function moedaOuOculto(valor: number | null) {
+  return valor == null ? null : arredondarMoeda(valor);
+}
+
 export async function consultarCaixaIa(
   ctx: ContextoFerramentaIa
 ): Promise<ResultadoFerramentaIa> {
@@ -38,8 +43,8 @@ export async function consultarCaixaIa(
     }
     const movimentos = atual.movimentos.slice(-8).map((item) => ({
       tipo: item.tipo,
-      entrada: arredondarMoeda(item.entrada),
-      saida: arredondarMoeda(item.saida),
+      entrada: item.valores_ocultos ? null : arredondarMoeda(item.entrada),
+      saida: item.valores_ocultos ? null : arredondarMoeda(item.saida),
       descricao: item.descricao,
     }));
     return {
@@ -50,13 +55,12 @@ export async function consultarCaixaIa(
         numero: atual.numero,
         abertoEm: atual.aberto_em,
         saldoInicial: arredondarMoeda(atual.saldoInicial),
-        saldoAtual:
-          atual.saldoAtual == null ? null : arredondarMoeda(atual.saldoAtual),
-        entradas: arredondarMoeda(atual.entradas),
-        saidas: arredondarMoeda(atual.saidas),
+        saldoAtual: moedaOuOculto(atual.saldoAtual),
+        entradas: moedaOuOculto(atual.entradas),
+        saidas: moedaOuOculto(atual.saidas),
         sangrias: arredondarMoeda(atual.sangrias),
         suprimentos: arredondarMoeda(atual.suprimentos),
-        vendasTotal: arredondarMoeda(atual.vendasTotal),
+        vendasTotal: moedaOuOculto(atual.vendasTotal),
         fechamentoCego: painel.fechamentoCego,
         movimentos,
       },

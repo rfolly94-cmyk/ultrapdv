@@ -80,6 +80,7 @@ export async function GET(request: NextRequest) {
       ate: filtros.ate,
       aba: filtros.aba,
       titulo: relatorio.titulo,
+      aviso: relatorio.aviso ?? null,
       vazio: relatorio.vazio,
       indicadores: relatorio.indicadores,
       colunas: relatorio.colunas,

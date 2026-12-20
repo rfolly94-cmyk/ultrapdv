@@ -12,6 +12,10 @@ export function linhasRelatorioPdf(input: {
     "",
   ];
 
+  if (input.relatorio.aviso) {
+    linhas.push(input.relatorio.aviso, "");
+  }
+
   for (const indicador of input.relatorio.indicadores) {
     linhas.push(`${indicador.label}: ${indicador.valor}`);
   }
