@@ -179,6 +179,8 @@ async function coletarCandidatos(params: {
           .eq("empresa_id", empresaId)
           .eq("status", "aberto")
           .is("filial_id", null)
+          .order("aberto_em", { ascending: true })
+          .limit(1)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
   ]);

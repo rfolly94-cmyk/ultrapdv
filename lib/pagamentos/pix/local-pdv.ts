@@ -1,3 +1,4 @@
+import { caixaDaCobrancaPix } from "@/lib/caixa/cobranca-pix";
 import { validarParcelaPixContraSaldo } from "@/lib/pdv/pagamentos-teto";
 import { gerarPixEstatico } from "./brcode";
 import { gerarTxidPixLocalPdv } from "./brcode/txid";
@@ -80,6 +81,7 @@ export async function gerarRecebimentoPixLocal(
     .from("cobrancas_pix")
     .insert({
       empresa_id: empresaId,
+      ...(await caixaDaCobrancaPix(admin, empresaId)),
       integracao_pix_id: integracao.id,
       venda_id: null,
       txid: gerado.txid,

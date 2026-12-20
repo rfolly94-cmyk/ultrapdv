@@ -67,6 +67,8 @@ export type StatusAgenteImpressao = {
     caminho?: string | null;
   };
   recursos?: string[];
+  /** Resumo da chave temporária que assina as vendas. */
+  chaveOperacao?: string;
   motivoDescoberta?: "ausente" | "timeout" | "bloqueado" | "invalido" | "sem_porta";
 };
 

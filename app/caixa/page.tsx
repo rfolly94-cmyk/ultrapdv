@@ -6,6 +6,7 @@ import { carregarPainelCaixa } from "@/lib/caixa/carregar";
 import { podeRevelarEsperadoCaixaCego } from "@/lib/caixa/conferencia";
 import type { AbaCaixa } from "@/lib/caixa/tipos";
 import { exigirPermissaoOuRedirecionar } from "@/lib/permissoes/exigir-permissao";
+import { temPermissao } from "@/lib/permissoes/tem-permissao";
 import { planoPermiteRecursoEmpresa } from "@/lib/plataforma/entitlements/exigir-recurso";
 import { carregarEntitlementsEmpresa } from "@/lib/plataforma/recursos/carregar";
 
@@ -49,6 +50,9 @@ export default async function CaixaPage({ searchParams }: PageProps) {
 
   const painel = await carregarPainelCaixa(sessao.empresaId, {
     podeRevelarEsperadoCego: podeRevelarEsperadoCaixaCego(sessao.permissoes),
+    usuarioId: sessao.usuarioId,
+    gestor: temPermissao(sessao.permissoes, "configuracoes", "editar_empresa"),
+    caixaId: typeof params.caixa === "string" ? params.caixa : undefined,
   });
 
   return (

@@ -35,6 +35,7 @@ import { CancelarItensCarteira } from "@/components/clientes/carteira/CancelarIt
 import { conferirItensMesmaVenda } from "@/lib/carteira/cancelar-itens";
 import { BotaoImprimirConector } from "@/components/impressao/botao-imprimir-conector";
 import { ModalReciboRecebimento } from "@/components/clientes/carteira/modal-recibo-recebimento";
+import { postarAssinado } from "@/lib/terminais/operacoes-tela";
 
 type Cliente = {
   id: string;
@@ -499,23 +500,25 @@ export function CarteiraClienteWorkspace({
     setEnviando(true);
     setMensagem(null);
     try {
-      const response = await fetch(
+      const chave = crypto.randomUUID();
+      const payload = await postarAssinado<{
+        erro?: string;
+        resultado?: { valor_recebido?: number };
+      }>(
         `/api/clientes/${cliente.id}/carteira/receber`,
+        "receber",
+        chave,
+        { clienteId: cliente.id },
         {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            forma_pagamento_id: formaPagamentoId,
-            modo,
-            valor,
-            item_ids: modo === "ITENS" ? Array.from(selecionados) : [],
-            observacao: observacao.trim() || null,
-            idempotency_key: crypto.randomUUID(),
-          }),
+          forma_pagamento_id: formaPagamentoId,
+          modo,
+          valor,
+          item_ids: modo === "ITENS" ? Array.from(selecionados) : [],
+          observacao: observacao.trim() || null,
+          idempotency_key: chave,
         }
       );
-      const payload = await response.json();
-      if (!response.ok || !payload.ok) {
+      if (!payload.ok) {
         setMensagem(payload.erro ?? "Não foi possível registrar o recebimento.");
         return;
       }
@@ -548,20 +551,18 @@ export function CarteiraClienteWorkspace({
     setEnviando(true);
     setMensagem(null);
     try {
-      const response = await fetch(
+      const payload = await postarAssinado(
         `/api/clientes/${cliente.id}/carteira/estornar-recebimento`,
+        "estornar",
+        estorno.recebimentoId,
+        { clienteId: cliente.id },
         {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            recebimento_id: estorno.recebimentoId,
-            motivo: motivoEstorno.trim(),
-            confirmar_fiscal_comercial: estorno.possuiFiscal,
-          }),
+          recebimento_id: estorno.recebimentoId,
+          motivo: motivoEstorno.trim(),
+          confirmar_fiscal_comercial: estorno.possuiFiscal,
         }
       );
-      const payload = await response.json();
-      if (!response.ok || !payload.ok) {
+      if (!payload.ok) {
         setMensagem(payload.erro ?? "Não foi possível estornar o recebimento.");
         return;
       }

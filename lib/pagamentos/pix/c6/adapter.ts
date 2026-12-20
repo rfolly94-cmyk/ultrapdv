@@ -1,5 +1,6 @@
 import "server-only";
 
+import { caixaDaCobrancaPix } from "@/lib/caixa/cobranca-pix";
 import { validarParcelaPixContraSaldo } from "@/lib/pdv/pagamentos-teto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { renderizarQrBrCode } from "../brcode/qr";
@@ -732,6 +733,7 @@ async function criarCobrancaC6NoBanco(params: {
     .from("cobrancas_pix")
     .insert({
       empresa_id: params.empresaId,
+      ...(await caixaDaCobrancaPix(admin, params.empresaId)),
       integracao_pix_id: params.integracaoId,
       venda_id: null,
       txid: params.txid,

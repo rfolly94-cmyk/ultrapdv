@@ -21,8 +21,7 @@ import {
   X,
 } from "lucide-react";
 
-import { finalizarVendaPdv } from "../../app/pdv/actions";
-import { editarVendaPdv } from "../../app/pdv/editar-actions";
+import { enviarEdicaoPdv, enviarVendaPdv } from "@/lib/terminais/operacoes-tela";
 import { CampoValor } from "@/components/ui/campo-valor";
 import {
   ORIGEM_ITEM_AVULSO,
@@ -1315,7 +1314,7 @@ export function PdvEdicaoShell({
         const resultado =
           modoEdicao &&
           vendaEdicao
-            ? await editarVendaPdv({
+            ? await enviarEdicaoPdv({
                 vendaId:
                   vendaEdicao.id,
                 clienteId:
@@ -1361,7 +1360,7 @@ export function PdvEdicaoShell({
                     })
                   ),
               })
-            : await finalizarVendaPdv(
+            : await enviarVendaPdv(
                 {
                   idempotencyKey,
                   clienteId:

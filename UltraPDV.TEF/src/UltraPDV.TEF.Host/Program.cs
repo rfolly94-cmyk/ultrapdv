@@ -26,7 +26,7 @@ static RespostaHost Executar(ComandoHost comando, JsonSerializerOptions json)
         return new RespostaHost("resultado", false, false, false, "MOTOR_CSHARP_PRONTO", "O motor C# está pronto. Nenhuma cobrança foi iniciada.", false, false, null, null, false, null);
     }
 
-    if (ComandosNuvem.Executar(comando) is { } nuvem)
+    if ((ComandosNuvem.Executar(comando) ?? ComandosTerminal.Executar(comando)) is { } nuvem)
     {
         return nuvem;
     }
@@ -314,6 +314,14 @@ internal sealed record ComandoHost(string Comando, Guid? EmpresaId, Guid? Termin
     public string? RaizJournalsAlheia { get; init; }
     public Guid? DispositivoId { get; init; }
     public string? Codigo { get; init; }
+    public string? ChaveId { get; init; }
+    public string? Referencia { get; init; }
+    public string? Operacao { get; init; }
+    public string? Origem { get; init; }
+    public string? TerminalTef { get; init; }
+    public string? RaizIdentidade { get; init; }
+    public int JanelaSegundos { get; init; }
+    public bool MotorOcupado { get; init; }
 }
 
 internal sealed record RespostaHost(

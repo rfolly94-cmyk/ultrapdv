@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import {
@@ -10,10 +10,13 @@ import {
 import { telaProcuraConector } from "@/lib/terminais/tipos";
 
 const INTERVALO_ULTIMO_ACESSO_MS = 10 * 60 * 1000;
+/** Caixa por terminal ou venda assinada: a credencial dura 15 minutos e é renovada aos 5. */
+const INTERVALO_RENOVACAO_MS = 4 * 60 * 1000;
 
 /** Identifica o computador em segundo plano. Falha aqui nunca atrapalha a tela. */
 export function IdentificadorTerminal() {
   const pathname = usePathname();
+  const router = useRouter();
   // Trocar de tela dentro da mesma área não repete a chamada.
   const area = !telaProcuraConector(pathname)
     ? "/painel"
@@ -22,25 +25,71 @@ export function IdentificadorTerminal() {
       : "/pdv";
 
   useEffect(() => {
-    const executar = () =>
-      void identificarComputador(area)
-        .then((ok) => {
-          if (ok) {
-            window.dispatchEvent(new Event(EVENTO_TERMINAL_IDENTIFICADO));
-          }
-        })
-        .catch(() => undefined);
-    const inicio = window.setTimeout(executar, 800);
-    const repeticao = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        executar();
+    let ativo = true;
+    let espera = 0;
+    let ultima = 0;
+    let renovar = false;
+    let emCurso = false;
+
+    const executar = async () => {
+      if (emCurso) {
+        return;
       }
-    }, INTERVALO_ULTIMO_ACESSO_MS);
-    return () => {
-      window.clearTimeout(inicio);
-      window.clearInterval(repeticao);
+      emCurso = true;
+      window.clearTimeout(espera);
+      const saida = await identificarComputador(area).catch(() => null);
+      emCurso = false;
+      ultima = Date.now();
+      if (!ativo) {
+        return;
+      }
+      if (saida?.ok) {
+        renovar =
+          (saida.porTerminal === true || saida.exigeAssinatura === true) &&
+          saida.pareado === true;
+        window.dispatchEvent(
+          new CustomEvent(EVENTO_TERMINAL_IDENTIFICADO, { detail: saida })
+        );
+        // A página foi montada sem saber de qual terminal é o caixa.
+        if (renovar && saida.renovada && saida.primeira) {
+          router.refresh();
+        }
+      }
+      agendar();
     };
-  }, [area]);
+    const agendar = () => {
+      espera = window.setTimeout(
+        () => {
+          if (renovar || document.visibilityState === "visible") {
+            void executar();
+          } else {
+            agendar();
+          }
+        },
+        renovar ? INTERVALO_RENOVACAO_MS : INTERVALO_ULTIMO_ACESSO_MS
+      );
+    };
+    // O computador voltou da suspensão: não espera o próximo intervalo.
+    const aoVoltar = () => {
+      if (
+        renovar &&
+        document.visibilityState === "visible" &&
+        Date.now() - ultima > INTERVALO_RENOVACAO_MS
+      ) {
+        void executar();
+      }
+    };
+
+    espera = window.setTimeout(() => void executar(), 800);
+    document.addEventListener("visibilitychange", aoVoltar);
+    window.addEventListener("focus", aoVoltar);
+    return () => {
+      ativo = false;
+      window.clearTimeout(espera);
+      document.removeEventListener("visibilitychange", aoVoltar);
+      window.removeEventListener("focus", aoVoltar);
+    };
+  }, [area, router]);
 
   return null;
 }

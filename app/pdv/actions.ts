@@ -23,6 +23,15 @@ import { validarEstoqueNaFinalizacaoPdv } from "@/lib/pdv/venda-sem-estoque-serv
 import { obterClaimsSessao } from "@/lib/supabase/claims";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rpcServidor } from "@/lib/supabase/rpc-servidor";
+import {
+  autorizarOperacao,
+  recusaDoComputador,
+  type AutorizacaoOperacao,
+} from "@/lib/terminais/autorizacao";
+import type {
+  AssinaturaOperacao,
+  CODIGO_COMPUTADOR,
+} from "@/lib/terminais/operacao";
 import { createClient } from "@/lib/supabase/server";
 import { ErroAssinaturaRestrita } from "@/lib/assinatura/exigir-empresa-operacional";
 import { exigirEmpresaOperacional } from "@/lib/assinatura/exigir-empresa-operacional";
@@ -95,6 +104,8 @@ export type FinalizarVendaPdvInput = {
   cpfNaNota?: string | null;
   usarDocumentoClienteNaNota?: boolean;
   correlacao?: string | null;
+  /** Do computador, sobre os demais campos. */
+  assinatura?: AssinaturaOperacao;
 };
 
 export type FinalizarVendaPdvResultado =
@@ -116,6 +127,7 @@ export type FinalizarVendaPdvResultado =
         | "NAO_AUTENTICADO"
         | "SEM_EMPRESA"
         | "CAIXA_FECHADO"
+        | typeof CODIGO_COMPUTADOR
         /** A venda pode ter sido gravada. Repetir só com a mesma chave. */
         | "RESULTADO_INCERTO";
     };
@@ -127,6 +139,8 @@ export type OpcoesFinalizacaoVendaPdv = {
    * Futuro Caixa mobile: passar true e vincular a venda à sessão.
    */
   exigirCaixaAberto?: boolean;
+  /** Já conferida por quem chama (NF-e). Sem ela, vale a assinatura da própria venda. */
+  autorizacao?: AutorizacaoOperacao;
 };
 
 function uuidValido(
@@ -243,6 +257,21 @@ export async function executarFinalizacaoVendaPdv(
         erro:
           "Chave de idempotência inválida.",
       };
+    }
+
+    const { assinatura, ...dadosAssinados } = input;
+    const autorizacao =
+      opcoes?.autorizacao ??
+      (await autorizarOperacao({
+        claims: claimsData.claims,
+        empresaId,
+        tipo: "venda",
+        alvo: input.idempotencyKey,
+        dados: dadosAssinados,
+        assinatura,
+      }));
+    if (!autorizacao.ok) {
+      return autorizacao;
     }
 
     if (
@@ -892,7 +921,8 @@ export async function executarFinalizacaoVendaPdv(
         p_itens: itens,
         p_pagamentos:
           pagamentos,
-      }
+      },
+      autorizacao.cabecalhos
         ),
       {
         rpc:
@@ -924,6 +954,7 @@ export async function executarFinalizacaoVendaPdv(
           error.message ||
             "Não foi possível finalizar a venda."
         ),
+        codigo: recusaDoComputador(error),
       };
     }
 

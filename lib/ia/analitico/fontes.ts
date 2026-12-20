@@ -384,7 +384,13 @@ export async function carregarFontesAnaliticas(params: {
     } else {
       const painel = await carregarPainelCaixa(ctx.empresaId, {
         podeRevelarEsperadoCego: podeRevelarEsperadoCaixaCego(ctx.permissoes),
+        usuarioId: ctx.usuarioId,
       });
+      if (painel.porTerminal && painel.totalAbertos > (painel.atual ? 1 : 0)) {
+        fontes.avisos.push(
+          "Há caixas abertos em outros terminais. As métricas de caixa consideram só o seu."
+        );
+      }
       if (!painel.atual) {
         fontes.caixa = { aberto: false, entradas: 0, saidas: 0, saldoAtual: null };
       } else {

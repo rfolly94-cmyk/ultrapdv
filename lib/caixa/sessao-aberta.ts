@@ -3,6 +3,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { registroPertenceAEmpresaAtiva } from "@/lib/empresa/assert-registro-empresa-ativa";
+import { createClient } from "@/lib/supabase/server";
+import { credencialDoComputador } from "@/lib/terminais/cabecalho";
+
+import { caixaDaOperacao } from "./por-terminal";
 import type { CaixaAvisoReaberto } from "./tipos";
 
 export {
@@ -13,34 +17,50 @@ export {
 
 export type CaixaAbertoEmpresa = {
   id: string;
+  porTerminal: boolean;
   reaberto: boolean;
   aviso: CaixaAvisoReaberto | null;
 };
 
 /**
- * Sessão de caixa aberta da empresa ativa.
- * `filial_id` permanece reservado: enquanto for null, há no máximo um caixa
- * aberto por empresa (índice `ux_caixas_aberto_empresa_sem_filial`).
+ * Caixa aberto que recebe as operações desta requisição: o da empresa ou, no
+ * caixa por terminal, o deste computador e do usuário da sessão.
+ * Com `qualquer`, o primeiro caixa aberto da empresa, seja de quem for.
  */
 export async function buscarCaixaAbertoEmpresa(
   supabase: SupabaseClient,
   empresaId: string,
-  opcoes?: { semAviso?: boolean }
+  opcoes?: { semAviso?: boolean; qualquer?: boolean }
 ): Promise<CaixaAbertoEmpresa | null> {
   const id = String(empresaId ?? "").trim();
   if (!id) {
     return null;
   }
 
-  const { data, error } = await supabase
+  // "*" também funciona enquanto o banco não tiver a coluna por_terminal.
+  const { data: abertos, error } = await supabase
     .from("caixas")
-    .select("id, empresa_id, status, filial_id, reaberto")
+    .select("*")
     .eq("empresa_id", id)
     .eq("status", "aberto")
-    .is("filial_id", null)
-    .maybeSingle();
+    .is("filial_id", null);
 
-  if (error || !data) {
+  if (error || !abertos?.length) {
+    return null;
+  }
+
+  let data = opcoes?.qualquer ? abertos[0] : caixaDaOperacao(abertos);
+  if (!data) {
+    const [credencial, sessao] = await Promise.all([
+      credencialDoComputador(id),
+      createClient().then((cliente) => cliente.auth.getClaims()),
+    ]);
+    data = caixaDaOperacao(abertos, {
+      terminalId: credencial?.terminalId ?? null,
+      usuarioId: String(sessao.data?.claims?.sub ?? ""),
+    });
+  }
+  if (!data) {
     return null;
   }
 
@@ -53,12 +73,13 @@ export async function buscarCaixaAbertoEmpresa(
   }
 
   const caixaId = String(data.id);
+  const porTerminal = data.por_terminal === true;
   const reaberto = data.reaberto === true;
   if (!reaberto) {
-    return { id: caixaId, reaberto: false, aviso: null };
+    return { id: caixaId, porTerminal, reaberto: false, aviso: null };
   }
   if (opcoes?.semAviso) {
-    return { id: caixaId, reaberto: true, aviso: null };
+    return { id: caixaId, porTerminal, reaberto: true, aviso: null };
   }
 
   const { data: reabertura } = await supabase
@@ -71,7 +92,7 @@ export async function buscarCaixaAbertoEmpresa(
     .maybeSingle();
 
   if (!reabertura) {
-    return { id: caixaId, reaberto: true, aviso: null };
+    return { id: caixaId, porTerminal, reaberto: true, aviso: null };
   }
 
   const porId = String(
@@ -90,6 +111,7 @@ export async function buscarCaixaAbertoEmpresa(
 
   return {
     id: caixaId,
+    porTerminal,
     reaberto: true,
     aviso: {
       reaberto_em: String(

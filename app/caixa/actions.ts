@@ -14,18 +14,34 @@ import {
 } from "@/lib/caixa/conferencia";
 import { carregarDetalheCaixa, carregarFechamentoCego } from "@/lib/caixa/carregar";
 import { recusarSessaoCaixaSeControleDesativado } from "@/lib/caixa/controle-servidor";
-import { validarMotivoReabertura } from "@/lib/caixa/reabertura";
+import {
+  validarMotivoIntervencao,
+  validarMotivoReabertura,
+} from "@/lib/caixa/reabertura";
 import type { ConferenciaCaixa, MeioConferenciaCaixa } from "@/lib/caixa/tipos";
 import { mensagemErroCaixa, parseValorCaixa, uuidCaixaValido } from "@/lib/caixa/valor";
 import { exigirPermissao } from "@/lib/permissoes/exigir-permissao";
 import { ErroPermissao } from "@/lib/permissoes/erro";
+import { temPermissao } from "@/lib/permissoes/tem-permissao";
 import { ErroEntitlement } from "@/lib/plataforma/entitlements/erro";
 import { rpcServidor } from "@/lib/supabase/rpc-servidor";
+import {
+  autorizarOperacao,
+  recusaDoComputador,
+} from "@/lib/terminais/autorizacao";
+import type {
+  AssinaturaOperacao,
+  CODIGO_COMPUTADOR,
+} from "@/lib/terminais/operacao";
 import { createClient } from "@/lib/supabase/server";
-import { abrirCaixaNoTerminal } from "@/lib/terminais/servidor";
+import { executarComProva } from "@/lib/terminais/servidor";
+import type { PedidoConector, ProvaDoConector } from "@/lib/terminais/tipos";
 
 type ResultadoErro = { ok: false; erro: string };
 type Resultado = { ok: true } | ResultadoErro;
+type ResultadoComProva =
+  | { ok: true }
+  | (ResultadoErro & { pedido?: PedidoConector });
 
 async function getContexto() {
   const supabase = await createClient();
@@ -54,6 +70,7 @@ async function getContexto() {
     supabase,
     usuarioId: String(usuarioId),
     empresaId: String(vinculo.empresa_id),
+    claims: claimsData.claims,
   };
 }
 
@@ -67,10 +84,12 @@ function resultadoNegacao(error: unknown): ResultadoErro {
   throw error;
 }
 
+/** `prova`: assinatura do Connector, enviada só quando a chamada anterior devolveu `pedido`. */
 export async function abrirCaixa(input: {
   saldoInicial: string;
   observacao?: string;
-}): Promise<Resultado> {
+  prova?: ProvaDoConector;
+}): Promise<ResultadoComProva> {
   try {
     const { supabase, usuarioId, empresaId } = await getContexto();
 
@@ -104,14 +123,20 @@ export async function abrirCaixa(input: {
       p_saldo_inicial: saldo,
       p_observacao: String(input.observacao ?? "").trim() || null,
     };
-    const { error } =
-      (await abrirCaixaNoTerminal(usuarioId, empresaId, abertura)) ??
-      (await rpcServidor(usuarioId, "rpc_abrir_caixa", abertura));
+    const { error, pedido } = await executarComProva({
+      usuarioId,
+      empresaId,
+      finalidade: "abrir",
+      prova: input.prova,
+      executar: (desafio) =>
+        rpcServidor(usuarioId, "rpc_abrir_caixa", abertura, desafio),
+    });
 
     if (error) {
       return {
         ok: false,
         erro: mensagemErroCaixa(error, "Não foi possível abrir o caixa."),
+        pedido,
       };
     }
 
@@ -137,7 +162,8 @@ export async function movimentarCaixa(input: {
   observacao?: string;
   /** Uma por confirmação: repetir o envio não lança de novo. */
   chave: string;
-}): Promise<Resultado> {
+  prova?: ProvaDoConector;
+}): Promise<ResultadoComProva> {
   try {
     const { supabase, usuarioId, empresaId } = await getContexto();
 
@@ -178,13 +204,22 @@ export async function movimentarCaixa(input: {
       return { ok: false, erro: "Informe o motivo com pelo menos 3 caracteres." };
     }
 
-    const { error } = await rpcServidor(usuarioId, "rpc_movimentar_caixa", {
+    const movimento = {
       p_caixa_id: input.caixaId,
       p_tipo: input.tipo,
       p_valor: valor,
       p_motivo: motivo,
       p_observacao: String(input.observacao ?? "").trim() || null,
       p_chave_idempotencia: input.chave,
+    };
+    const { error, pedido } = await executarComProva({
+      usuarioId,
+      empresaId,
+      finalidade: "movimentar",
+      alvo: input.caixaId,
+      prova: input.prova,
+      executar: (desafio) =>
+        rpcServidor(usuarioId, "rpc_movimentar_caixa", movimento, desafio),
     });
 
     if (error) {
@@ -204,6 +239,7 @@ export async function movimentarCaixa(input: {
             ? "Não foi possível registrar a sangria."
             : "Não foi possível registrar o suprimento."
         ),
+        pedido,
       };
     }
 
@@ -293,6 +329,9 @@ export async function confirmarFechamentoCaixa(input: {
   versaoLivro: string;
   meios: Array<{ chave: string; valorInformado: string }>;
   observacao?: string;
+  prova?: ProvaDoConector;
+  /** Só o administrador: fecha com transação pendente ou sem a consulta assinada. */
+  justificativa?: string;
 }): Promise<
   | {
       ok: true;
@@ -301,17 +340,24 @@ export async function confirmarFechamentoCaixa(input: {
       diferenca: number;
       meios: MeioConferenciaCaixa[];
     }
-  | { ok: false; erro: string }
+  | {
+      ok: false;
+      erro: string;
+      exigeJustificativa?: boolean;
+      pedido?: PedidoConector;
+    }
 > {
   try {
     const { usuarioId, empresaId } = await getContexto();
+    let gestor = false;
 
     try {
-      await exigirOperacaoCaixa({
+      const sessao = await exigirOperacaoCaixa({
         empresaId,
         acao: "fechar",
         origem: "confirmarFechamentoCaixa",
       });
+      gestor = temPermissao(sessao.permissoes, "configuracoes", "editar_empresa");
     } catch (error) {
       return resultadoNegacao(error);
     }
@@ -341,17 +387,52 @@ export async function confirmarFechamentoCaixa(input: {
       meios.push({ chave, valor_informado: informado });
     }
 
-    const { data, error } = await rpcServidor(usuarioId, "rpc_confirmar_fechamento_caixa", {
+    if (gestor && input.justificativa !== undefined) {
+      const motivo = validarMotivoIntervencao(input.justificativa);
+      if (!motivo.ok) {
+        return { ok: false, erro: motivo.erro, exigeJustificativa: true };
+      }
+      const registro = await rpcServidor(usuarioId, "rpc_intervir_caixa", {
+        p_caixa_id: input.caixaId,
+        p_tipo: "fechamento_excepcional",
+        p_motivo: motivo.motivo,
+      });
+      if (registro.error) {
+        return {
+          ok: false,
+          erro: mensagemErroCaixa(registro.error, "Não foi possível fechar o caixa."),
+        };
+      }
+    }
+
+    const fechamento = {
       p_caixa_id: input.caixaId,
       p_versao_livro: versao,
       p_meios: meios,
       p_observacao: String(input.observacao ?? "").trim() || null,
+    };
+    const { data, error, pedido } = await executarComProva({
+      usuarioId,
+      empresaId,
+      finalidade: "fechar",
+      alvo: input.caixaId,
+      prova: input.prova,
+      executar: (desafio) =>
+        rpcServidor(
+          usuarioId,
+          "rpc_confirmar_fechamento_caixa",
+          fechamento,
+          desafio
+        ),
     });
 
     if (error) {
       return {
         ok: false,
         erro: mensagemErroCaixa(error, "Não foi possível fechar o caixa."),
+        // UP001: sem prova do computador. UP002: transação pendente.
+        exigeJustificativa: gestor && /^UP00[12]$/.test(error.code ?? ""),
+        pedido,
       };
     }
 
@@ -476,16 +557,19 @@ export async function carregarResumoCaixa(caixaId: string) {
 export async function reabrirCaixa(input: {
   caixaId: string;
   motivo: string;
-}): Promise<Resultado> {
+  prova?: ProvaDoConector;
+}): Promise<ResultadoComProva> {
   try {
     const { supabase, usuarioId, empresaId } = await getContexto();
+    let gestor = false;
 
     try {
-      await exigirOperacaoCaixa({
+      const sessao = await exigirOperacaoCaixa({
         empresaId,
         acao: "reabrir",
         origem: "reabrirCaixa",
       });
+      gestor = temPermissao(sessao.permissoes, "configuracoes", "editar_empresa");
     } catch (error) {
       return resultadoNegacao(error);
     }
@@ -507,15 +591,43 @@ export async function reabrirCaixa(input: {
       return { ok: false, erro: motivo.erro };
     }
 
-    const { error } = await rpcServidor(usuarioId, "rpc_reabrir_caixa", {
-      p_caixa_id: input.caixaId,
-      p_motivo: motivo.motivo,
+    const reabrir = (desafio?: string) =>
+      rpcServidor(
+        usuarioId,
+        "rpc_reabrir_caixa",
+        { p_caixa_id: input.caixaId, p_motivo: motivo.motivo },
+        desafio
+      );
+    const tentativa = await executarComProva({
+      usuarioId,
+      empresaId,
+      finalidade: "reabrir",
+      alvo: input.caixaId,
+      prova: input.prova,
+      executar: reabrir,
     });
+    let error = tentativa.error;
+
+    // Reabrir o caixa de outra pessoa, ou em computador sem pareamento, é uma
+    // intervenção do administrador, com o mesmo motivo.
+    if (
+      gestor &&
+      error &&
+      (tentativa.semTerminal || /^Este caixa é de outro/.test(error.message))
+    ) {
+      const registro = await rpcServidor(usuarioId, "rpc_intervir_caixa", {
+        p_caixa_id: input.caixaId,
+        p_tipo: "intervencao",
+        p_motivo: motivo.motivo,
+      });
+      error = registro.error ?? (await reabrir()).error;
+    }
 
     if (error) {
       return {
         ok: false,
         erro: mensagemErroCaixa(error, "Não foi possível reabrir o caixa."),
+        pedido: tentativa.pedido,
       };
     }
 
@@ -533,12 +645,68 @@ export async function reabrirCaixa(input: {
   }
 }
 
-/** Confirma que o valor de uma venda cancelada foi devolvido ao cliente. */
-export async function registrarDevolucaoVenda(input: {
-  devolucaoId: string;
+/** Permite ao administrador, por 30 minutos, operar o caixa de outra pessoa. */
+export async function intervirCaixa(input: {
+  caixaId: string;
+  motivo: string;
 }): Promise<Resultado> {
   try {
     const { usuarioId, empresaId } = await getContexto();
+
+    try {
+      await exigirOperacaoCaixa({
+        empresaId,
+        acao: "acessar",
+        origem: "intervirCaixa",
+      });
+      await exigirPermissao({
+        modulo: "configuracoes",
+        acao: "editar_empresa",
+      });
+    } catch (error) {
+      return resultadoNegacao(error);
+    }
+
+    if (!uuidCaixaValido(input.caixaId)) {
+      return { ok: false, erro: "Caixa inválido." };
+    }
+    const motivo = validarMotivoIntervencao(input.motivo);
+    if (!motivo.ok) {
+      return motivo;
+    }
+
+    const { error } = await rpcServidor(usuarioId, "rpc_intervir_caixa", {
+      p_caixa_id: input.caixaId,
+      p_tipo: "intervencao",
+      p_motivo: motivo.motivo,
+    });
+    if (error) {
+      return {
+        ok: false,
+        erro: mensagemErroCaixa(error, "Não foi possível registrar a intervenção."),
+      };
+    }
+
+    revalidatePath("/caixa");
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      erro: mensagemErroCaixa(error, "Não foi possível registrar a intervenção."),
+    };
+  }
+}
+
+/** Confirma que o valor de uma venda cancelada foi devolvido ao cliente. */
+export async function registrarDevolucaoVenda(input: {
+  devolucaoId: string;
+  /** Do computador, sobre os demais campos. */
+  assinatura?: AssinaturaOperacao;
+}): Promise<
+  { ok: true } | (ResultadoErro & { codigo?: typeof CODIGO_COMPUTADOR })
+> {
+  try {
+    const { usuarioId, empresaId, claims } = await getContexto();
 
     try {
       await exigirOperacaoCaixa({
@@ -554,14 +722,31 @@ export async function registrarDevolucaoVenda(input: {
       return { ok: false, erro: "Devolução inválida." };
     }
 
-    const { error } = await rpcServidor(usuarioId, "rpc_registrar_devolucao_venda", {
-      p_devolucao_id: input.devolucaoId,
+    const { assinatura, ...dadosAssinados } = input;
+    const autorizacao = await autorizarOperacao({
+      claims,
+      empresaId,
+      tipo: "devolver",
+      alvo: input.devolucaoId,
+      dados: dadosAssinados,
+      assinatura,
     });
+    if (!autorizacao.ok) {
+      return autorizacao;
+    }
+
+    const { error } = await rpcServidor(
+      usuarioId,
+      "rpc_registrar_devolucao_venda",
+      { p_devolucao_id: input.devolucaoId },
+      autorizacao.cabecalhos
+    );
 
     if (error) {
       return {
         ok: false,
         erro: mensagemErroCaixa(error.message, "Não foi possível registrar a devolução."),
+        codigo: recusaDoComputador(error),
       };
     }
 

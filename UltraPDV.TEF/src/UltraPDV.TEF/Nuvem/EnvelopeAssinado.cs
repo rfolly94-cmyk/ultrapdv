@@ -22,6 +22,7 @@ public sealed record EnvelopeAssinado(
     public const string Resultado = "resultado";
     public const string Pareamento = "pareamento";
     public const string Situacao = "situacao";
+    public const string Prova = "prova";
 
     private const int TamanhoMaximoCorpo = 16384;
     private static readonly Regex FormatoKid = new(@"\A[A-Za-z0-9._-]{1,64}\z", RegexOptions.CultureInvariant);

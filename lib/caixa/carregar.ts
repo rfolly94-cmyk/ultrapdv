@@ -12,7 +12,9 @@ import {
   idCaixaReabrirElegivel,
   sanitizarCiclosFechamentoCego,
 } from "./reabertura";
+import { credencialDoComputador } from "@/lib/terminais/cabecalho";
 import { controleCaixaAtivoDoRegistro } from "./controle";
+import { caixaDaOperacao } from "./por-terminal";
 import {
   abrirGavetaAposVendaDinheiroDoRegistro,
   origemAberturaGaveta,
@@ -87,10 +89,12 @@ type LinhaCaixa = {
   observacao_abertura: string | null;
   observacao_fechamento: string | null;
   reaberto?: boolean | null;
+  terminal_id?: string | null;
+  por_terminal?: boolean | null;
 };
 
-const COLUNAS_CAIXA =
-  "id, empresa_id, filial_id, numero, usuario_abertura_id, usuario_fechamento_id, saldo_inicial, dinheiro_contado, diferenca, aberto_em, fechado_em, status, observacao_abertura, observacao_fechamento, reaberto";
+// "*" também funciona enquanto o banco não tiver a coluna por_terminal.
+const COLUNAS_CAIXA = "*";
 
 const COLUNAS_MOVIMENTO =
   "id, caixa_id, tipo, origem_tipo, origem_id, forma_pagamento_id, forma_tipo, forma_codigo, forma_nome, permite_troco_snapshot, afeta_caixa_fisico_snapshot, venda_id, venda_numero, cliente_nome, entrada, saida, valor_liquido, descricao, usuario_id, estorno_de_id, created_at";
@@ -124,7 +128,8 @@ function mapearSessao(
   nomes: Map<string, string>,
   ciclos: CaixaCicloFechamento[],
   reaberturas: CaixaReabertura[],
-  eventosGaveta: CaixaEventoGaveta[] = []
+  eventosGaveta: CaixaEventoGaveta[] = [],
+  terminais: Map<string, string> = new Map()
 ): CaixaSessao {
   return {
     id: String(linha.id),
@@ -157,6 +162,7 @@ function mapearSessao(
     reaberturas,
     ciclos_fechamento: ciclos,
     eventos_gaveta: eventosGaveta,
+    terminal_nome: terminais.get(String(linha.terminal_id)) ?? null,
   };
 }
 
@@ -429,13 +435,15 @@ export async function carregarConfiguracaoCaixaEmpresa(
 ) {
   const { data } = await supabase
     .from("caixa_configuracoes")
-    .select("empresa_id, fechamento_caixa_cego, controle_caixa_ativo, abrir_gaveta_apos_venda_dinheiro")
+    .select("*")
     .eq("empresa_id", empresaId)
     .maybeSingle();
 
   if (!data || String((data as { empresa_id?: unknown }).empresa_id) !== empresaId) {
     return {
       fechamentoCego: false,
+      porTerminal: false,
+      somentePareado: false,
       controleAtivo: controleCaixaAtivoDoRegistro(undefined),
       abrirGavetaAposVendaDinheiro: abrirGavetaAposVendaDinheiroDoRegistro(undefined),
     };
@@ -444,6 +452,11 @@ export async function carregarConfiguracaoCaixaEmpresa(
   return {
     fechamentoCego:
       (data as { fechamento_caixa_cego?: unknown }).fechamento_caixa_cego === true,
+    porTerminal:
+      (data as { caixa_por_terminal?: unknown }).caixa_por_terminal === true,
+    somentePareado:
+      (data as { vender_somente_pareado?: unknown }).vender_somente_pareado ===
+      true,
     controleAtivo: controleCaixaAtivoDoRegistro(
       (data as { controle_caixa_ativo?: unknown }).controle_caixa_ativo
     ),
@@ -500,6 +513,33 @@ async function carregarDevolucoesPendentes(
   }));
 }
 
+async function nomesTerminais(supabase: ClienteCaixa, empresaId: string) {
+  const { data } = await supabase
+    .from("terminais")
+    .select("id, nome")
+    .eq("empresa_id", empresaId);
+  return new Map((data ?? []).map((item) => [String(item.id), String(item.nome)]));
+}
+
+/** O caixa pedido só aparece para quem registrou a intervenção há até 30 minutos. */
+async function intervencaoVigente(
+  supabase: ClienteCaixa,
+  empresaId: string,
+  caixaId: string,
+  usuarioId: string
+) {
+  const { data } = await supabase
+    .from("caixa_eventos")
+    .select("id")
+    .eq("empresa_id", empresaId)
+    .eq("caixa_id", caixaId)
+    .eq("usuario_id", usuarioId)
+    .eq("tipo", "intervencao")
+    .gt("created_at", new Date(Date.now() - 30 * 60 * 1000).toISOString())
+    .limit(1);
+  return Boolean(data?.length);
+}
+
 /**
  * Lê o livro com o cliente do servidor: no fechamento cego, o banco esconde o
  * caixa aberto de quem consulta direto. Quem chama valida sessão, permissão e
@@ -507,7 +547,15 @@ async function carregarDevolucoesPendentes(
  */
 export async function carregarPainelCaixa(
   empresaId: string,
-  opcoes?: { podeRevelarEsperadoCego?: boolean }
+  opcoes?: {
+    podeRevelarEsperadoCego?: boolean;
+    /** Da sessão. Sem ele, o caixa por terminal não tem caixa atual. */
+    usuarioId?: string;
+    /** Permissão de administrador conferida por quem chama. */
+    gestor?: boolean;
+    /** Caixa de outro operador, sob intervenção. */
+    caixaId?: string;
+  }
 ): Promise<PainelCaixa> {
   const supabase = createAdminClient();
   const id = String(empresaId ?? "").trim();
@@ -571,7 +619,25 @@ export async function carregarPainelCaixa(
     porCaixa.set(mapeado.caixa_id, lista);
   }
 
-  const aberto = caixas.find((caixa) => caixa.status === "aberto") ?? null;
+  const terminais = caixas.some((caixa) => caixa.terminal_id)
+    ? await nomesTerminais(supabase, id)
+    : new Map<string, string>();
+  const terminalId = configuracao.porTerminal
+    ? (await credencialDoComputador(id))?.terminalId ?? null
+    : null;
+  const usuarioId = opcoes?.usuarioId ?? "";
+  const abertos = caixas.filter((caixa) => caixa.status === "aberto");
+  const pedido =
+    (opcoes?.gestor &&
+      usuarioId &&
+      abertos.find((caixa) => caixa.por_terminal && caixa.id === opcoes.caixaId)) ||
+    null;
+  const emIntervencao =
+    pedido && (await intervencaoVigente(supabase, id, pedido.id, usuarioId))
+      ? pedido
+      : null;
+  const aberto =
+    emIntervencao ?? caixaDaOperacao(abertos, { terminalId, usuarioId });
   const atuaisMovimentos = aberto ? porCaixa.get(aberto.id) ?? [] : [];
   const totaisAtual = totaisDoLivro(atuaisMovimentos);
   const atualBruto = aberto
@@ -581,7 +647,8 @@ export async function carregarPainelCaixa(
           nomes,
           historico.ciclosPorCaixa.get(aberto.id) ?? [],
           historico.reaberturasPorCaixa.get(aberto.id) ?? [],
-          eventosPorCaixa.get(aberto.id) ?? []
+          eventosPorCaixa.get(aberto.id) ?? [],
+          terminais
         ),
         ...totaisAtual,
         movimentos: atuaisMovimentos,
@@ -601,7 +668,8 @@ export async function carregarPainelCaixa(
         nomes,
         historico.ciclosPorCaixa.get(linha.id) ?? [],
         historico.reaberturasPorCaixa.get(linha.id) ?? [],
-        eventosPorCaixa.get(linha.id) ?? []
+        eventosPorCaixa.get(linha.id) ?? [],
+        terminais
       );
       const movimentosCaixa = porCaixa.get(sessao.id) ?? [];
       return {
@@ -622,21 +690,53 @@ export async function carregarPainelCaixa(
         }
       : atualBruto;
 
+  const doMesmoModo = caixas.filter(
+    (caixa) =>
+      (caixa.por_terminal === true) === configuracao.porTerminal &&
+      (!configuracao.porTerminal ||
+        (terminalId !== null && caixa.terminal_id === terminalId))
+  );
+  const reabrirId = idCaixaReabrirElegivel(
+    doMesmoModo.map((caixa) => ({
+      id: caixa.id,
+      status: statusCaixa(caixa.status),
+      aberto_em: String(caixa.aberto_em),
+      numero: Number(caixa.numero) || 0,
+      filial_id: caixa.filial_id ? String(caixa.filial_id) : null,
+    }))
+  );
+  const podeReabrir =
+    !configuracao.porTerminal ||
+    opcoes?.gestor === true ||
+    doMesmoModo.some(
+      (caixa) => caixa.id === reabrirId && caixa.usuario_abertura_id === usuarioId
+    );
+
   return {
+    porTerminal: configuracao.porTerminal,
+    intervencao: emIntervencao !== null,
+    totalAbertos: abertos.length,
+    outrosAbertos: abertos
+      .filter(
+        (caixa) =>
+          caixa.id !== aberto?.id &&
+          (opcoes?.gestor === true ||
+            (terminalId !== null && caixa.terminal_id === terminalId))
+      )
+      .map((caixa) => ({
+        id: caixa.id,
+        numero: Number(caixa.numero) || 0,
+        operadorNome: nomes.get(String(caixa.usuario_abertura_id)) ?? null,
+        terminalNome: terminais.get(String(caixa.terminal_id)) ?? null,
+        abertoEm: String(caixa.aberto_em),
+        nesteTerminal: terminalId !== null && caixa.terminal_id === terminalId,
+      })),
     atual: atualSanitizado,
     anteriores,
     devolucoesPendentes,
     fechamentoCego,
     controleAtivo: configuracao.controleAtivo,
-    caixaReabrirElegivelId: idCaixaReabrirElegivel(
-      caixas.map((caixa) => ({
-        id: caixa.id,
-        status: statusCaixa(caixa.status),
-        aberto_em: String(caixa.aberto_em),
-        numero: Number(caixa.numero) || 0,
-        filial_id: caixa.filial_id ? String(caixa.filial_id) : null,
-      }))
-    ),
+    caixaReabrirElegivelId: podeReabrir ? reabrirId : null,
   };
 }
 

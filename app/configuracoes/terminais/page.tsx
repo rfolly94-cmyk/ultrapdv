@@ -4,10 +4,8 @@ import { PageAlert } from "@/components/ui/page-alert";
 import { exigirEmpresaOperacionalOuRedirecionar } from "@/lib/assinatura/exigir-empresa-operacional";
 import { exigirPermissaoOuRedirecionar } from "@/lib/permissoes/exigir-permissao";
 import { temPermissao } from "@/lib/permissoes/tem-permissao";
-import {
-  carregarPainelTerminais,
-  credencialDoComputador,
-} from "@/lib/terminais/servidor";
+import { credencialDoComputador } from "@/lib/terminais/cabecalho";
+import { carregarPainelTerminais } from "@/lib/terminais/servidor";
 
 import { TerminaisWorkspace } from "./terminais-workspace";
 
@@ -48,6 +46,7 @@ export default async function ConfiguracoesTerminaisPage() {
             "configuracoes",
             "editar_empresa"
           )}
+          podeParear={sessao.perfil.trim().toLowerCase() === "administrador"}
         />
       ) : (
         <PageAlert type="aviso">

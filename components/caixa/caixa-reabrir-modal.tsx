@@ -9,6 +9,7 @@ import { PageAlert } from "@/components/ui/page-alert";
 import { rotuloStatusDiferencaCaixa, statusDiferencaCaixa } from "@/lib/caixa/conferencia";
 import { validarMotivoReabertura } from "@/lib/caixa/reabertura";
 import type { CaixaCicloFechamento } from "@/lib/caixa/tipos";
+import { comProva } from "@/lib/terminais/navegador";
 import { formatarDataHora, formatarMoeda } from "@/lib/relatorios/formatacao";
 
 export function ModalReabrirCaixa({
@@ -38,10 +39,9 @@ export function ModalReabrirCaixa({
       return;
     }
     startTransition(async () => {
-      const saida = await reabrirCaixa({
-        caixaId,
-        motivo: validado.motivo,
-      });
+      const saida = await comProva((prova) =>
+        reabrirCaixa({ caixaId, motivo: validado.motivo, prova })
+      );
       if (!saida.ok) {
         setErro(saida.erro);
         return;

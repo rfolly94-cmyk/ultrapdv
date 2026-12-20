@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { executarFinalizacaoVendaPdv } from "@/app/pdv/actions";
+import { autorizarOperacao } from "@/lib/terminais/autorizacao";
+import {
+  CODIGO_COMPUTADOR,
+  type AssinaturaOperacao,
+} from "@/lib/terminais/operacao";
 import { MENSAGEM_CAIXA_FECHADO_FINALIZAR, MENSAGEM_CAIXA_FECHADO_NFE_VENDA } from "@/lib/caixa/mensagens";
 import { nfeVendaNovaExigeCaixa, vendaIdNfeMaterializada } from "@/lib/caixa/nfe-venda";
 import { recusarNovaVendaNfeSemCaixaAberto } from "@/lib/caixa/nfe-venda-servidor";
@@ -123,7 +128,12 @@ import { exigirAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacio
 
 type Resultado =
   | { ok: true; mensagem?: string; operacaoId?: string; vendaId?: string }
-  | { ok: false; erro: string; pendencias?: string[] };
+  | {
+      ok: false;
+      erro: string;
+      pendencias?: string[];
+      codigo?: typeof CODIGO_COMPUTADOR;
+    };
 
 type TipoOperacaoNova = "venda" | "bonificacao" | "transferencia";
 
@@ -176,6 +186,7 @@ async function getContexto(
     supabase,
     empresaId: String(vinculo.empresa_id),
     usuarioId: String(claimsData.claims.sub),
+    claims: claimsData.claims,
   };
 }
 
@@ -2356,9 +2367,11 @@ export async function salvarTotaisOperacaoFiscal(input: {
 
 export async function prepararVendaParaEmissaoNfe(input: {
   operacaoId: string;
+  /** Do computador, sobre os demais campos. Só conta quando a NF-e cria a venda. */
+  assinatura?: AssinaturaOperacao;
 }): Promise<Resultado> {
   try {
-    const { supabase, empresaId } = await getContexto();
+    const { supabase, empresaId, claims } = await getContexto();
     const { data: operacao } = await supabase
       .from("fiscal_operacoes")
       .select(
@@ -2527,6 +2540,7 @@ export async function prepararVendaParaEmissaoNfe(input: {
       // Motor comercial da NF-e de venda nova: mesmo RPC atômico do PDV web
       // quando o controle de Caixa está ativo. Sem controle, materializa
       // pela RPC comercial sem livro. Emissão fiscal posterior não relança Caixa.
+      const { assinatura, ...dadosAssinados } = input;
       const finalizada = await executarFinalizacaoVendaPdv(
         {
           idempotencyKey: String(operacao.id),
@@ -2543,6 +2557,14 @@ export async function prepararVendaParaEmissaoNfe(input: {
         },
         {
           exigirCaixaAberto: exigirCaixaAberto,
+          autorizacao: await autorizarOperacao({
+            claims,
+            empresaId,
+            tipo: "nfe",
+            alvo: String(operacao.id),
+            dados: dadosAssinados,
+            assinatura,
+          }),
         }
       );
       if (!finalizada.ok) {
@@ -2552,6 +2574,10 @@ export async function prepararVendaParaEmissaoNfe(input: {
         return {
           ok: false,
           erro: caixaFechado ? MENSAGEM_CAIXA_FECHADO_NFE_VENDA : finalizada.erro,
+          codigo:
+            finalizada.codigo === CODIGO_COMPUTADOR
+              ? finalizada.codigo
+              : undefined,
         };
       }
       vendaId = finalizada.vendaId;

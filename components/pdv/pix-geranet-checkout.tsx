@@ -13,6 +13,7 @@ import {
   srcQrPix,
 } from "@/lib/pagamentos/pix/geranet-regras";
 import { formatarValorPixBr } from "@/lib/pagamentos/pix/local-regras";
+import { conferirComputadorAntesDeCobrar } from "@/lib/terminais/navegador";
 import {
   MENSAGEM_PIX_ULTRAPASSA_SALDO,
   validarParcelaPixContraSaldo,
@@ -226,6 +227,11 @@ export function PixGeranetCheckout({
     setGerando(true);
     onErro(null);
     try {
+      const computador = await conferirComputadorAntesDeCobrar();
+      if (!computador.ok) {
+        onErro(computador.erro);
+        return;
+      }
       const data = await chamarJson("/api/pagamentos/pix/geranet/pdv/emitir", {
         valor,
         checkout_key: checkoutKey,

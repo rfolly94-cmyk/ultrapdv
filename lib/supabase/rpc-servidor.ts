@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cabecalhoTerminal } from "@/lib/terminais/cabecalho";
+
 import { createAdminClient } from "./admin";
 
 /** Funções que o navegador não executa diretamente no banco. */
@@ -11,6 +13,9 @@ export type RpcServidor =
   | "rpc_reabrir_caixa"
   | "rpc_definir_controle_caixa"
   | "rpc_definir_fechamento_caixa_cego"
+  | "rpc_definir_caixa_por_terminal"
+  | "rpc_definir_venda_somente_pareado"
+  | "rpc_intervir_caixa"
   | "rpc_definir_abrir_gaveta_apos_venda_dinheiro"
   | "rpc_registrar_abertura_gaveta"
   | "rpc_finalizar_venda"
@@ -23,7 +28,9 @@ export type RpcServidor =
   | "rpc_receber_carteira_com_caixa"
   | "rpc_estornar_recebimento_carteira"
   | "rpc_estornar_recebimento_carteira_com_caixa"
-  | "rpc_abrir_caixa_terminal"
+  | "rpc_criar_desafio_terminal"
+  | "rpc_aceitar_prova_terminal"
+  | "rpc_parear_terminal"
   | "rpc_identificar_terminal"
   | "rpc_registrar_logout_terminal"
   | "rpc_renomear_terminal"
@@ -38,12 +45,19 @@ export type RpcServidor =
  * das claims da sessão, nunca do corpo da requisição. O banco confere de novo
  * o vínculo do usuário com a empresa ativa.
  */
-export function rpcServidor(
+export async function rpcServidor(
   usuarioId: string,
   nome: RpcServidor,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  /** Desafio já aceito (operação de caixa) ou os cabeçalhos de `autorizarOperacao`. */
+  autorizacao?: string | Record<string, string>
 ) {
-  return createAdminClient().rpc(nome.replace(/^rpc_/, "srv_"), {
+  const admin = createAdminClient(
+    typeof autorizacao === "object"
+      ? autorizacao
+      : await cabecalhoTerminal(autorizacao)
+  );
+  return admin.rpc(nome.replace(/^rpc_/, "srv_"), {
     ...args,
     p_usuario_id: usuarioId,
   });

@@ -10,6 +10,10 @@ import {
 } from "@/lib/carteira/acesso-operacao";
 import { obterClaimsSessao } from "@/lib/supabase/claims";
 import { rpcServidor } from "@/lib/supabase/rpc-servidor";
+import {
+  autorizarOperacao,
+  recusaDoComputador,
+} from "@/lib/terminais/autorizacao";
 import { createClient } from "@/lib/supabase/server";
 
 type Context = {
@@ -81,6 +85,7 @@ export async function POST(request: NextRequest, context: Context) {
     recebimento_id?: string;
     motivo?: string;
     confirmar_fiscal_comercial?: boolean;
+    assinatura?: unknown;
   };
 
   try {
@@ -115,6 +120,19 @@ export async function POST(request: NextRequest, context: Context) {
     return resposta({ ok: false, erro: "Recebimento não encontrado." }, 404);
   }
 
+  const { assinatura, ...dadosAssinados } = body;
+  const autorizacao = await autorizarOperacao({
+    claims: claimsData.claims,
+    empresaId: String(vinculo.empresa_id),
+    tipo: "estornar",
+    alvo: recebimentoId,
+    dados: { ...dadosAssinados, clienteId },
+    assinatura,
+  });
+  if (!autorizacao.ok) {
+    return resposta(autorizacao, 409);
+  }
+
   const controleAtivo = await controleCaixaAtivo(
     supabase,
     String(vinculo.empresa_id)
@@ -129,12 +147,17 @@ export async function POST(request: NextRequest, context: Context) {
       p_cliente_id: clienteId,
       p_recebimento_id: recebimentoId,
       p_motivo: motivo,
-    }
+    },
+    autorizacao.cabecalhos
   );
 
   if (error) {
     return resposta(
-      { ok: false, erro: mensagemErroCaixaOperacao(error.message) || error.message },
+      {
+        ok: false,
+        erro: mensagemErroCaixaOperacao(error.message) || error.message,
+        codigo: recusaDoComputador(error),
+      },
       422
     );
   }

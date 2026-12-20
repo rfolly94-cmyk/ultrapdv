@@ -177,6 +177,7 @@ function caixaBase(parcial: Partial<RelatorioCaixaDados> = {}): RelatorioCaixaDa
     reaberturas: [],
     ciclos_fechamento: [],
     eventos_gaveta: [],
+    terminal_nome: null,
     movimentos,
     conferencia: [],
     ...totais,

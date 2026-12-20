@@ -27,7 +27,10 @@ import {
 } from "lucide-react";
 
 import { renderizarQrBrCode } from "@/lib/pagamentos/pix/brcode/qr";
-import { finalizarVendaPdv, validarVendaPdvAntesDaCobranca } from "../../app/pdv/actions";
+import { validarVendaPdvAntesDaCobranca } from "../../app/pdv/actions";
+import { conferirComputadorAntesDeCobrar } from "@/lib/terminais/navegador";
+import { CODIGO_COMPUTADOR } from "@/lib/terminais/operacao";
+import { enviarVendaPdv } from "@/lib/terminais/operacoes-tela";
 import { PdvCaixaFechado } from "@/components/pdv/pdv-caixa-fechado";
 import { PdvConsumidorNota } from "@/components/pdv/pdv-consumidor-nota";
 import { CampoValor } from "@/components/ui/campo-valor";
@@ -2958,6 +2961,12 @@ export function PdvShell({
             setErroPagamento(previa.erro);
             return;
           }
+          const computador = await conferirComputadorAntesDeCobrar();
+          if (!computador.ok) {
+            setEstadoConclusaoTef("recusada");
+            setErroPagamento(computador.erro);
+            return;
+          }
           const parcela = parcelasClassificadas[0];
           let origemMotor = conectorOrigem;
           if (!origemMotor) {
@@ -3204,7 +3213,7 @@ export function PdvShell({
         let indiceCartaoTef = 0;
         const gravacao =
           await relogio.medir("persistencia_venda", "supabase", () =>
-            finalizarVendaPdv(
+            enviarVendaPdv(
             {
               idempotencyKey,
               clienteId:
@@ -3315,7 +3324,11 @@ export function PdvShell({
             setEstadoConclusaoTef("confirmada");
           }
           setErroPagamento(
-            resultado.erro
+            resultado.codigo === CODIGO_COMPUTADOR &&
+              (tefMotorConfirmadoRef.current ||
+                pagamentosDaConclusao.some((item) => ehFormaPix(item.forma)))
+              ? `${resultado.erro} O pagamento já recebido está guardado: conclua de novo nesta tela, sem cobrar outra vez.`
+              : resultado.erro
           );
           return;
         }

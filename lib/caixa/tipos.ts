@@ -104,6 +104,7 @@ export type CaixaSessao = {
   reaberturas: CaixaReabertura[];
   ciclos_fechamento: CaixaCicloFechamento[];
   eventos_gaveta: CaixaEventoGaveta[];
+  terminal_nome: string | null;
 };
 
 export type CaixaTotais = {
@@ -193,6 +194,15 @@ export type DevolucaoPendente = {
   created_at: string;
 };
 
+export type CaixaAbertoOutro = {
+  id: string;
+  numero: number;
+  operadorNome: string | null;
+  terminalNome: string | null;
+  abertoEm: string;
+  nesteTerminal: boolean;
+};
+
 export type PainelCaixa = {
   devolucoesPendentes: DevolucaoPendente[];
   atual: (CaixaSessao & CaixaTotais & { movimentos: CaixaMovimento[] }) | null;
@@ -200,4 +210,10 @@ export type PainelCaixa = {
   fechamentoCego: boolean;
   controleAtivo: boolean;
   caixaReabrirElegivelId: string | null;
+  /** Cada terminal tem o próprio caixa, do operador que o abriu. */
+  porTerminal: boolean;
+  /** `atual` é de outro operador e está sob intervenção de quem consulta. */
+  intervencao: boolean;
+  outrosAbertos: CaixaAbertoOutro[];
+  totalAbertos: number;
 };

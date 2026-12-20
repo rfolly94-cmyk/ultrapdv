@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { registrarDevolucaoVenda } from "@/app/caixa/actions";
 import { PageAlert } from "@/components/ui/page-alert";
 import type { DevolucaoPendente } from "@/lib/caixa/tipos";
 import { formatarDataHora, formatarMoeda } from "@/lib/relatorios/formatacao";
+import { enviarDevolucaoVenda } from "@/lib/terminais/operacoes-tela";
 
 export function CaixaDevolucoesPendentes({
   devolucoes,
@@ -34,7 +34,7 @@ export function CaixaDevolucoesPendentes({
       return;
     }
     startTransition(async () => {
-      const resultado = await registrarDevolucaoVenda({ devolucaoId: devolucao.id });
+      const resultado = await enviarDevolucaoVenda({ devolucaoId: devolucao.id });
       setErro(resultado.ok ? null : resultado.erro);
       router.refresh();
     });

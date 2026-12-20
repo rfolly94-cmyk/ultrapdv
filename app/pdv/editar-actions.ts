@@ -9,6 +9,14 @@ import { avaliarTetoPagamentosNoServidor } from "@/lib/pdv/validar-teto-servidor
 import { validarFormaPixNovaVenda } from "@/lib/pdv/formas-pagamento-checkout";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rpcServidor } from "@/lib/supabase/rpc-servidor";
+import {
+  autorizarOperacao,
+  recusaDoComputador,
+} from "@/lib/terminais/autorizacao";
+import type {
+  AssinaturaOperacao,
+  CODIGO_COMPUTADOR,
+} from "@/lib/terminais/operacao";
 import { createClient } from "@/lib/supabase/server";
 import { ErroAssinaturaRestrita } from "@/lib/assinatura/exigir-empresa-operacional";
 import { exigirEmpresaOperacional } from "@/lib/assinatura/exigir-empresa-operacional";
@@ -25,7 +33,7 @@ type Resultado =
   | {
       ok: false;
       erro: string;
-      codigo?: "RECURSO_NAO_CONTRATADO";
+      codigo?: "RECURSO_NAO_CONTRATADO" | typeof CODIGO_COMPUTADOR;
     };
 
 function uuidValido(valor: string) {
@@ -63,6 +71,8 @@ type EditarVendaPdvInput = {
     valorCentavos: number;
     pixLocalRecebimentoId?: string | null;
   }>;
+  /** Do computador, sobre os demais campos. */
+  assinatura?: AssinaturaOperacao;
 };
 
 export async function editarVendaPdv(
@@ -125,6 +135,19 @@ export async function editarVendaPdv(
         ok: false,
         erro: "Venda inválida.",
       };
+    }
+
+    const { assinatura, ...dadosAssinados } = input;
+    const autorizacao = await autorizarOperacao({
+      claims: claimsData.claims,
+      empresaId: String(vinculo.empresa_id),
+      tipo: "editar",
+      alvo: input.vendaId,
+      dados: dadosAssinados,
+      assinatura,
+    });
+    if (!autorizacao.ok) {
+      return autorizacao;
     }
 
     if (
@@ -408,7 +431,8 @@ export async function editarVendaPdv(
             ),
           p_itens: itens,
           p_pagamentos: pagamentos,
-        }
+        },
+        autorizacao.cabecalhos
       );
 
     if (error) {
@@ -422,6 +446,7 @@ export async function editarVendaPdv(
         erro:
           error.message ||
           "Não foi possível alterar a venda.",
+        codigo: recusaDoComputador(error),
       };
     }
 

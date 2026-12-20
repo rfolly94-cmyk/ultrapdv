@@ -14,6 +14,10 @@ import {
 import { obterClaimsSessao } from "@/lib/supabase/claims";
 import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import {
+  autorizarOperacao,
+  recusaDoComputador,
+} from "@/lib/terminais/autorizacao";
+import {
   createClient,
 } from "@/lib/supabase/server";
 
@@ -35,6 +39,7 @@ type Body = {
   item_ids?: string[];
   observacao?: string | null;
   idempotency_key?: string;
+  assinatura?: unknown;
 };
 
 function resposta(
@@ -312,6 +317,19 @@ export async function POST(
     );
   }
 
+  const { assinatura, ...dadosAssinados } = body;
+  const autorizacao = await autorizarOperacao({
+    claims: claimsData.claims,
+    empresaId: String(vinculo.empresa_id),
+    tipo: "receber",
+    alvo: idempotencyKey,
+    dados: { ...dadosAssinados, clienteId },
+    assinatura,
+  });
+  if (!autorizacao.ok) {
+    return resposta(autorizacao, 409);
+  }
+
   const controleAtivo = await controleCaixaAtivo(
     supabase,
     String(vinculo.empresa_id)
@@ -342,7 +360,8 @@ export async function POST(
           observacao,
         p_idempotency_key:
           idempotencyKey,
-      }
+      },
+      autorizacao.cabecalhos
     );
 
   if (error) {
@@ -351,6 +370,7 @@ export async function POST(
         ok: false,
         erro:
           mensagemErroCaixaOperacao(error.message) || error.message,
+        codigo: recusaDoComputador(error),
       },
       422
     );

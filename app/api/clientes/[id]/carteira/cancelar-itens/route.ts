@@ -8,6 +8,10 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { obterClaimsSessao } from "@/lib/supabase/claims";
 import { rpcServidor } from "@/lib/supabase/rpc-servidor";
+import {
+  autorizarOperacao,
+  recusaDoComputador,
+} from "@/lib/terminais/autorizacao";
 import { createClient } from "@/lib/supabase/server";
 import {
   conferirItensMesmaVenda,
@@ -99,7 +103,7 @@ async function contexto(clienteId: string) {
     };
   }
 
-  return { vinculo, supabase };
+  return { vinculo, supabase, claims: claimsData.claims };
 }
 
 export async function GET(request: NextRequest, context: Context) {
@@ -298,6 +302,7 @@ export async function POST(request: NextRequest, context: Context) {
     destino_valor_recebido?: DestinoRecebido | null;
     confirmar?: string;
     confirmar_fiscal_comercial?: boolean;
+    assinatura?: unknown;
   };
 
   try {
@@ -378,6 +383,19 @@ export async function POST(request: NextRequest, context: Context) {
     );
   }
 
+  const { assinatura, ...dadosAssinados } = body;
+  const autorizacao = await autorizarOperacao({
+    claims: ctx.claims,
+    empresaId: String(empresaId),
+    tipo: "cancelar_itens",
+    alvo: clienteId,
+    dados: { ...dadosAssinados, clienteId },
+    assinatura,
+  });
+  if (!autorizacao.ok) {
+    return resposta(autorizacao, 409);
+  }
+
   const { data, error } = await rpcServidor(
     String(ctx.vinculo.usuario_id),
     "rpc_cancelar_itens_carteira",
@@ -387,11 +405,15 @@ export async function POST(request: NextRequest, context: Context) {
       p_item_ids: itemIds,
       p_motivo: motivo,
       p_destino_recebido: destino,
-    }
+    },
+    autorizacao.cabecalhos
   );
 
   if (error) {
-    return resposta({ ok: false, erro: error.message }, 422);
+    return resposta(
+      { ok: false, erro: error.message, codigo: recusaDoComputador(error) },
+      422
+    );
   }
 
   return resposta({ ok: true, resultado: data });

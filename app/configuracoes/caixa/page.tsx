@@ -40,7 +40,10 @@ export default async function ConfiguracoesCaixaPage() {
 
   const [configuracao, caixaAberto, sessao] = await Promise.all([
     carregarConfiguracaoCaixaEmpresa(supabase, empresaId),
-    buscarCaixaAbertoEmpresa(supabase, empresaId),
+    buscarCaixaAbertoEmpresa(supabase, empresaId, {
+      qualquer: true,
+      semAviso: true,
+    }),
     obterPermissoesSessao(),
   ]);
 
@@ -65,6 +68,9 @@ export default async function ConfiguracoesCaixaPage() {
           controleAtivo={configuracao.controleAtivo}
           caixaAberto={caixaAberto !== null}
           podeEditar={podeEditar}
+          caixaPorTerminal={configuracao.porTerminal}
+          venderSomentePareado={configuracao.somentePareado}
+          podeProteger={sessao?.perfil.trim().toLowerCase() === "administrador"}
           abrirGavetaAposVendaDinheiro={configuracao.abrirGavetaAposVendaDinheiro}
         />
       </div>

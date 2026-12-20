@@ -9,6 +9,8 @@ import {
   useRouter,
 } from "next/navigation";
 
+import { postarAssinado } from "@/lib/terminais/operacoes-tela";
+
 type Props = {
   vendaId: string;
   numero:
@@ -347,18 +349,13 @@ export function CancelarVendaComercial({
     setSucesso(false);
 
     try {
-      const response =
-        await fetch(
+      const data =
+        await postarAssinado<Resposta>(
           `/api/vendas/${vendaId}/cancelar`,
-          {
-            method:
-              "POST",
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-            body:
-              JSON.stringify({
+          "cancelar",
+          vendaId,
+          { vendaId },
+              {
                 confirmar:
                   "CANCELAR_VENDA_COMERCIAL",
                 motivo:
@@ -371,17 +368,10 @@ export function CancelarVendaComercial({
                   ) && avisoFiscalOk,
                 dinheiro_entregue:
                   dinheiroEntregue && destinoRecebido !== "CREDITO",
-              }),
-          }
+              }
         );
 
-      const data =
-        (
-          await response.json()
-        ) as Resposta;
-
       if (
-        !response.ok ||
         !data.ok
       ) {
         setMensagem(

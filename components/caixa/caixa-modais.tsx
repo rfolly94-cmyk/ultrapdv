@@ -11,6 +11,7 @@ import {
   movimentarCaixa,
 } from "@/app/caixa/actions";
 import { parseValorCaixa } from "@/lib/caixa/valor";
+import { comProva } from "@/lib/terminais/navegador";
 import { formatarMoeda } from "@/lib/relatorios/formatacao";
 
 export function ModalAbrirCaixa({
@@ -37,10 +38,9 @@ export function ModalAbrirCaixa({
       return;
     }
     startTransition(async () => {
-      const resultado = await abrirCaixa({
-        saldoInicial: saldo,
-        observacao,
-      });
+      const resultado = await comProva((prova) =>
+        abrirCaixa({ saldoInicial: saldo, observacao, prova })
+      );
       if (!resultado.ok) {
         setErro(resultado.erro);
         return;
@@ -155,14 +155,17 @@ export function ModalMovimentoCaixa({
       return;
     }
     startTransition(async () => {
-      const resultado = await movimentarCaixa({
-        caixaId,
-        tipo,
-        valor,
-        motivo,
-        observacao,
-        chave,
-      });
+      const resultado = await comProva((prova) =>
+        movimentarCaixa({
+          caixaId,
+          tipo,
+          valor,
+          motivo,
+          observacao,
+          chave,
+          prova,
+        })
+      );
       if (!resultado.ok) {
         setErro(resultado.erro);
         return;

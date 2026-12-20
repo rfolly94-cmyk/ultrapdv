@@ -25,6 +25,12 @@ export const MENSAGEM_REABRIR_ULTIMO_FECHADO =
 export const MENSAGEM_REABRIR_COM_ABERTO =
   "Já existe um caixa aberto para esta empresa.";
 
+export const MENSAGEM_MOTIVO_INTERVENCAO =
+  "Informe o motivo com pelo menos 8 caracteres.";
+
+export const MENSAGEM_CAIXA_TERMINAL_INDISPONIVEL =
+  "O caixa por terminal ainda não está disponível neste sistema.";
+
 export const MENSAGEM_REABRIR_NAO_FECHADO =
   "Só é possível reabrir um caixa fechado.";
 

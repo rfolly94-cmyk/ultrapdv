@@ -100,7 +100,7 @@ test("3. configuração ativa + aguardando reconciliação = recibo normal e NÃ
   assert.equal(acoes.hrefSituacaoFiscal, `/vendas/${vendaId}`);
 
   const shell = fonte("components/pdv/pdv-shell.tsx");
-  const posFinalizar = shell.indexOf("finalizarVendaPdv(");
+  const posFinalizar = shell.indexOf("enviarVendaPdv(");
   const posEmitir = shell.indexOf("chamarEmissaoNfceVenda(");
   assert.ok(posEmitir > posFinalizar);
   assert.equal(
@@ -225,7 +225,7 @@ test("TEF homologado confirmado não deixa a tela em Emitindo NFC-e", () => {
   assert.match(shell, /suprimirNfceTef = true/);
   assert.match(shell, /A NFC-e comercial não foi emitida/);
   assert.match(shell, /if \(emissaoFiscal\.emitir\)/);
-  const posFinalizar = shell.indexOf("finalizarVendaPdv(");
+  const posFinalizar = shell.indexOf("enviarVendaPdv(");
   const posEmitir = shell.indexOf("chamarEmissaoNfceVenda(");
   const posPlano = shell.indexOf("planejarPosVenda(", posEmitir);
   assert.ok(shell.slice(posFinalizar, posEmitir).includes("suprimirNfce"));
@@ -253,7 +253,7 @@ test("resultado fiscal desconhecido não libera retransmissão", () => {
 
 test("falha na finalização preserva a chave e a confirmação TEF", () => {
   const shell = fonte("components/pdv/pdv-shell.tsx");
-  const posFinalizar = shell.indexOf("finalizarVendaPdv(");
+  const posFinalizar = shell.indexOf("enviarVendaPdv(");
   const posFalha = shell.indexOf("if (!resultado.ok)", posFinalizar);
   const posSucesso = shell.lastIndexOf("pagamentoTefConfirmadoRef.current = false;");
   assert.ok(posFalha > posFinalizar);
@@ -266,5 +266,5 @@ test("venda já existente reutiliza a mesma chave de idempotência", () => {
   const acao = fonte("app/pdv/actions.ts");
   assert.match(shell, /let idempotencyKey =\s*idempotencyRef\.current/);
   assert.match(acao, /idempotencyKey/);
-  assert.equal(shell.split("finalizarVendaPdv(").length - 1, 1);
+  assert.equal(shell.split("enviarVendaPdv(").length - 1, 1);
 });

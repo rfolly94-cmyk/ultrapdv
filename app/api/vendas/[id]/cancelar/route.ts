@@ -13,6 +13,10 @@ import {
 import {
   rpcServidor,
 } from "@/lib/supabase/rpc-servidor";
+import {
+  autorizarOperacao,
+  recusaDoComputador,
+} from "@/lib/terminais/autorizacao";
 import { exigirOperacaoCaixa } from "@/lib/caixa/acesso-operacao";
 import { controleCaixaAtivo } from "@/lib/caixa/controle-servidor";
 import { buscarCaixaAbertoEmpresa } from "@/lib/caixa/sessao-aberta";
@@ -40,6 +44,7 @@ type Body = {
   confirmar_fiscal_comercial?: boolean;
   /** O dinheiro saiu do caixa neste momento. */
   dinheiro_entregue?: boolean;
+  assinatura?: unknown;
 };
 
 function json(
@@ -143,6 +148,7 @@ async function contexto() {
 
   return {
     vinculo,
+    claims: claimsData.claims,
   };
 }
 
@@ -511,7 +517,7 @@ export async function GET(
           .from(
             "carteira_cliente_recebimento_alocacoes"
           )
-          .select("valor")
+          .select("id, valor")
           .eq(
             "empresa_id",
             ctx.vinculo.empresa_id
@@ -534,8 +540,25 @@ export async function GET(
         );
       }
 
+      const { data: estornos, error: estornosError } = await admin
+        .from("carteira_cliente_recebimento_estornos")
+        .select("alocacao_id")
+        .eq("empresa_id", ctx.vinculo.empresa_id)
+        .eq("venda_id", vendaId)
+        .not("alocacao_id", "is", null);
+
+      if (estornosError) {
+        return json({ ok: false, erro: estornosError.message }, 500);
+      }
+
+      // Recebimento já estornado não é mais dinheiro do cliente nesta venda.
+      const estornadas = new Set(
+        (estornos ?? []).map((item) => item.alocacao_id)
+      );
+
       valorRecebidoFiado =
         (alocacoes ?? [])
+          .filter((alocacao) => !estornadas.has(alocacao.id))
           .reduce(
             (
               total,
@@ -790,6 +813,19 @@ export async function POST(
     );
   }
 
+  const { assinatura, ...dadosAssinados } = body;
+  const autorizacao = await autorizarOperacao({
+    claims: ctx.claims,
+    empresaId: String(ctx.vinculo.empresa_id),
+    tipo: "cancelar",
+    alvo: vendaId,
+    dados: { ...dadosAssinados, vendaId },
+    assinatura,
+  });
+  if (!autorizacao.ok) {
+    return json(autorizacao, 409);
+  }
+
   const {
     data,
     error,
@@ -808,7 +844,8 @@ export async function POST(
           destino,
         p_devolver_dinheiro:
           dinheiroEntregue,
-      }
+      },
+      autorizacao.cabecalhos
     );
 
   if (error) {
@@ -817,6 +854,7 @@ export async function POST(
         ok: false,
         erro:
           error.message,
+        codigo: recusaDoComputador(error),
       },
       422
     );

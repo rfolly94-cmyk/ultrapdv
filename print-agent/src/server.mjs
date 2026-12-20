@@ -14,6 +14,14 @@ import { listarPedidosRecuperacao } from "./tef-recuperacao-arranque.mjs";
 import { lerPendenciasNoDisco, resumirPendencias } from "./tef-pendencias-ambiente.mjs";
 import { lerTerminalEmpresa, obterTerminalEmpresa } from "./tef-terminal.mjs";
 import { ehComandoNuvem, prepararPedidoNuvem, RECURSO_PAREAMENTO, respostaNuvem } from "./tef-nuvem.mjs";
+import {
+  ehComandoTerminal,
+  origemPodeAssinar,
+  prepararPedidoTerminal,
+  recusaAssinatura,
+  RECURSO_PROVA,
+} from "./terminal-prova.mjs";
+import { criarAssinadorOperacoes, ehComandoOperacao, RECURSO_OPERACAO } from "./operacao-assinada.mjs";
 import { candidatosExecutavelMotor, resolverExecutavelMotor } from "./tef-motor-caminho.mjs";
 import {
   escolherImpressora,
@@ -424,8 +432,33 @@ export function criarServidor(deps = {}) {
     }
   }
 
-  /** Pareamento e consulta assinada: não abrem operação, não cobram e não ocupam o motor. */
-  async function executarNuvem(corpo) {
+  let assinaturasEmCurso = 0;
+  const assinador = criarAssinadorOperacoes();
+
+  /** Venda e carteira: assinatura em memória, sem chamar o motor e sem ler disco. */
+  function assinarOperacao(corpo, origem, origens) {
+    return origemPodeAssinar(origem, origens)
+      ? assinador.assinar(corpo, origem)
+      : recusaAssinatura("ORIGEM_NAO_AUTORIZADA", "Este endereço não pode pedir a confirmação deste computador.");
+  }
+
+  /** Pareamento, prova e consulta assinada: não abrem operação, não cobram e não ocupam o motor. */
+  async function executarAssinatura(corpo, origem, origens) {
+    if (!origemPodeAssinar(origem, origens)) {
+      return recusaAssinatura("ORIGEM_NAO_AUTORIZADA", "Este endereço não pode pedir a identificação deste computador.");
+    }
+    if (assinaturasEmCurso >= 4) {
+      return recusaAssinatura("assinatura_ocupada", "Este computador já está respondendo a outros pedidos. Tente de novo.");
+    }
+    assinaturasEmCurso += 1;
+    try {
+      return await pedirAssinatura(corpo, origem);
+    } finally {
+      assinaturasEmCurso -= 1;
+    }
+  }
+
+  async function pedirAssinatura(corpo, origem) {
     const raiz = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
     const exe = caminhoMotorCsharp();
     if (!exe) {
@@ -433,7 +466,10 @@ export function criarServidor(deps = {}) {
     }
     let preparado;
     try {
-      preparado = prepararPedidoNuvem(corpo, { raiz, dispositivoId: await obterId() });
+      const contexto = { raiz, dispositivoId: await obterId(), origem, motorOcupado: sessoesMotorCsharp.size > 0, chaveOperacao: assinador.impressao };
+      preparado = ehComandoTerminal(corpo.comando)
+        ? prepararPedidoTerminal(corpo, contexto)
+        : prepararPedidoNuvem(corpo, contexto);
     } catch {
       return { ok: false, pagamentoRecebido: false, codigo: "TERMINAL_INDISPONIVEL", erro: "A identificação deste caixa não pôde ser preparada. Nenhuma cobrança foi iniciada." };
     }
@@ -450,9 +486,6 @@ export function criarServidor(deps = {}) {
   }
 
   async function executarMotorCsharp(corpo) {
-    if (ehComandoNuvem(corpo?.comando)) {
-      return executarNuvem(corpo);
-    }
     if (corpo?.comando === "pendencias") {
       const raiz = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
       const empresaId = typeof corpo?.empresaId === "string" ? corpo.empresaId : "";
@@ -651,7 +684,12 @@ export function criarServidor(deps = {}) {
     const url = new URL(req.url || "/", `http://${HOST}:${portaReq}`);
     if (url.pathname === "/tef/csharp") {
       const corpo = req.method === "POST" ? await lerCorpoJson(req) : { comando: "status" };
-      const resultado = await executarMotorCsharp(corpo);
+      const resultado =
+        ehComandoOperacao(corpo?.comando)
+          ? assinarOperacao(corpo, origemCheck.origem, origensBase)
+          : ehComandoNuvem(corpo?.comando) || ehComandoTerminal(corpo?.comando)
+          ? await executarAssinatura(corpo, origemCheck.origem, origensBase)
+          : await executarMotorCsharp(corpo);
       json(res, 200, resultado, origemCheck.origem, origens);
       return;
     }
@@ -706,7 +744,8 @@ export function criarServidor(deps = {}) {
             drawerEnabled: sanitizarGavetaHabilitada(cfg.drawerEnabled),
             drawerPin: sanitizarPinoGaveta(cfg.drawerPin),
             motorImpressao: motorParaHealth(motor),
-            recursos: [RECURSO_PAREAMENTO],
+            recursos: [RECURSO_PAREAMENTO, RECURSO_PROVA, RECURSO_OPERACAO],
+            chaveOperacao: assinador.impressao,
           },
           origemCheck.origem,
           origens

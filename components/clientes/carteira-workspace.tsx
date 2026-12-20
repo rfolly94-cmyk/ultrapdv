@@ -7,7 +7,7 @@ import {
   useTransition,
 } from "react";
 
-import { receberCarteira } from "../../app/clientes/[id]/carteira/actions";
+import { enviarRecebimentoCarteira } from "@/lib/terminais/operacoes-tela";
 import { CampoValor } from "@/components/ui/campo-valor";
 
 type Cliente = {
@@ -432,7 +432,7 @@ export function CarteiraWorkspace({
     startTransition(
       async () => {
         const resultado =
-          await receberCarteira(
+          await enviarRecebimentoCarteira(
             {
               clienteId:
                 cliente.id,

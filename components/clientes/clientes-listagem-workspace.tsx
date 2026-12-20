@@ -36,6 +36,7 @@ import {
   hrefWhatsappCliente,
 } from "@/lib/clientes/navegacao";
 import { formatarMoeda } from "@/lib/relatorios/formatacao";
+import { postarAssinado } from "@/lib/terminais/operacoes-tela";
 
 type ResumoModal = {
   clienteId: string;
@@ -151,22 +152,24 @@ export function ClientesListagemWorkspace({
     setEnviando(true);
     setMensagem(null);
     try {
-      const response = await fetch(
+      const chave = crypto.randomUUID();
+      const payload = await postarAssinado<{
+        erro?: string;
+        resultado?: { valor_recebido?: number };
+      }>(
         `/api/clientes/${resumo.clienteId}/carteira/receber`,
+        "receber",
+        chave,
+        { clienteId: resumo.clienteId },
         {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            forma_pagamento_id: input.formaPagamentoId,
-            modo: input.modo,
-            valor: input.valor,
-            item_ids: input.itemIds,
-            idempotency_key: crypto.randomUUID(),
-          }),
+          forma_pagamento_id: input.formaPagamentoId,
+          modo: input.modo,
+          valor: input.valor,
+          item_ids: input.itemIds,
+          idempotency_key: chave,
         }
       );
-      const payload = await response.json();
-      if (!response.ok || !payload.ok) {
+      if (!payload.ok) {
         setMensagem(payload.erro ?? "Não foi possível registrar o recebimento.");
         return;
       }

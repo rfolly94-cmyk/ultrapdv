@@ -6,6 +6,7 @@ import { Wallet } from "lucide-react";
 
 import { abrirCaixa } from "@/app/caixa/actions";
 import { parseValorCaixa } from "@/lib/caixa/valor";
+import { comProva } from "@/lib/terminais/navegador";
 import {
   MENSAGEM_CAIXA_FECHADO_PDV,
   MENSAGEM_CAIXA_FECHADO_SEM_PERMISSAO,
@@ -49,10 +50,9 @@ export function PdvCaixaFechado({
     }
 
     startTransition(async () => {
-      const resultado = await abrirCaixa({
-        saldoInicial: saldo,
-        observacao,
-      });
+      const resultado = await comProva((prova) =>
+        abrirCaixa({ saldoInicial: saldo, observacao, prova })
+      );
       if (!resultado.ok) {
         setErro(resultado.erro);
         return;

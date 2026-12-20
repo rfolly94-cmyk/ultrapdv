@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { postarAssinado } from "@/lib/terminais/operacoes-tela";
+
 type ItemPreflight = {
   id: string;
   produto_nome: string;
@@ -127,34 +129,21 @@ export function CancelarItensCarteira({ clienteId, itemIds, onFechar }: Props) {
     setEnviando(true);
     setMensagem(null);
     try {
-      const response = await fetch(
+      const data = await postarAssinado(
         `/api/clientes/${clienteId}/carteira/cancelar-itens`,
+        "cancelar_itens",
+        clienteId,
+        { clienteId },
         {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            confirmar: "CANCELAR_ITENS_CARTEIRA",
-            item_ids: itemIds,
-            motivo: motivoLimpo,
-            destino_valor_recebido: destino,
-            confirmar_fiscal_comercial:
-              Boolean(preflight?.possui_documento_fiscal) && avisoFiscalOk,
-          }),
+          confirmar: "CANCELAR_ITENS_CARTEIRA",
+          item_ids: itemIds,
+          motivo: motivoLimpo,
+          destino_valor_recebido: destino,
+          confirmar_fiscal_comercial:
+            Boolean(preflight?.possui_documento_fiscal) && avisoFiscalOk,
         }
       );
-      const data = (await response.json()) as {
-        ok?: boolean;
-        erro?: string;
-        resultado?: {
-          estoque_quantidade_estornada?: number;
-          credito_gerado?: number;
-          credito_cliente_disponivel?: number;
-          devolucao_registrada?: number;
-          valor_permanecera_aberto?: number;
-          status_venda?: string;
-        };
-      };
-      if (!response.ok || !data.ok) {
+      if (!data.ok) {
         setMensagem(data.erro ?? "Não foi possível cancelar os itens.");
         return;
       }

@@ -1,4 +1,5 @@
 import {
+  MENSAGEM_MOTIVO_INTERVENCAO,
   MENSAGEM_MOTIVO_REABERTURA,
   MENSAGEM_REABRIR_COM_ABERTO,
   MENSAGEM_REABRIR_NAO_FECHADO,
@@ -43,6 +44,13 @@ export function validarMotivoReabertura(motivo: unknown): {
     };
   }
   return { ok: true, motivo: texto };
+}
+
+export function validarMotivoIntervencao(motivo: unknown) {
+  const saida = validarMotivoReabertura(motivo);
+  return saida.ok || saida.erro !== MENSAGEM_MOTIVO_REABERTURA
+    ? saida
+    : { ok: false as const, erro: MENSAGEM_MOTIVO_INTERVENCAO };
 }
 
 function mesmaFilial(

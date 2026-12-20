@@ -12,7 +12,6 @@ import {
   confirmarRecebimentoTransferencia,
   confirmarSaidaOperacaoFiscal,
   criarOperacaoFiscal,
-  prepararVendaParaEmissaoNfe,
   removerItemOperacaoFiscal,
   salvarCadastroDestinatarioOperacao,
   salvarDestinatarioBonificacao,
@@ -79,6 +78,7 @@ import {
 } from "@/lib/fiscal/nfe55/autorizados-xml";
 import { paraCentavos } from "@/lib/fiscal/distribuir-desconto-itens";
 import { ehFormaPix } from "@/lib/pagamentos/pix/local-regras";
+import { enviarVendaDaNfe } from "@/lib/terminais/operacoes-tela";
 import {
   avaliarPagamentosDigitadosNfe,
   centavosDeTextoPagamento,
@@ -1415,7 +1415,7 @@ export function NfeEmissaoForm({
       setValidadaLocalmenteState(true);
       setRascunhoSujo(false);
       if (tipoAtual === "venda") {
-        const preparada = await prepararVendaParaEmissaoNfe({
+        const preparada = await enviarVendaDaNfe({
           operacaoId: validada.operacaoId,
         });
         if (!preparada.ok || !preparada.vendaId) {

@@ -5,18 +5,20 @@ import { useEffect, useState, useTransition } from "react";
 
 import { ActionMenu } from "@/components/ui/action-menu";
 import { AppModal } from "@/components/ui/app-modal";
+import { ConfirmarSenhaModal } from "@/components/ui/confirmar-senha-modal";
 import { DataTable, DataTableEmpty } from "@/components/ui/data-table";
 import { PageAlert } from "@/components/ui/page-alert";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatarDataHora } from "@/lib/relatorios/formatacao";
 import {
   EVENTO_TERMINAL_IDENTIFICADO,
+  comProva,
   identificarComputador,
-  lerComputador,
 } from "@/lib/terminais/navegador";
 import type {
   AcessoTerminal,
   EventoTerminal,
+  RespostaIdentificacao,
   TerminalListado,
 } from "@/lib/terminais/tipos";
 
@@ -25,15 +27,21 @@ import {
   desativarTerminal,
   renomearTerminal,
   substituirComputador,
-  usarEsteComputador,
+  parearEsteComputador,
   type ResultadoTerminal,
 } from "./actions";
 
-const ROTULO_STATUS = {
-  ativo: "Ativo",
-  pendente: "Aguardando autorização",
-  desativado: "Desativado",
-} as const;
+function situacao(terminal: TerminalListado) {
+  if (terminal.bloqueado) {
+    return { rotulo: "Bloqueado", status: "cancelado" };
+  }
+  if (terminal.status === "desativado") {
+    return { rotulo: "Desativado", status: "inativo" };
+  }
+  return terminal.protecao
+    ? { rotulo: "Pareado", status: "ativo" }
+    : { rotulo: "Falta parear", status: "pendente" };
+}
 
 type Janela = {
   tipo: "renomear" | "desativar" | "substituir" | "historico";
@@ -53,22 +61,28 @@ export function TerminaisWorkspace({
   eventos,
   terminalAtualId,
   podeEditar,
+  podeParear,
 }: {
   terminais: TerminalListado[];
   acessos: AcessoTerminal[];
   eventos: EventoTerminal[];
   terminalAtualId: string | null;
   podeEditar: boolean;
+  /** Só o administrador da empresa. */
+  podeParear: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [janela, setJanela] = useState<Janela | null>(null);
+  const [pareando, setPareando] = useState(false);
   const [nome, setNome] = useState("");
   const [novoId, setNovoId] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
 
-  const atual = terminais.find((item) => item.id === terminalAtualId) ?? null;
+  const [identificadoId, setIdentificadoId] = useState<string | null>(null);
+  const atualId = terminalAtualId ?? identificadoId;
+  const atual = terminais.find((item) => item.id === atualId) ?? null;
   const candidatos = janela
     ? terminais.filter(
         (item) => item.id !== janela.terminal.id && item.status !== "desativado"
@@ -76,7 +90,11 @@ export function TerminaisWorkspace({
     : [];
 
   useEffect(() => {
-    const atualizar = () => router.refresh();
+    const atualizar = (evento: Event) => {
+      const { detail } = evento as CustomEvent<RespostaIdentificacao>;
+      setIdentificadoId(detail?.terminalId ?? null);
+      router.refresh();
+    };
     window.addEventListener(EVENTO_TERMINAL_IDENTIFICADO, atualizar);
     return () =>
       window.removeEventListener(EVENTO_TERMINAL_IDENTIFICADO, atualizar);
@@ -103,6 +121,7 @@ export function TerminaisWorkspace({
         return;
       }
       setJanela(null);
+      setPareando(false);
       setSucesso(mensagem);
       // Este computador pode ter mudado de terminal: renova a credencial.
       await identificarComputador("/configuracoes/terminais").catch(() => false);
@@ -129,7 +148,7 @@ export function TerminaisWorkspace({
 
   return (
     <div className="space-y-4 pt-4">
-      {erro && !janela ? <PageAlert type="erro">{erro}</PageAlert> : null}
+      {erro && !janela && !pareando ? <PageAlert type="erro">{erro}</PageAlert> : null}
       {sucesso ? <PageAlert type="sucesso">{sucesso}</PageAlert> : null}
 
       <div className="mx-[var(--page-pad)] flex flex-wrap items-center justify-between gap-3 rounded-md border border-zinc-200 bg-white p-4">
@@ -139,33 +158,61 @@ export function TerminaisWorkspace({
           </h2>
           <p className="mt-1 text-[13px] text-zinc-500">
             {atual
-              ? `${atual.nome} · ${ROTULO_STATUS[atual.status]}`
-              : "Ainda não identificado. Com o UltraPDV Connector instalado, a identificação é automática."}
+              ? `${atual.nome} · ${situacao(atual).rotulo}`
+              : "Ainda não identificado. Abra o UltraPDV Connector neste computador."}
           </p>
         </div>
-        {podeEditar && atual?.status !== "ativo" ? (
+        {podeParear && atual?.status !== "desativado" ? (
           <button
             type="button"
             className="updv-btn updv-btn-primary"
             disabled={pending}
-            onClick={() =>
-              executar(
-                async () => usarEsteComputador(await lerComputador(true)),
-                "Este computador foi identificado."
-              )
-            }
+            onClick={() => {
+              setErro(null);
+              setSucesso(null);
+              setPareando(true);
+            }}
           >
-            {pending ? "Aguarde..." : "Usar este computador"}
+            {pending
+              ? "Aguarde..."
+              : atual?.protecao
+                ? "Parear de novo"
+                : "Parear este computador"}
           </button>
         ) : null}
       </div>
+
+      {pareando ? (
+        <ConfirmarSenhaModal
+          titulo="Parear este computador"
+          acao="Parear"
+          pendente={pending}
+          erro={erro}
+          aoFechar={() => {
+            setPareando(false);
+            setErro(null);
+          }}
+          aoConfirmar={(senha) =>
+            executar(
+              () =>
+                comProva((prova) =>
+                  parearEsteComputador(prova ? { prova } : { senha })
+                ),
+              "Computador pareado."
+            )
+          }
+        >
+          Só pareie computadores da empresa. O UltraPDV Connector precisa estar
+          aberto neste computador.
+        </ConfirmarSenhaModal>
+      ) : null}
 
       <DataTable minWidth={760}>
         <thead>
           <tr>
             <th>Terminal</th>
             <th>Situação</th>
-            <th>Connector</th>
+            <th>Chave</th>
             <th>Último acesso</th>
             <th>Último usuário</th>
             <th aria-label="Ações" />
@@ -181,7 +228,7 @@ export function TerminaisWorkspace({
               <tr key={item.id}>
                 <td>
                   {item.nome}
-                  {item.id === terminalAtualId ? (
+                  {item.id === atualId ? (
                     <span className="ml-2 text-[11px] text-zinc-500">
                       este computador
                     </span>
@@ -189,32 +236,33 @@ export function TerminaisWorkspace({
                 </td>
                 <td>
                   <span className="inline-flex flex-wrap gap-1">
-                    <StatusBadge
-                      status={
-                        item.status === "desativado" ? "inativo" : item.status
-                      }
-                    >
-                      {ROTULO_STATUS[item.status]}
+                    <StatusBadge status={situacao(item).status}>
+                      {situacao(item).rotulo}
                     </StatusBadge>
                     {item.caixaAberto ? (
                       <StatusBadge status="aberto">Caixa aberto</StatusBadge>
                     ) : null}
                   </span>
                 </td>
-                <td>{item.usaConector ? "Sim" : "Não"}</td>
+                <td>
+                  {item.protecao === "tpm"
+                    ? "Chip TPM"
+                    : item.protecao
+                      ? "Windows"
+                      : "—"}
+                </td>
                 <td>{formatarDataHora(item.ultimoAcessoEm)}</td>
                 <td>{item.ultimoUsuario ?? "—"}</td>
                 <td className="text-right">
                   <ActionMenu
                     items={[
                       {
-                        label:
-                          item.status === "pendente" ? "Autorizar" : "Reativar",
-                        hidden: !podeEditar || item.status === "ativo",
+                        label: "Reativar",
+                        hidden: !podeEditar || item.status !== "desativado",
                         onClick: () =>
                           executar(
                             () => ativarTerminal({ terminalId: item.id }),
-                            "Terminal ativo."
+                            "Terminal reativado. Pareie de novo no computador dele."
                           ),
                       },
                       {
@@ -316,15 +364,15 @@ export function TerminaisWorkspace({
         {janela?.tipo === "desativar" ? (
           <p className="text-[13px] text-zinc-600">
             {janela.terminal.nome} deixará de ser um terminal ativo. O histórico
-            é mantido e você pode reativar depois. Não é possível desativar com
-            o caixa aberto.
+            é mantido. Para usar de novo, será preciso reativar e parear. Não é
+            possível desativar com o caixa aberto.
           </p>
         ) : null}
 
         {janela?.tipo === "substituir" ? (
           candidatos.length === 0 ? (
             <p className="text-[13px] text-zinc-600">
-              Abra o UltraPDV no novo computador e entre no PDV. Ele aparecerá
+              Pareie o novo computador nesta tela, aberta nele. Ele aparecerá
               nesta lista e poderá assumir {janela.terminal.nome}.
             </p>
           ) : (
@@ -339,7 +387,7 @@ export function TerminaisWorkspace({
                 {candidatos.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.nome}
-                    {item.id === terminalAtualId ? " (este computador)" : ""}
+                    {item.id === atualId ? " (este computador)" : ""}
                   </option>
                 ))}
               </select>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownToLine,
@@ -23,6 +24,7 @@ import {
 import { CaixaConferenciaMeios } from "@/components/caixa/caixa-conferencia-meios";
 import { CaixaDevolucoesPendentes } from "@/components/caixa/caixa-devolucoes-pendentes";
 import { ModalFecharCaixa } from "@/components/caixa/caixa-fechamento-modal";
+import { CaixaOutrosAbertos } from "@/components/caixa/caixa-outros-abertos";
 import { CaixaResumoSessao } from "@/components/caixa/caixa-resumo-sessao";
 import { CaixaResumoValores } from "@/components/caixa/caixa-resumo-valores";
 import { definirFechamentoCaixaCego, iniciarFechamentoCaixa } from "@/app/caixa/actions";
@@ -86,6 +88,9 @@ export function CaixaWorkspace({
     "abrir" | "suprimento" | "sangria" | "fechar" | "resumo" | "reabrir" | null
   >(null);
   const [anterior, setAnterior] = useState<CaixaResumoAnterior | null>(null);
+  const terminalOcupado = painel.outrosAbertos.find(
+    (caixa) => caixa.nesteTerminal
+  );
   const caixaReabrir =
     anterior && anterior.id === painel.caixaReabrirElegivelId
       ? anterior
@@ -188,9 +193,22 @@ export function CaixaWorkspace({
         <CaixaDevolucoesPendentes
           devolucoes={painel.devolucoesPendentes}
           podeRegistrar={
-            podeMovimentarCaixa && (Boolean(atual) || !painel.controleAtivo)
+            podeMovimentarCaixa &&
+            !painel.intervencao &&
+            (Boolean(atual) || !painel.controleAtivo)
           }
         />
+      ) : null}
+
+      {aba === "atual" && painel.intervencao && atual ? (
+        <PageAlert type="aviso" className="mx-0 mt-0">
+          Você está intervindo no caixa de{" "}
+          {atual.usuario_abertura_nome || "outro operador"}. As operações ficam
+          registradas no seu nome.{" "}
+          <Link href="/caixa" className="font-semibold underline">
+            Voltar ao meu caixa
+          </Link>
+        </PageAlert>
       ) : null}
 
       {aba === "atual" ? (
@@ -214,6 +232,9 @@ export function CaixaWorkspace({
                   <p className="mt-1.5 text-[13px] leading-5 text-zinc-500">
                     Aberto em {formatarDataHora(atual.aberto_em)} · Operador{" "}
                     {atual.usuario_abertura_nome || "—"}
+                    {painel.porTerminal && atual.terminal_nome
+                      ? ` · ${atual.terminal_nome}`
+                      : ""}
                   </p>
                 </div>
               </div>
@@ -238,15 +259,17 @@ export function CaixaWorkspace({
                     </button>
                   </>
                 ) : null}
-                <button
-                  type="button"
-                  className="updv-btn updv-btn-ghost"
-                  disabled={pendingGaveta}
-                  onClick={abrirGavetaManual}
-                >
-                  <PanelBottomOpen className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-                  {pendingGaveta ? "Abrindo..." : "Abrir gaveta"}
-                </button>
+                {painel.intervencao ? null : (
+                  <button
+                    type="button"
+                    className="updv-btn updv-btn-ghost"
+                    disabled={pendingGaveta}
+                    onClick={abrirGavetaManual}
+                  >
+                    <PanelBottomOpen className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                    {pendingGaveta ? "Abrindo..." : "Abrir gaveta"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="updv-btn updv-btn-ghost"
@@ -317,11 +340,13 @@ export function CaixaWorkspace({
               {painel.controleAtivo ? "Caixa fechado" : MENSAGEM_CONTROLE_CAIXA_DESATIVADO}
             </h2>
             <p className="mt-1 max-w-md text-[13px] leading-5 text-zinc-500">
-              {painel.controleAtivo
-                ? "Abra uma sessão para registrar suprimentos e sangrias."
-                : MENSAGEM_CONTROLE_CAIXA_DESATIVADO_DETALHE}
+              {terminalOcupado
+                ? `O caixa deste terminal está aberto por ${terminalOcupado.operadorNome ?? "outro operador"}. Ele precisa ser fechado antes de você abrir o seu.`
+                : painel.controleAtivo
+                  ? "Abra uma sessão para registrar suprimentos e sangrias."
+                  : MENSAGEM_CONTROLE_CAIXA_DESATIVADO_DETALHE}
             </p>
-            {painel.controleAtivo && podeAbrir ? (
+            {painel.controleAtivo && podeAbrir && !terminalOcupado ? (
               <button
                 type="button"
                 className="updv-btn updv-btn-primary mt-5"
@@ -355,6 +380,13 @@ export function CaixaWorkspace({
             ) : null}
           </section>
         )
+      ) : null}
+
+      {aba === "atual" ? (
+        <CaixaOutrosAbertos
+          caixas={painel.outrosAbertos}
+          podeIntervir={podeConfigurar}
+        />
       ) : null}
       </div>
 

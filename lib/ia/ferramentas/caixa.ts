@@ -31,13 +31,19 @@ export async function consultarCaixaIa(
   try {
     const painel = await carregarPainelCaixa(ctx.empresaId, {
       podeRevelarEsperadoCego: podeRevelarEsperadoCaixaCego(ctx.permissoes),
+      usuarioId: ctx.usuarioId,
     });
     const atual = painel.atual;
     if (!atual) {
       return {
         ok: true,
         ferramenta: "consultar_caixa",
-        dados: { aberto: false, mensagem: "Não há caixa aberto." },
+        dados: {
+          aberto: false,
+          mensagem: painel.totalAbertos
+            ? `Você não tem caixa aberto neste computador. Caixas abertos em outros terminais da empresa: ${painel.totalAbertos}.`
+            : "Não há caixa aberto.",
+        },
         acoes: [{ type: "navigate", label: "Abrir caixa", href: hrefCaixaAssistente() }],
       };
     }

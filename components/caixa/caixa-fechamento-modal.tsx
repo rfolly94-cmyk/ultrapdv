@@ -19,6 +19,7 @@ import {
   statusDiferencaCaixa,
 } from "@/lib/caixa/conferencia";
 import { parseValorCaixa } from "@/lib/caixa/valor";
+import { comProva } from "@/lib/terminais/navegador";
 import type { ConferenciaCaixa, MeioConferenciaCaixa } from "@/lib/caixa/tipos";
 import { formatarDataHora, formatarMoeda } from "@/lib/relatorios/formatacao";
 
@@ -58,6 +59,8 @@ export function ModalFecharCaixa({
   });
   const [observacao, setObservacao] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  /** Preenchida só quando há transação pendente e o usuário é administrador. */
+  const [justificativa, setJustificativa] = useState<string | null>(null);
   const [contadorChave, setContadorChave] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{
     dinheiroContado: number;
@@ -72,6 +75,7 @@ export function ModalFecharCaixa({
     setConferencia(null);
     setValores({});
     setObservacao("");
+    setJustificativa(null);
     setErro(null);
     setContadorChave(null);
     setResultado(null);
@@ -151,19 +155,27 @@ export function ModalFecharCaixa({
       return;
     }
     startTransition(async () => {
-      const saida = await confirmarFechamentoCaixa({
-        caixaId,
-        versaoLivro: conferencia.versao_livro,
-        meios: conferencia.meios.map((meio) => ({
-          chave: meio.chave,
-          valorInformado: valores[meio.chave] ?? "",
-        })),
-        observacao,
-      });
+      const saida = await comProva((prova) =>
+        confirmarFechamentoCaixa({
+          caixaId,
+          versaoLivro: conferencia.versao_livro,
+          meios: conferencia.meios.map((meio) => ({
+            chave: meio.chave,
+            valorInformado: valores[meio.chave] ?? "",
+          })),
+          observacao,
+          prova,
+          justificativa: justificativa ?? undefined,
+        })
+      );
       if (!saida.ok) {
         setErro(saida.erro);
+        if (saida.exigeJustificativa) {
+          setJustificativa((atual) => atual ?? "");
+        }
         return;
       }
+      setErro(null);
       setResultado(saida);
       setEtapa("resultado");
       router.refresh();
@@ -224,7 +236,11 @@ export function ModalFecharCaixa({
                     disabled={pending || !conferencia}
                     onClick={confirmar}
                   >
-                    {pending ? "Fechando..." : "Confirmar fechamento"}
+                    {pending
+                      ? "Fechando..."
+                      : justificativa === null
+                        ? "Confirmar fechamento"
+                        : "Fechar mesmo assim"}
                   </button>
                 </>
               ) : (
@@ -256,6 +272,23 @@ export function ModalFecharCaixa({
             <PageAlert type="erro" className="mx-0 mt-0">
               {erro}
             </PageAlert>
+          ) : null}
+
+          {etapa === "resumo" && justificativa !== null ? (
+            <label className="block text-[13px] font-medium text-zinc-800">
+              Justificativa para fechar mesmo assim
+              <textarea
+                className="updv-input mt-1 h-auto w-full py-2"
+                rows={2}
+                maxLength={500}
+                value={justificativa}
+                onChange={(event) => setJustificativa(event.target.value)}
+              />
+              <span className="mt-1 block font-normal text-zinc-500">
+                Se houver transação pendente, ela continua pendente e precisa ser
+                resolvida depois. Seu nome e a justificativa ficam registrados.
+              </span>
+            </label>
           ) : null}
 
           {etapa === "resultado" && resultado ? (

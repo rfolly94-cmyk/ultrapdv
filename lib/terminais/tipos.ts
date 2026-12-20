@@ -5,10 +5,60 @@ export type EstadoIdentificacao =
   | "nao_identificado"
   | "indisponivel";
 
+export type FinalidadeProva =
+  | "identificar"
+  | "parear"
+  | "abrir"
+  | "movimentar"
+  | "fechar"
+  | "reabrir";
+
+/** Situação do TEF no computador, assinada junto com a prova. */
+export type EstadoTefTerminal = "livre" | "ocupado" | "pendente" | "ilegivel";
+
+/** O que o navegador leva ao Connector, sem alterar. */
+export type PedidoConector = {
+  comando: "terminal_parear" | "terminal_provar";
+  empresaId: string;
+  codigo: string;
+  operacao: string;
+  chaveId?: string;
+  referencia?: string;
+  janelaSegundos: number;
+};
+
+export type ProvaDoConector = {
+  desafio: string;
+  envelope: unknown;
+  /** Só no pareamento. */
+  chavePublica?: string;
+};
+
 export type IdentificacaoTerminal = {
   estado: EstadoIdentificacao;
   terminalId: string | null;
   nome: string | null;
+  pareado: boolean;
+  bloqueado: boolean;
+  porTerminal: boolean;
+  /** Venda e carteira só são aceitas assinadas por este computador. */
+  exigeAssinatura: boolean;
+  /** Credencial em dia e, quando exigida, com a chave de vendas reconhecida. */
+  confirmado?: boolean;
+  /** Presente quando a credencial deste login precisa ser emitida ou renovada. */
+  pedido?: PedidoConector;
+};
+
+export type RespostaIdentificacao = Partial<IdentificacaoTerminal> & {
+  ok: boolean;
+  erro?: string;
+  /** A credencial anterior não valia: a tela precisa ser recarregada. */
+  primeira?: boolean;
+  renovada?: boolean;
+  empresaId?: string;
+  sessaoId?: string;
+  /** Relógio do servidor: o do computador pode estar errado. */
+  agoraMs?: number;
 };
 
 export type TerminalListado = {
@@ -17,6 +67,9 @@ export type TerminalListado = {
   nome: string;
   status: StatusTerminal;
   usaConector: boolean;
+  /** Nulo: ainda não pareado. */
+  protecao: "tpm" | "software" | null;
+  bloqueado: boolean;
   caixaAberto: boolean;
   ultimoAcessoEm: string | null;
   ultimoUsuario: string | null;
@@ -91,6 +144,12 @@ export function descreverEventoTerminal(
       return "Terminal reativado";
     case "substituido":
       return `Computador substituído pelo que estava em "${texto("cadastro_absorvido")}"`;
+    case "pareado":
+      return `Computador pareado (chave ${
+        texto("protecao") === "tpm" ? "no chip TPM" : "protegida pelo Windows"
+      })`;
+    case "clonagem_suspeita":
+      return "Bloqueado: a mesma identidade foi usada em dois computadores";
     case "computador_atualizado":
       return "Identificador do Connector atualizado";
     default:

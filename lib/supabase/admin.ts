@@ -2,7 +2,7 @@ import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
 
-export function createAdminClient() {
+export function createAdminClient(cabecalhos?: Record<string, string>) {
   const supabaseUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL;
 
@@ -30,6 +30,7 @@ export function createAdminClient() {
         autoRefreshToken: false,
         detectSessionInUrl: false,
       },
+      ...(cabecalhos ? { global: { headers: cabecalhos } } : {}),
     }
   );
 }

@@ -1,3 +1,4 @@
+import { caixaDaCobrancaPix } from "@/lib/caixa/cobranca-pix";
 import { validarParcelaPixContraSaldo } from "@/lib/pdv/pagamentos-teto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -358,6 +359,7 @@ export async function emitirCobrancaPixPdv(input: {
     .from("cobrancas_pix")
     .insert({
       empresa_id: empresaId,
+      ...(await caixaDaCobrancaPix(admin, empresaId)),
       integracao_pix_id: pre.integracao.id,
       venda_id: null,
       valor,

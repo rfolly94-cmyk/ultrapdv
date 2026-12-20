@@ -32,11 +32,15 @@ export function uuidCaixaValido(valor: string) {
   );
 }
 
-/** Recusa lançada por uma função do banco (RAISE EXCEPTION). O Supabase a devolve como objeto simples. */
+/**
+ * Recusa lançada por uma função do banco (RAISE EXCEPTION). O Supabase a devolve como objeto simples.
+ * UP001 e UP002 são as recusas do caixa por terminal; UP003, a da venda sem assinatura do computador.
+ */
 function recusaDoBanco(erro: unknown) {
   const objeto = erro as { code?: unknown; message?: unknown } | null;
-  return typeof objeto === "object" && objeto?.code === "P0001"
-    ? String(objeto.message ?? "")
+  return typeof objeto === "object" &&
+    /^(P0001|UP00[123])$/.test(String(objeto?.code))
+    ? String(objeto?.message ?? "")
     : "";
 }
 

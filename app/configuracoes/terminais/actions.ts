@@ -3,12 +3,19 @@
 import { revalidatePath } from "next/cache";
 
 import { exigirEmpresaOperacionalOuRedirecionar } from "@/lib/assinatura/exigir-empresa-operacional";
+import { conferirSenha } from "@/lib/auth/conferir-senha";
 import { mensagemErroCaixa, uuidCaixaValido } from "@/lib/caixa/valor";
 import { exigirPermissaoNaAction } from "@/lib/permissoes/exigir-permissao";
 import { rpcServidor, type RpcServidor } from "@/lib/supabase/rpc-servidor";
-import { createClient } from "@/lib/supabase/server";
-import { identificarTerminal } from "@/lib/terminais/servidor";
-import { estruturaTerminaisAusente } from "@/lib/terminais/tipos";
+import {
+  criarDesafioTerminal,
+  parearTerminal,
+} from "@/lib/terminais/servidor";
+import {
+  estruturaTerminaisAusente,
+  type PedidoConector,
+  type ProvaDoConector,
+} from "@/lib/terminais/tipos";
 
 export type ResultadoTerminal = { ok: true } | { ok: false; erro: string };
 
@@ -84,41 +91,44 @@ export async function substituirComputador(input: {
   });
 }
 
-/** Cadastra e já autoriza o computador de quem administra. */
-export async function usarEsteComputador(input: {
-  dispositivoId: string;
-  conector: boolean;
-}): Promise<ResultadoTerminal> {
+/**
+ * Pareia o computador de quem administra. A primeira chamada devolve o pedido
+ * para o Connector; a segunda traz a assinatura. O banco confere o administrador.
+ * O pedido só sai com a senha, e sem ele não há pareamento.
+ */
+export async function parearEsteComputador(input: {
+  senha?: string;
+  prova?: ProvaDoConector;
+}): Promise<
+  { ok: true } | { ok: false; erro: string; pedido?: PedidoConector }
+> {
   const sessao = await contexto();
   if ("ok" in sessao) {
     return sessao;
   }
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  if (String(data?.claims?.sub ?? "") !== sessao.usuarioId) {
-    return { ok: false, erro: "Não autenticado." };
+  const quem = { usuarioId: sessao.usuarioId, empresaId: sessao.empresaId };
+  if (!input.prova) {
+    const senha = await conferirSenha(sessao.usuarioId, input.senha);
+    if (!senha.ok) {
+      return senha;
+    }
+    const desafio = await criarDesafioTerminal({ ...quem, finalidade: "parear" });
+    return desafio.ok
+      ? {
+          ok: false,
+          erro: "Confirme no UltraPDV Connector.",
+          pedido: desafio.pedido,
+        }
+      : {
+          ok: false,
+          erro: estruturaTerminaisAusente({ code: desafio.codigo })
+            ? INDISPONIVEL
+            : desafio.erro,
+        };
   }
-  const saida = await identificarTerminal({
-    usuarioId: sessao.usuarioId,
-    empresaId: sessao.empresaId,
-    claims: data?.claims as Record<string, unknown>,
-    gestor: true,
-    dispositivoId: input.dispositivoId,
-    conector: input.conector === true,
-    cadastrar: true,
-  });
-  if (!saida.terminalId) {
-    return {
-      ok: false,
-      erro:
-        saida.estado === "indisponivel"
-          ? INDISPONIVEL
-          : "Há muitos computadores aguardando autorização. Autorize ou desative os pendentes.",
-    };
-  }
-  if (saida.estado === "ativo") {
+  const saida = await parearTerminal({ ...quem, prova: input.prova });
+  if (saida.ok) {
     revalidatePath("/configuracoes/terminais");
-    return { ok: true };
   }
-  return executar("rpc_ativar_terminal", saida.terminalId);
+  return saida;
 }

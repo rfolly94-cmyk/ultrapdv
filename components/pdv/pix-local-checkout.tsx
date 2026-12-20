@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { formatarValorPixBr } from "@/lib/pagamentos/pix/local-regras";
+import { conferirComputadorAntesDeCobrar } from "@/lib/terminais/navegador";
 import {
   MENSAGEM_PIX_ULTRAPASSA_SALDO,
   validarParcelaPixContraSaldo,
@@ -93,6 +94,11 @@ export function PixLocalCheckout({
         valorPixCentavos: valorCentavos,
         saldoRestanteCentavos,
       });
+      const computador = await conferirComputadorAntesDeCobrar();
+      if (!computador.ok) {
+        onErro(computador.erro);
+        return;
+      }
       const data = (await chamarPixLocal("/api/pagamentos/pix/local/gerar", {
         valor,
         saldo_restante_centavos: saldoRestanteCentavos,

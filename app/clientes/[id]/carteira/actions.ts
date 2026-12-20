@@ -15,6 +15,14 @@ import {
 } from "@/lib/carteira/acesso-operacao";
 import { ErroEntitlement } from "@/lib/plataforma/entitlements/erro";
 import { rpcServidor } from "@/lib/supabase/rpc-servidor";
+import {
+  autorizarOperacao,
+  recusaDoComputador,
+} from "@/lib/terminais/autorizacao";
+import type {
+  AssinaturaOperacao,
+  CODIGO_COMPUTADOR,
+} from "@/lib/terminais/operacao";
 import { createClient } from "@/lib/supabase/server";
 import { carregarResumoCarteiraListagem } from "@/lib/clientes/carregar-resumo-carteira";
 import { ErroPermissao } from "@/lib/permissoes/erro";
@@ -30,6 +38,8 @@ type ReceberInput = {
   itemIds?: string[];
   observacao?: string;
   idempotencyKey: string;
+  /** Do computador, sobre os demais campos. */
+  assinatura?: AssinaturaOperacao;
 };
 
 type Resultado =
@@ -41,6 +51,7 @@ type Resultado =
   | {
       ok: false;
       erro: string;
+      codigo?: typeof CODIGO_COMPUTADOR;
     };
 
 function uuidValido(
@@ -137,6 +148,7 @@ async function getContexto() {
       String(claimsData.claims.sub),
     empresaId:
       vinculo.empresa_id,
+    claims: claimsData.claims,
   };
 }
 
@@ -148,6 +160,7 @@ export async function receberCarteira(
       supabase,
       usuarioId,
       empresaId,
+      claims,
     } =
       await getContexto();
 
@@ -272,6 +285,19 @@ export async function receberCarteira(
       };
     }
 
+    const { assinatura, ...dadosAssinados } = input;
+    const autorizacao = await autorizarOperacao({
+      claims,
+      empresaId,
+      tipo: "receber",
+      alvo: input.idempotencyKey,
+      dados: dadosAssinados,
+      assinatura,
+    });
+    if (!autorizacao.ok) {
+      return autorizacao;
+    }
+
     const controleAtivo = await controleCaixaAtivo(supabase, empresaId);
     const rpcReceber = rpcReceberCarteiraPorControle(controleAtivo);
 
@@ -299,7 +325,8 @@ export async function receberCarteira(
           null,
         p_idempotency_key:
           input.idempotencyKey,
-      }
+      },
+      autorizacao.cabecalhos
     );
 
     if (error) {
@@ -312,6 +339,7 @@ export async function receberCarteira(
         ok: false,
         erro:
           mensagemErroCaixaOperacao(error.message) || error.message,
+        codigo: recusaDoComputador(error),
       };
     }
 
@@ -414,13 +442,15 @@ type EstornarInput = {
   clienteId: string;
   recebimentoId: string;
   motivo: string;
+  /** Do computador, sobre os demais campos. */
+  assinatura?: AssinaturaOperacao;
 };
 
 export async function estornarRecebimentoCarteira(
   input: EstornarInput
 ): Promise<Resultado> {
   try {
-    const { supabase, usuarioId, empresaId } = await getContexto();
+    const { supabase, usuarioId, empresaId, claims } = await getContexto();
 
     try {
       await exigirOperacaoCarteira({
@@ -458,6 +488,19 @@ export async function estornarRecebimentoCarteira(
       return { ok: false, erro: "Cliente não encontrado." };
     }
 
+    const { assinatura, ...dadosAssinados } = input;
+    const autorizacao = await autorizarOperacao({
+      claims,
+      empresaId,
+      tipo: "estornar",
+      alvo: input.recebimentoId,
+      dados: dadosAssinados,
+      assinatura,
+    });
+    if (!autorizacao.ok) {
+      return autorizacao;
+    }
+
     const controleAtivo = await controleCaixaAtivo(supabase, empresaId);
     const rpcEstornar = rpcEstornarCarteiraPorControle(controleAtivo);
 
@@ -469,11 +512,16 @@ export async function estornarRecebimentoCarteira(
         p_cliente_id: input.clienteId,
         p_recebimento_id: input.recebimentoId,
         p_motivo: motivo,
-      }
+      },
+      autorizacao.cabecalhos
     );
 
     if (error) {
-      return { ok: false, erro: mensagemErroCaixaOperacao(error.message) || error.message };
+      return {
+        ok: false,
+        erro: mensagemErroCaixaOperacao(error.message) || error.message,
+        codigo: recusaDoComputador(error),
+      };
     }
 
     revalidatePath(`/clientes/${input.clienteId}/carteira`);
