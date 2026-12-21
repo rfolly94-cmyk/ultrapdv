@@ -23,6 +23,7 @@ import {
   Search,
   Settings,
   Smartphone,
+  UserRound,
   X,
 } from "lucide-react";
 
@@ -312,6 +313,8 @@ type Props = {
   empresaNome: string;
   empresaId?: string;
   usuarioNome?: string | null;
+  /** Caixa aberto que recebe as vendas deste computador e deste operador. */
+  caixaIdentificacao?: { numero: number; terminalNome: string | null } | null;
   logoUrl?: string | null;
   preferenciasIniciais?: PreferenciasPdv;
   permitirVendaSemEstoqueInicial?: boolean;
@@ -616,6 +619,7 @@ export function PdvShell({
   empresaNome,
   empresaId = "",
   usuarioNome = null,
+  caixaIdentificacao = null,
   logoUrl = null,
   preferenciasIniciais = PREFERENCIAS_PDV_PADRAO,
   permitirVendaSemEstoqueInicial = false,
@@ -4612,10 +4616,36 @@ export function PdvShell({
               </p>
             </div>
             <div className="relative flex items-center justify-end gap-2 text-zinc-400">
-              <span className="hidden max-w-[220px] truncate text-right text-xs text-zinc-500 md:inline">
+              <span className="hidden max-w-[180px] truncate text-right text-xs text-zinc-500 lg:inline">
                 {empresaNome}
-                {usuarioNome ? ` · ${usuarioNome}` : ""}
               </span>
+              {usuarioNome ? (
+                <span
+                  data-pdv-operador="true"
+                  title={`Operador: ${usuarioNome}${
+                    caixaIdentificacao
+                      ? ` · Caixa #${caixaIdentificacao.numero}${
+                          caixaIdentificacao.terminalNome
+                            ? ` · ${caixaIdentificacao.terminalNome}`
+                            : ""
+                        }`
+                      : ""
+                  }`}
+                  className="inline-flex min-w-0 max-w-[60vw] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 sm:max-w-[320px]"
+                >
+                  <UserRound className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                  <span className="sr-only">Operador:</span>
+                  <span className="truncate">{usuarioNome}</span>
+                  {caixaIdentificacao ? (
+                    <span className="hidden shrink-0 font-normal text-emerald-700 sm:inline">
+                      · Caixa #{caixaIdentificacao.numero}
+                      {caixaIdentificacao.terminalNome
+                        ? ` · ${caixaIdentificacao.terminalNome}`
+                        : ""}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
               <div className="relative">
                 <button
                   type="button"

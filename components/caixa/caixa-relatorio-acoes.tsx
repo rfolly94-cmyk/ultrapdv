@@ -15,25 +15,34 @@ import { configDoTipo, ehUuid } from "@/lib/impressao/regras";
 import { nomeArquivoRelatorioCaixa, urlPdfRelatorioCaixa } from "@/lib/caixa/relatorio";
 import type { PapelImpressao } from "@/lib/impressao/tipos";
 
-export function CaixaRelatorioAcoes({
-  caixaId,
-  numero,
-  abertoEm,
-}: {
-  caixaId: string;
-  numero: number;
-  abertoEm: string;
-}) {
+type PropsRelatorioAcoes =
+  | { caixaId: string; numero: number; abertoEm: string }
+  | {
+      /** Relatório que não é de um caixa só, como o consolidado. */
+      urlPdf: (download: boolean, papel: PapelImpressao) => string;
+      nomeArquivo: string;
+      rotulo?: string;
+    };
+
+export function CaixaRelatorioAcoes(props: PropsRelatorioAcoes) {
   const [impressora, setImpressora] = useState<string>("");
   const [papel, setPapel] = useState<PapelImpressao>("80mm");
   const [erroConector, setErroConector] = useState<string | null>(null);
   const [baixando, setBaixando] = useState(false);
   const [erroPdf, setErroPdf] = useState<string | null>(null);
-  const pdfUrl = urlPdfRelatorioCaixa(caixaId, false, papel);
-  const filename = nomeArquivoRelatorioCaixa({
-    numero,
-    aberto_em: abertoEm,
-  });
+  const urlDoPdf = (download: boolean) =>
+    "urlPdf" in props
+      ? props.urlPdf(download, papel)
+      : urlPdfRelatorioCaixa(props.caixaId, download, papel);
+  const pdfUrl = urlDoPdf(false);
+  const filename =
+    "urlPdf" in props
+      ? props.nomeArquivo
+      : nomeArquivoRelatorioCaixa({
+          numero: props.numero,
+          aberto_em: props.abertoEm,
+        });
+  const rotulo = "urlPdf" in props && props.rotulo ? props.rotulo : "Imprimir relatório";
 
   useEffect(() => {
     let ativo = true;
@@ -72,7 +81,7 @@ export function CaixaRelatorioAcoes({
     setBaixando(true);
     setErroPdf(null);
     try {
-      const resposta = await fetch(urlPdfRelatorioCaixa(caixaId, true, papel), {
+      const resposta = await fetch(urlDoPdf(true), {
         credentials: "same-origin",
       });
       if (!resposta.ok) {
@@ -107,7 +116,7 @@ export function CaixaRelatorioAcoes({
           tipoDocumento="recibo"
           papel={papel}
           impressora={impressora || null}
-          label="Imprimir relatório"
+          label={rotulo}
           className="updv-btn updv-btn-ghost"
           onResultado={(ok, mensagem) => {
             setErroConector(ok ? null : mensagem);
@@ -122,6 +131,18 @@ export function CaixaRelatorioAcoes({
           <FileDown className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
           {baixando ? "Gerando..." : "Baixar PDF"}
         </button>
+        <label className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
+          Papel
+          <select
+            className="updv-input h-8 w-auto py-0 text-xs"
+            value={papel}
+            onChange={(event) => setPapel(event.target.value as PapelImpressao)}
+          >
+            <option value="58mm">58 mm</option>
+            <option value="80mm">80 mm</option>
+            <option value="a4">A4</option>
+          </select>
+        </label>
       </div>
       {erroConector ? (
         <p className="max-w-md whitespace-pre-line text-xs text-amber-800">

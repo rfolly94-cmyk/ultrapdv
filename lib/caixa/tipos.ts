@@ -14,7 +14,7 @@ export const TIPOS_MOVIMENTO_CAIXA = [
 ] as const;
 export type TipoMovimentoCaixa = (typeof TIPOS_MOVIMENTO_CAIXA)[number];
 
-export const ABAS_CAIXA = ["atual", "anteriores"] as const;
+export const ABAS_CAIXA = ["atual", "anteriores", "consolidado"] as const;
 export type AbaCaixa = (typeof ABAS_CAIXA)[number];
 
 export type CaixaMovimento = {
@@ -105,6 +105,9 @@ export type CaixaSessao = {
   ciclos_fechamento: CaixaCicloFechamento[];
   eventos_gaveta: CaixaEventoGaveta[];
   terminal_nome: string | null;
+  /** Caixa aberto no modo "um caixa por terminal". */
+  por_terminal?: boolean;
+  terminal_id?: string | null;
 };
 
 export type CaixaTotais = {

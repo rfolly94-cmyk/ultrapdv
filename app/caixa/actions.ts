@@ -13,6 +13,7 @@ import {
   podeRevelarEsperadoCaixaCego,
 } from "@/lib/caixa/conferencia";
 import { carregarDetalheCaixa, carregarFechamentoCego } from "@/lib/caixa/carregar";
+import { caixaVisivelParaUsuario } from "@/lib/caixa/historico";
 import { recusarSessaoCaixaSeControleDesativado } from "@/lib/caixa/controle-servidor";
 import {
   validarMotivoIntervencao,
@@ -511,8 +512,9 @@ export async function definirFechamentoCaixaCego(input: {
 
 export async function carregarResumoCaixa(caixaId: string) {
   try {
-    const { empresaId } = await getContexto();
+    const { empresaId, usuarioId } = await getContexto();
     let podeRevelarEsperadoCego = false;
+    let gestor = false;
 
     try {
       const sessao = await exigirOperacaoCaixa({
@@ -521,6 +523,7 @@ export async function carregarResumoCaixa(caixaId: string) {
         origem: "carregarResumoCaixa",
       });
       podeRevelarEsperadoCego = podeRevelarEsperadoCaixaCego(sessao.permissoes);
+      gestor = temPermissao(sessao.permissoes, "configuracoes", "editar_empresa");
     } catch (error) {
       if (error instanceof ErroPermissao && error.status === 401) {
         redirect("/login");
@@ -543,7 +546,17 @@ export async function carregarResumoCaixa(caixaId: string) {
       caixaId,
       podeRevelarEsperadoCego,
     });
-    if (!detalhe) {
+    if (
+      !detalhe ||
+      !caixaVisivelParaUsuario({
+        caixa: {
+          por_terminal: detalhe.por_terminal,
+          usuario_abertura_id: detalhe.usuario_abertura_id,
+        },
+        usuarioId,
+        gestor,
+      })
+    ) {
       return { ok: false as const, erro: "Caixa não encontrado." };
     }
 

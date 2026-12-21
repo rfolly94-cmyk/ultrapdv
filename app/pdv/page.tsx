@@ -6,7 +6,10 @@ import { createClient } from "@/lib/supabase/server";
 import { PdvShell } from "@/components/pdv/pdv-shell";
 import { carregarPedidoParaPdv } from "@/lib/catalogo/carregar-pedido-pdv";
 import { buscarCaixaAbertoEmpresa } from "@/lib/caixa/sessao-aberta";
-import { carregarConfiguracaoCaixaEmpresa } from "@/lib/caixa/carregar";
+import {
+  carregarConfiguracaoCaixaEmpresa,
+  nomeTerminalDaEmpresa,
+} from "@/lib/caixa/carregar";
 import { sessaoCaixaLiberadaParaOperar } from "@/lib/caixa/controle";
 import { pathLogoDaEmpresa, urlPublicaLogoEmpresa } from "@/lib/empresa/logo";
 import { carregarPreferenciasPdvSessao } from "@/lib/pdv/preferencias-servidor";
@@ -308,6 +311,18 @@ export default async function PdvPage({
   const usuarioNome =
     String(usuarioResult.data?.nome ?? "").trim() ||
     (await obterRotuloUsuarioSessao());
+  const caixaIdentificacao =
+    caixaAbertoRegistro && caixaAbertoRegistro.numero
+      ? {
+          numero: caixaAbertoRegistro.numero,
+          terminalNome: caixaAbertoRegistro.porTerminal
+            ? await nomeTerminalDaEmpresa(
+                String(vinculo.empresa_id),
+                caixaAbertoRegistro.terminalId ?? null
+              )
+            : null,
+        }
+      : null;
   const logoUrl = urlPublicaLogoEmpresa(
     pathLogoDaEmpresa(
       String(vinculo.empresa_id),
@@ -323,6 +338,7 @@ export default async function PdvPage({
       }
       empresaId={String(vinculo.empresa_id)}
       usuarioNome={usuarioNome}
+      caixaIdentificacao={caixaIdentificacao}
       logoUrl={logoUrl}
       preferenciasIniciais={preferencias}
       permitirVendaSemEstoqueInicial={permitirVendaSemEstoque}

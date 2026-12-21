@@ -4,6 +4,18 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { totaisDoLivro } from "./saldo";
+import { carregarFiadoPorCaixa } from "./fiado-periodo";
+import {
+  LIMITE_CAIXAS_HISTORICO,
+  caixaAtendeSituacao,
+  caixaTemDivergencia,
+  caixaVisivelParaUsuario,
+  intervaloHistoricoCaixa,
+  type CaixaHistoricoItem,
+  type CaixaIntervencao,
+  type FiltrosHistoricoCaixa,
+  type HistoricoCaixas,
+} from "./historico";
 import {
   deveOcultarEsperadoCaixaAberto,
   sanitizarSessaoCaixaAbertoCego,
@@ -163,6 +175,8 @@ function mapearSessao(
     ciclos_fechamento: ciclos,
     eventos_gaveta: eventosGaveta,
     terminal_nome: terminais.get(String(linha.terminal_id)) ?? null,
+    por_terminal: linha.por_terminal === true,
+    terminal_id: linha.terminal_id ? String(linha.terminal_id) : null,
   };
 }
 
@@ -521,6 +535,25 @@ async function nomesTerminais(supabase: ClienteCaixa, empresaId: string) {
   return new Map((data ?? []).map((item) => [String(item.id), String(item.nome)]));
 }
 
+/** Nome do terminal, só se for desta empresa. Para identificar o caixa no PDV. */
+export async function nomeTerminalDaEmpresa(empresaId: string, terminalId: string | null) {
+  const empresa = String(empresaId ?? "").trim();
+  const terminal = String(terminalId ?? "").trim();
+  if (!empresa || !terminal) {
+    return null;
+  }
+  const { data } = await createAdminClient()
+    .from("terminais")
+    .select("id, empresa_id, nome")
+    .eq("empresa_id", empresa)
+    .eq("id", terminal)
+    .maybeSingle();
+  if (!data || String(data.empresa_id) !== empresa) {
+    return null;
+  }
+  return texto(data.nome);
+}
+
 /** O caixa pedido só aparece para quem registrou a intervenção há até 30 minutos. */
 async function intervencaoVigente(
   supabase: ClienteCaixa,
@@ -538,6 +571,264 @@ async function intervencaoVigente(
     .gt("created_at", new Date(Date.now() - 30 * 60 * 1000).toISOString())
     .limit(1);
   return Boolean(data?.length);
+}
+
+/**
+ * Livro, nomes, fechamentos, reaberturas, gaveta e terminais de um conjunto de
+ * caixas já filtrado pela empresa. Base comum da tela do caixa e do histórico.
+ */
+async function carregarBaseCaixas(
+  supabase: ClienteCaixa,
+  empresaId: string,
+  caixas: LinhaCaixa[]
+) {
+  const idsCaixa = caixas.map((caixa) => caixa.id);
+  let movimentos: LinhaMovimento[] = [];
+
+  if (idsCaixa.length > 0) {
+    const { data: movimentosBrutos } = await supabase
+      .from("caixa_movimentacoes")
+      .select(COLUNAS_MOVIMENTO)
+      .eq("empresa_id", empresaId)
+      .in("caixa_id", idsCaixa)
+      .order("created_at", { ascending: true });
+
+    const permitidos = new Set(idsCaixa);
+    movimentos = ((movimentosBrutos ?? []) as LinhaMovimento[]).filter((linha) =>
+      permitidos.has(String(linha.caixa_id))
+    );
+  }
+
+  const { nomes, livro } = await mapearLivro(supabase, movimentos, [
+    ...caixas.map((caixa) => caixa.usuario_abertura_id),
+    ...caixas.map((caixa) => caixa.usuario_fechamento_id ?? ""),
+    ...movimentos.map((movimento) => movimento.usuario_id),
+  ]);
+  const [historico, eventosPorCaixa] = await Promise.all([
+    carregarHistoricoFechamentos(supabase, empresaId, idsCaixa),
+    carregarEventosGaveta(supabase, empresaId, idsCaixa, nomes),
+  ]);
+  const idsUsuariosEventos = [...eventosPorCaixa.values()].flatMap((lista) =>
+    lista.map((evento) => evento.usuario_id)
+  );
+  const nomesEventos = await nomesUsuarios(supabase, idsUsuariosEventos);
+  for (const [chave, nome] of nomesEventos) {
+    nomes.set(chave, nome);
+  }
+  for (const lista of eventosPorCaixa.values()) {
+    for (const evento of lista) {
+      evento.usuario_nome = nomes.get(evento.usuario_id) ?? null;
+    }
+  }
+
+  const porCaixa = new Map<string, CaixaMovimento[]>();
+  for (const mapeado of livro) {
+    const lista = porCaixa.get(mapeado.caixa_id) ?? [];
+    lista.push(mapeado);
+    porCaixa.set(mapeado.caixa_id, lista);
+  }
+
+  const terminais = caixas.some((caixa) => caixa.terminal_id)
+    ? await nomesTerminais(supabase, empresaId)
+    : new Map<string, string>();
+
+  return { porCaixa, nomes, historico, eventosPorCaixa, terminais };
+}
+
+function resumoAnterior(
+  linha: LinhaCaixa,
+  base: Awaited<ReturnType<typeof carregarBaseCaixas>>
+): CaixaResumoAnterior {
+  const { historico } = base;
+  const sessao = mapearSessao(
+    linha,
+    base.nomes,
+    historico.ciclosPorCaixa.get(linha.id) ?? [],
+    historico.reaberturasPorCaixa.get(linha.id) ?? [],
+    base.eventosPorCaixa.get(linha.id) ?? [],
+    base.terminais
+  );
+  const movimentosCaixa = base.porCaixa.get(sessao.id) ?? [];
+  return {
+    ...sessao,
+    ...totaisDoLivro(movimentosCaixa),
+    movimentos: movimentosCaixa,
+    conferencia: historico.conferencias.get(sessao.id) ?? [],
+  };
+}
+
+/** Intervenções e fechamentos excepcionais do administrador, com o motivo. */
+async function carregarIntervencoes(
+  supabase: ClienteCaixa,
+  empresaId: string,
+  idsCaixa: string[]
+) {
+  const porCaixa = new Map<string, CaixaIntervencao[]>();
+  if (idsCaixa.length === 0) {
+    return porCaixa;
+  }
+  const { data } = await supabase
+    .from("caixa_eventos")
+    .select("id, caixa_id, tipo, usuario_id, motivo, created_at")
+    .eq("empresa_id", empresaId)
+    .in("tipo", ["intervencao", "fechamento_excepcional"])
+    .in("caixa_id", idsCaixa)
+    .order("created_at", { ascending: true });
+
+  const linhas = (data ?? []) as Array<{
+    id: unknown;
+    caixa_id: unknown;
+    tipo: unknown;
+    usuario_id: unknown;
+    motivo: unknown;
+    created_at: unknown;
+  }>;
+  const permitidos = new Set(idsCaixa);
+  const nomes = await nomesUsuarios(
+    supabase,
+    linhas.map((linha) => String(linha.usuario_id ?? ""))
+  );
+  for (const linha of linhas) {
+    const caixaId = String(linha.caixa_id ?? "");
+    if (!permitidos.has(caixaId)) {
+      continue;
+    }
+    const lista = porCaixa.get(caixaId) ?? [];
+    lista.push({
+      id: String(linha.id ?? ""),
+      tipo: linha.tipo === "fechamento_excepcional" ? "fechamento_excepcional" : "intervencao",
+      em: String(linha.created_at ?? ""),
+      porNome: nomes.get(String(linha.usuario_id ?? "")) ?? null,
+      motivo: texto(linha.motivo) || "",
+    });
+    porCaixa.set(caixaId, lista);
+  }
+  return porCaixa;
+}
+
+/**
+ * Histórico filtrado da Fase 4. Quem chama valida sessão, permissão do caixa
+ * e empresa; `gestor` é a permissão de administrador já conferida.
+ * Sem `gestor`, os caixas por terminal de outros operadores não aparecem.
+ */
+export async function carregarHistoricoCaixas(
+  empresaId: string,
+  filtros: FiltrosHistoricoCaixa,
+  opcoes: {
+    usuarioId: string;
+    gestor: boolean;
+    podeRevelarEsperadoCego: boolean;
+  }
+): Promise<HistoricoCaixas> {
+  const supabase = createAdminClient();
+  const id = String(empresaId ?? "").trim();
+  const configuracao = await carregarConfiguracaoCaixaEmpresa(supabase, id);
+
+  let consulta = supabase.from("caixas").select(COLUNAS_CAIXA).eq("empresa_id", id);
+  if (filtros.situacao === "aberto") {
+    consulta = consulta.eq("status", "aberto");
+  } else {
+    const { inicio, fim } = intervaloHistoricoCaixa(filtros);
+    consulta = consulta.gte("aberto_em", inicio).lt("aberto_em", fim);
+  }
+  if (filtros.terminalId) {
+    consulta = consulta.eq("terminal_id", filtros.terminalId);
+  }
+  if (filtros.operadorId) {
+    consulta = consulta.eq("usuario_abertura_id", filtros.operadorId);
+  }
+  const { data: brutas } = await consulta
+    .order("aberto_em", { ascending: false })
+    .limit(LIMITE_CAIXAS_HISTORICO + 1);
+
+  const visiveis = ((brutas ?? []) as LinhaCaixa[]).filter(
+    (linha) =>
+      String(linha.empresa_id) === id &&
+      caixaVisivelParaUsuario({
+        caixa: {
+          por_terminal: linha.por_terminal,
+          usuario_abertura_id: String(linha.usuario_abertura_id),
+        },
+        usuarioId: opcoes.usuarioId,
+        gestor: opcoes.gestor,
+      })
+  );
+  const limiteAtingido = visiveis.length > LIMITE_CAIXAS_HISTORICO;
+  const linhas = visiveis.slice(0, LIMITE_CAIXAS_HISTORICO);
+
+  const [base, intervencoes, fiado, terminaisEmpresa] = await Promise.all([
+    carregarBaseCaixas(supabase, id, linhas),
+    carregarIntervencoes(
+      supabase,
+      id,
+      linhas.map((linha) => linha.id)
+    ),
+    carregarFiadoPorCaixa(supabase, id, linhas),
+    nomesTerminais(supabase, id),
+  ]);
+  for (const [chave, nome] of terminaisEmpresa) {
+    base.terminais.set(chave, nome);
+  }
+
+  const caixas: CaixaHistoricoItem[] = [];
+  for (const linha of linhas) {
+    const resumo = resumoAnterior(linha, base);
+    const item: CaixaHistoricoItem = {
+      ...resumo,
+      terminal_nome: base.terminais.get(String(linha.terminal_id)) ?? null,
+      por_terminal: linha.por_terminal === true,
+      terminal_id: linha.terminal_id ? String(linha.terminal_id) : null,
+      fiado: fiado.get(linha.id) ?? 0,
+      intervencoes: intervencoes.get(linha.id) ?? [],
+      divergente: caixaTemDivergencia(resumo),
+    };
+    const ocultar = deveOcultarEsperadoCaixaAberto({
+      fechamentoCego: configuracao.fechamentoCego,
+      caixaAberto: item.status === "aberto",
+      podeRevelarEsperado: opcoes.podeRevelarEsperadoCego,
+    });
+    const final: CaixaHistoricoItem = ocultar
+      ? {
+          ...sanitizarSessaoCaixaAbertoCego(item),
+          ciclos_fechamento: sanitizarCiclosFechamentoCego(item.ciclos_fechamento),
+          fiado: null,
+        }
+      : item;
+    if (caixaAtendeSituacao(final, filtros.situacao)) {
+      caixas.push(final);
+    }
+  }
+
+  const operadores = new Map<string, string>();
+  for (const linha of visiveis) {
+    const operadorId = String(linha.usuario_abertura_id);
+    operadores.set(operadorId, base.nomes.get(operadorId) ?? "Operador");
+  }
+  if (filtros.operadorId && !operadores.has(filtros.operadorId)) {
+    const nomes = await nomesUsuarios(supabase, [filtros.operadorId]);
+    const nome = nomes.get(filtros.operadorId);
+    if (nome && opcoes.gestor) {
+      operadores.set(filtros.operadorId, nome);
+    }
+  }
+  if (!opcoes.gestor && opcoes.usuarioId && !operadores.has(opcoes.usuarioId)) {
+    const nomes = await nomesUsuarios(supabase, [opcoes.usuarioId]);
+    operadores.set(opcoes.usuarioId, nomes.get(opcoes.usuarioId) ?? "Você");
+  }
+
+  return {
+    filtros,
+    caixas,
+    limiteAtingido,
+    terminais: [...terminaisEmpresa]
+      .map(([chave, nome]) => ({ id: chave, nome }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    operadores: [...operadores]
+      .map(([chave, nome]) => ({ id: chave, nome }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    fechamentoCego: configuracao.fechamentoCego,
+    porTerminal: configuracao.porTerminal,
+  };
 }
 
 /**
@@ -570,58 +861,13 @@ export async function carregarPainelCaixa(
   const caixas = ((caixasBrutas ?? []) as LinhaCaixa[]).filter(
     (linha) => String(linha.empresa_id) === id
   );
-  const idsCaixa = caixas.map((caixa) => caixa.id);
-  let movimentos: LinhaMovimento[] = [];
-
-  if (idsCaixa.length > 0) {
-    const { data: movimentosBrutos } = await supabase
-      .from("caixa_movimentacoes")
-      .select(COLUNAS_MOVIMENTO)
-      .eq("empresa_id", id)
-      .in("caixa_id", idsCaixa)
-      .order("created_at", { ascending: true });
-
-    const permitidos = new Set(idsCaixa);
-    movimentos = ((movimentosBrutos ?? []) as LinhaMovimento[]).filter((linha) =>
-      permitidos.has(String(linha.caixa_id))
-    );
-  }
-
-  const { nomes, livro } = await mapearLivro(supabase, movimentos, [
-    ...caixas.map((caixa) => caixa.usuario_abertura_id),
-    ...caixas.map((caixa) => caixa.usuario_fechamento_id ?? ""),
-    ...movimentos.map((movimento) => movimento.usuario_id),
-  ]);
-  const [historico, eventosPorCaixa, devolucoesPendentes] = await Promise.all([
-    carregarHistoricoFechamentos(supabase, id, idsCaixa),
-    carregarEventosGaveta(supabase, id, idsCaixa, nomes),
+  const [base, devolucoesPendentes, configuracao] = await Promise.all([
+    carregarBaseCaixas(supabase, id, caixas),
     carregarDevolucoesPendentes(supabase, id),
+    carregarConfiguracaoCaixaEmpresa(supabase, id),
   ]);
-  const idsUsuariosEventos = [...eventosPorCaixa.values()].flatMap((lista) =>
-    lista.map((evento) => evento.usuario_id)
-  );
-  const nomesEventos = await nomesUsuarios(supabase, idsUsuariosEventos);
-  for (const [chave, nome] of nomesEventos) {
-    nomes.set(chave, nome);
-  }
-  for (const lista of eventosPorCaixa.values()) {
-    for (const evento of lista) {
-      evento.usuario_nome = nomes.get(evento.usuario_id) ?? null;
-    }
-  }
-  const configuracao = await carregarConfiguracaoCaixaEmpresa(supabase, id);
+  const { nomes, historico, eventosPorCaixa, porCaixa, terminais } = base;
   const fechamentoCego = configuracao.fechamentoCego;
-
-  const porCaixa = new Map<string, CaixaMovimento[]>();
-  for (const mapeado of livro) {
-    const lista = porCaixa.get(mapeado.caixa_id) ?? [];
-    lista.push(mapeado);
-    porCaixa.set(mapeado.caixa_id, lista);
-  }
-
-  const terminais = caixas.some((caixa) => caixa.terminal_id)
-    ? await nomesTerminais(supabase, id)
-    : new Map<string, string>();
   const terminalId = configuracao.porTerminal
     ? (await credencialDoComputador(id))?.terminalId ?? null
     : null;
@@ -662,23 +908,7 @@ export async function carregarPainelCaixa(
 
   const anteriores: CaixaResumoAnterior[] = caixas
     .filter((caixa) => caixa.status !== "aberto")
-    .map((linha) => {
-      const sessao = mapearSessao(
-        linha,
-        nomes,
-        historico.ciclosPorCaixa.get(linha.id) ?? [],
-        historico.reaberturasPorCaixa.get(linha.id) ?? [],
-        eventosPorCaixa.get(linha.id) ?? [],
-        terminais
-      );
-      const movimentosCaixa = porCaixa.get(sessao.id) ?? [];
-      return {
-        ...sessao,
-        ...totaisDoLivro(movimentosCaixa),
-        movimentos: movimentosCaixa,
-        conferencia: historico.conferencias.get(sessao.id) ?? [],
-      };
-    });
+    .map((linha) => resumoAnterior(linha, base));
 
   const atualSanitizado =
     atualBruto && ocultarAberto
@@ -797,18 +1027,29 @@ export async function carregarDetalheCaixa(input: {
     ...evento,
     usuario_nome: nomes.get(evento.usuario_id) ?? null,
   }));
-  const fechamentoCego = await carregarFechamentoCego(supabase, empresaId);
+  const [fechamentoCego, fiadoPorCaixa, intervencoesPorCaixa, terminais] =
+    await Promise.all([
+      carregarFechamentoCego(supabase, empresaId),
+      carregarFiadoPorCaixa(supabase, empresaId, [linha as LinhaCaixa]),
+      carregarIntervencoes(supabase, empresaId, [caixaId]),
+      (linha as LinhaCaixa).terminal_id
+        ? nomesTerminais(supabase, empresaId)
+        : Promise.resolve(new Map<string, string>()),
+    ]);
   const detalhe = {
     ...mapearSessao(
       linha as LinhaCaixa,
       nomes,
       conferencias.ciclosPorCaixa.get(caixaId) ?? [],
       conferencias.reaberturasPorCaixa.get(caixaId) ?? [],
-      eventos
+      eventos,
+      terminais
     ),
     ...totaisDoLivro(livro),
     movimentos: livro,
     conferencia: conferencias.conferencias.get(caixaId) ?? [],
+    fiado: fiadoPorCaixa.get(caixaId) ?? 0,
+    intervencoes: intervencoesPorCaixa.get(caixaId) ?? [],
   };
   const ocultar = deveOcultarEsperadoCaixaAberto({
     fechamentoCego,
@@ -823,5 +1064,6 @@ export async function carregarDetalheCaixa(input: {
   return {
     ...sanitizarSessaoCaixaAbertoCego(detalhe),
     ciclos_fechamento: sanitizarCiclosFechamentoCego(detalhe.ciclos_fechamento),
+    fiado: null,
   };
 }

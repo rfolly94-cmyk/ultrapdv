@@ -17,6 +17,9 @@ export {
 
 export type CaixaAbertoEmpresa = {
   id: string;
+  /** Número do caixa e terminal onde foi aberto, para identificar no PDV. */
+  numero?: number;
+  terminalId?: string | null;
   porTerminal: boolean;
   reaberto: boolean;
   aviso: CaixaAvisoReaberto | null;
@@ -75,11 +78,15 @@ export async function buscarCaixaAbertoEmpresa(
   const caixaId = String(data.id);
   const porTerminal = data.por_terminal === true;
   const reaberto = data.reaberto === true;
+  const identificacao = {
+    numero: Number(data.numero) || 0,
+    terminalId: data.terminal_id ? String(data.terminal_id) : null,
+  };
   if (!reaberto) {
-    return { id: caixaId, porTerminal, reaberto: false, aviso: null };
+    return { id: caixaId, ...identificacao, porTerminal, reaberto: false, aviso: null };
   }
   if (opcoes?.semAviso) {
-    return { id: caixaId, porTerminal, reaberto: true, aviso: null };
+    return { id: caixaId, ...identificacao, porTerminal, reaberto: true, aviso: null };
   }
 
   const { data: reabertura } = await supabase
@@ -92,7 +99,7 @@ export async function buscarCaixaAbertoEmpresa(
     .maybeSingle();
 
   if (!reabertura) {
-    return { id: caixaId, porTerminal, reaberto: true, aviso: null };
+    return { id: caixaId, ...identificacao, porTerminal, reaberto: true, aviso: null };
   }
 
   const porId = String(
@@ -111,6 +118,7 @@ export async function buscarCaixaAbertoEmpresa(
 
   return {
     id: caixaId,
+    ...identificacao,
     porTerminal,
     reaberto: true,
     aviso: {

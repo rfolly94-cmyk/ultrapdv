@@ -3,10 +3,14 @@ import { NextResponse } from "next/server";
 import { exigirOperacaoCaixa } from "@/lib/caixa/acesso-operacao";
 import { carregarDetalheCaixa } from "@/lib/caixa/carregar";
 import { podeRevelarEsperadoCaixaCego } from "@/lib/caixa/conferencia";
+import { caixaVisivelParaUsuario } from "@/lib/caixa/historico";
 import {
   linhasRelatorioCaixaPdf,
+  linhasRelatorioCaixaTermica,
   nomeArquivoRelatorioCaixa,
 } from "@/lib/caixa/relatorio";
+import { colunasPapel } from "@/lib/impressao/dimensoes-papel";
+import { temPermissao } from "@/lib/permissoes/tem-permissao";
 import { carregarEmpresaRelatorioCaixa } from "@/lib/caixa/relatorio-servidor";
 import { uuidCaixaValido } from "@/lib/caixa/valor";
 import { buscarVinculoEmpresaAtiva } from "@/lib/empresa/empresa-ativa";
@@ -49,6 +53,7 @@ export async function GET(request: Request, context: RouteContext) {
 
   const empresaId = String(vinculo.empresa_id);
   let podeRevelarEsperadoCego = false;
+  let gestor = false;
 
   try {
     const sessao = await exigirOperacaoCaixa({
@@ -57,6 +62,7 @@ export async function GET(request: Request, context: RouteContext) {
       origem: "GET /api/impressao/caixa/[id]",
     });
     podeRevelarEsperadoCego = podeRevelarEsperadoCaixaCego(sessao.permissoes);
+    gestor = temPermissao(sessao.permissoes, "configuracoes", "editar_empresa");
   } catch (negacao) {
     if (negacao instanceof ErroPermissao && negacao.status === 401) {
       return jsonErro("Não autenticado.", 401);
@@ -83,6 +89,16 @@ export async function GET(request: Request, context: RouteContext) {
   if (!caixa || caixa.empresa_id !== empresaId || !empresa) {
     return jsonErro("Caixa não encontrado.", 404);
   }
+  // Caixa por terminal de outro operador: só o administrador vê (Fase 4).
+  if (
+    !caixaVisivelParaUsuario({
+      caixa: { por_terminal: caixa.por_terminal, usuario_abertura_id: caixa.usuario_abertura_id },
+      usuarioId: String(usuarioId),
+      gestor,
+    })
+  ) {
+    return jsonErro("Caixa não encontrado.", 404);
+  }
 
   const url = new URL(request.url);
   const baixar = url.searchParams.get("download") === "1";
@@ -92,16 +108,19 @@ export async function GET(request: Request, context: RouteContext) {
     numero: caixa.numero,
     aberto_em: caixa.aberto_em,
   });
+  const ocultarEsperado =
+    caixa.status === "aberto" && !podeRevelarEsperadoCego && caixa.saldoAtual == null;
   const pdf = gerarPdfSimples({
     papel,
-    linhas: linhasRelatorioCaixaPdf({
-      empresa,
-      caixa,
-      ocultarEsperado:
-        caixa.status === "aberto" &&
-        !podeRevelarEsperadoCego &&
-        caixa.saldoAtual == null,
-    }),
+    linhas:
+      papel === "a4"
+        ? linhasRelatorioCaixaPdf({ empresa, caixa, ocultarEsperado })
+        : linhasRelatorioCaixaTermica({
+            empresa,
+            caixa,
+            colunas: colunasPapel(papel),
+            ocultarEsperado,
+          }),
   });
 
   return respostaPdf(pdf, nome, baixar ? "attachment" : "inline");

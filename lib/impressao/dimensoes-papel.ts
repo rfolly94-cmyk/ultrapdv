@@ -106,8 +106,18 @@ export function colunasPapel(papel: PapelImpressao) {
   return dimensoesPapel(papel).colunas;
 }
 
+/**
+ * A fonte do PDF simples só desenha ASCII. Acento vira a letra sem acento e
+ * o espaço especial do valor em reais ("R$ 50,00") vira espaço comum; o resto
+ * fora do ASCII continua como "?".
+ */
 export function textoDesenhadoNoPdf(texto: string) {
-  return String(texto ?? "").replace(/[^\x20-\x7E]/g, "?");
+  return String(texto ?? "")
+    .replace(/[\u00A0\u202F\u2007\u2009]/g, " ")
+    .replace(/[\u2013\u2014]/g, "-")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\x20-\x7E]/g, "?");
 }
 
 export function larguraTextoPt(texto: string, fontePt: number) {

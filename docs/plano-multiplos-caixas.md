@@ -4,11 +4,11 @@ Plano aprovado em 19/12/2026. Cada fase só começa com autorização.
 
 | Fase | Escopo | Situação |
 |---|---|---|
-| 1 | Segurança e integridade financeira | Validada: 23 testes aprovados em 20/12/2026. Faltam publicação e `20261219130000` |
-| 2 | Terminais e identificação pelo Connector | Implementada. Migration aplicada em 20/12/2026 e validada no localhost; código no commit `6cb02cc`, sem deploy |
-| 3 | Sessão de caixa por terminal e operador | Implementada. Migration `20261221100000` aplicada em 20/12/2026 e validada no localhost com a opção desligada; código sem commit nem deploy |
-| 4 | Conferência, resumo, filtros e impressão | Planejada |
-| 5 | Testes simultâneos e implantação gradual | Planejada |
+| 1 | Segurança e integridade financeira | Concluída. Migrations aplicadas, inclusive a `20261219130000`; código publicado (`6cb02cc`) |
+| 2 | Terminais e identificação pelo Connector | Concluída. Migration `20261220100000` aplicada; código publicado; dois computadores pareados com TPM em produção |
+| 3 | Sessão de caixa por terminal e operador | Concluída e validada em produção em 20/12/2026 com dois computadores e dois operadores ao mesmo tempo. Opção desligada depois do teste |
+| 4 | Conferência, resumo, filtros e impressão | Implementada em 20/12/2026, sem migration; testada localmente; sem commit nem deploy |
+| 5 | Testes simultâneos e implantação gradual | Planejada. O teste simultâneo da Fase 3 já cobriu parte dela |
 
 ## Fase 1: como ficou
 
@@ -29,6 +29,8 @@ Plano aprovado em 19/12/2026. Cada fase só começa com autorização.
 3. Migration `20261219130000` (fecha o acesso direto). Antes do passo 2, ela interrompe as vendas. Confirme também que o aplicativo mobile não chama funções nem grava tabelas direto no Supabase.
 
 Situação em 19/12/2026: passo 1 aplicado no Supabase e registrado no histórico. Passos 2 e 3 aguardam autorização.
+
+Situação em 20/12/2026: os três passos foram concluídos. O código foi publicado (`6cb02cc`) e a `20261219130000` foi aplicada e validada.
 
 ### Cobranças PIX na `20261219130000`
 
@@ -83,9 +85,43 @@ Credencial do terminal antes da prova assinada (os dois itens em negrito são re
 
 PIX: enquanto a `20261219130000` não for aplicada, um usuário da empresa pode alterar `cobrancas_pix` direto e tirar a pendência do caixa antes de fechar. Com ela, o banco recusa.
 
+## Fase 4: como ficou
+
+Implementada em 20/12/2026. Não tem migration nem altera permissões, Connector, motor TEF, PayGo, motor fiscal ou Mobile.
+
+- **Histórico** (aba "Histórico", antes "Caixas Anteriores"): filtros por período (padrão hoje, até 31 dias, pela data de abertura), terminal, operador e situação (aberto, fechado, com divergência, reaberto). Caixas abertos aparecem qualquer que seja o período. Os filtros ficam na URL e são validados no servidor (`lerFiltrosHistoricoCaixa`, `lib/caixa/historico.ts`); a consulta é sempre da empresa da sessão. Até 200 caixas por consulta; acima disso a tela pede um período menor.
+- **Resumo do caixa** (gaveta lateral): operador, terminal, abertura e fechamento; vendas em dinheiro, PIX, crédito, débito, outros e fiado; recebimentos de fiado; saldo inicial, suprimentos, sangrias, devoluções, esperado, contado e divergência; conferência por meio; movimentos e a linha do tempo.
+- **Linha do tempo**: abertura, cada fechamento, reaberturas e intervenções do administrador (`caixa_eventos`, tipos `intervencao` e `fechamento_excepcional`), com motivo.
+- **Consolidado** (aba "Consolidado"): só com `configuracoes.editar_empresa`; quem não tem cai no Histórico. Totais do período, soma por terminal e por operador, caixas com divergência.
+- **Visibilidade**: quem não é administrador vê todos os caixas do modo tradicional e só os próprios caixas por terminal (`caixaVisivelParaUsuario`). Vale na tela, na impressão individual e em `carregarResumoCaixa`.
+- **Fechamento cego**: caixa aberto com o cego ligado continua sem o esperado e sem os totais por meio para quem não é administrador, na tela e na impressão. Caixa fechado mostra tudo. O consolidado com caixa aberto oculto mostra "—" no total em vez de somar pela metade.
+- **Fiado**: a venda no fiado não entra no livro do caixa e a venda não guarda o caixa. O fiado de cada caixa é calculado pelas vendas finalizadas no período do caixa (no modo por terminal, do operador que abriu o caixa), pelo código gravado no pagamento (`forma_pagamento_codigo = 'FIADO'`). Fica em `lib/caixa/fiado-periodo.ts`, fora do `carregar.ts`: os totais do livro continuam sem ler `vendas_pagamentos`. No modo tradicional o valor é exato; por terminal, se o mesmo operador tiver dois caixas abertos ao mesmo tempo, vai para o aberto há menos tempo.
+- **Impressão**: 58 mm e 80 mm usam um layout próprio, sem a tabela larga de movimentos (`linhasRelatorioCaixaTermica`), com linhas para assinatura do operador e do conferente. A4 mantém o relatório completo. Consolidado em `GET /api/impressao/caixa/consolidado`, com sessão, empresa ativa, `caixa.acessar` e `configuracoes.editar_empresa` antes da consulta. A tela permite escolher o papel.
+- **PDF simples**: acentos e o espaço do valor em reais saíam como "?" (ex.: "R$?50,00"). `textoDesenhadoNoPdf` agora troca o acento pela letra e o espaço especial por espaço comum. Vale para todos os PDFs simples.
+- **PDV**: selo com o operador logado em qualquer tamanho de tela; com caixa aberto, o número do caixa e, no modo por terminal, o terminal.
+
+Testes: `lib/caixa/historico.test.ts` (filtros, visibilidade, fiado, resumo, divergência, consolidado, linha do tempo, impressão térmica e consolidada, proteções das rotas). Não foi feita verificação visual no navegador nem build de produção.
+
+## Validação em produção da Fase 3
+
+Em 20/12/2026, na empresa de testes, com dados de teste:
+
+- Terminal 1 e Terminal 3 pareados com TPM. O Terminal 2 é um cadastro antigo, pendente e sem Connector; pode ser desativado.
+- Com "Um caixa por terminal" ligada, cada operador abriu o próprio caixa ao mesmo tempo: nº 12 (Terminal 3, operador com perfil vendedor e permissões de caixa) e nº 13 (Terminal 1, administrador). Sangria de R$ 30,00 no nº 12 e suprimento de R$ 20,00 no nº 13.
+- Fechamentos sem divergência: nº 12 com R$ 50,00 e nº 13 com R$ 70,00 esperados e contados. Cada lançamento ficou no próprio caixa, do próprio operador; nenhuma venda, PIX ou TEF entrou neles.
+- Abrir, movimentar e fechar tiveram prova assinada aceita, do terminal certo, com TEF livre, usada uma vez.
+- Depois do teste a opção foi desligada. O banco recusou desligá-la enquanto havia caixa aberto.
+
+Correções que o teste trouxe:
+
+- Quem não é administrador não conseguia fechar com o fechamento cego desligado ("Não foi possível iniciar a conferência"). A trava do esperado passou a valer só com o cego ligado (`conferenciaBloqueadaParaUsuario`, `lib/caixa/conferencia.ts`). Publicado em `39d905d`. O defeito existia desde agosto de 2026 e não vinha dos múltiplos caixas.
+- O motor TEF do Connector dependia do .NET 8 instalado no computador, e o pareamento falhava sem ele. O Connector 1.3.65 leva o motor com o .NET embutido (`print-agent/installer/build.ps1`, `empacotar-app.mjs --testar-motor`). Foi instalado no Terminal 3; o instalador não foi publicado.
+
+Pendências que ficaram: publicar o instalador 1.3.65 depois de refazer a validação básica da homologação PayGo com o motor novo; 9 cobranças PIX de teste de setembro e outubro, vencidas e ainda "pendente", sem caixa, que não bloqueiam nada.
+
 ## Prova assinada do terminal
 
-Implementada em 20/12/2026. Migration `20261222100000` aplicada no Supabase em 20/12/2026 e validada no localhost no modo tradicional, com a opção desligada. Código sem commit nem deploy; Connector novo não gerado.
+Implementada em 20/12/2026. Migration `20261222100000` aplicada no Supabase em 20/12/2026 e validada no localhost no modo tradicional, com a opção desligada. Código publicado em 20/12/2026 (`ea05437`). Connector 1.3.64 gerado e instalado; 1.3.65 gerado (ver "Validação em produção da Fase 3").
 
 Até parear, o caixa tradicional abre sem terminal gravado: só a prova identifica o computador.
 
@@ -126,7 +162,7 @@ PayGo: cobrança, confirmação, cancelamento, desfazimento, recuperação e com
 
 ## Venda assinada pelo computador
 
-Autorizada e implementada em 20/12/2026, testada em banco local. A migration `20261223100000_venda_assinada_pelo_computador.sql` foi aplicada em 20/12/2026, com a opção desligada. O Connector novo não foi gerado e o código não foi publicado.
+Autorizada e implementada em 20/12/2026, testada em banco local. A migration `20261223100000_venda_assinada_pelo_computador.sql` foi aplicada em 20/12/2026, com a opção desligada. Código publicado em 20/12/2026 (`ea05437`). A opção "Vender só em computadores pareados" continua desligada em produção.
 
 Um login copiado (cookie roubado) deixa de bastar para vender:
 

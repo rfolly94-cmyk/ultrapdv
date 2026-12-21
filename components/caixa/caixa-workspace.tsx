@@ -31,6 +31,15 @@ import { definirFechamentoCaixaCego, iniciarFechamentoCaixa } from "@/app/caixa/
 import { CaixaHistoricoCiclos } from "@/components/caixa/caixa-historico-ciclos";
 import { CaixaEventosGaveta } from "@/components/caixa/caixa-eventos-gaveta";
 import { CaixaRelatorioAcoes } from "@/components/caixa/caixa-relatorio-acoes";
+import { CaixaHistoricoLista } from "@/components/caixa/caixa-historico-lista";
+import { CaixaConsolidado } from "@/components/caixa/caixa-consolidado";
+import { CaixaLinhaDoTempo } from "@/components/caixa/caixa-linha-do-tempo";
+import { CaixaValoresResumo } from "@/components/caixa/caixa-valores-resumo";
+import {
+  valoresResumoCaixa,
+  type CaixaHistoricoItem,
+  type HistoricoCaixas,
+} from "@/lib/caixa/historico";
 import { ModalReabrirCaixa } from "@/components/caixa/caixa-reabrir-modal";
 import { conferenciaRevelaEsperado } from "@/lib/caixa/conferencia";
 import { useTemPermissao } from "@/lib/permissoes/contexto-ui";
@@ -57,12 +66,21 @@ const STATUS_LABEL: Record<string, string> = {
   cancelado: "Cancelado",
 };
 
+function ehItemHistorico(
+  caixa: CaixaResumoAnterior
+): caixa is CaixaHistoricoItem {
+  return "intervencoes" in caixa && Array.isArray((caixa as CaixaHistoricoItem).intervencoes);
+}
+
 export function CaixaWorkspace({
   aba,
   painel,
+  historico = null,
 }: {
   aba: AbaCaixa;
   painel: PainelCaixa;
+  /** Histórico filtrado das abas Histórico e Consolidado. */
+  historico?: HistoricoCaixas | null;
 }) {
   const atual = painel.atual;
   const podeAbrir = useTemPermissao("caixa", "abrir") && painel.controleAtivo;
@@ -390,7 +408,15 @@ export function CaixaWorkspace({
       ) : null}
       </div>
 
-      {aba === "anteriores" ? (
+      {aba === "anteriores" && historico ? (
+        <CaixaHistoricoLista historico={historico} onSelecionar={setAnterior} />
+      ) : null}
+
+      {aba === "consolidado" && historico ? (
+        <CaixaConsolidado historico={historico} onSelecionar={setAnterior} />
+      ) : null}
+
+      {aba === "anteriores" && !historico ? (
         <DataTable minWidth={980}>
           <thead>
             <tr>
@@ -479,7 +505,11 @@ export function CaixaWorkspace({
       ) : null}
 
       <DetailDrawer
-        title={anterior ? `Caixa #${anterior.numero}` : "Caixa anterior"}
+        title={
+          anterior
+            ? `Caixa #${anterior.numero}${anterior.terminal_nome ? ` · ${anterior.terminal_nome}` : ""}`
+            : "Caixa anterior"
+        }
         open={Boolean(anterior)}
         onClose={() => setAnterior(null)}
         size="md"
@@ -505,7 +535,9 @@ export function CaixaWorkspace({
                 </button>
               ) : null}
             </div>
-            {podeReabrir && anterior.id !== painel.caixaReabrirElegivelId ? (
+            {podeReabrir &&
+            anterior.status === "fechado" &&
+            anterior.id !== painel.caixaReabrirElegivelId ? (
               <PageAlert type="aviso" className="mx-0 mt-0">
                 Só é possível reabrir o último caixa fechado desta empresa.
               </PageAlert>
@@ -544,7 +576,11 @@ export function CaixaWorkspace({
               dinheiroContado={anterior.dinheiro_contado}
               diferenca={anterior.diferenca}
             />
-            <CaixaResumoSessao totais={anterior} />
+            {ehItemHistorico(anterior) ? (
+              <CaixaValoresResumo valores={valoresResumoCaixa(anterior)} />
+            ) : (
+              <CaixaResumoSessao totais={anterior} />
+            )}
             {anterior.conferencia.length > 0 ? (
               <div>
                 <h3 className="mb-2 text-[13px] font-semibold text-zinc-950">
@@ -563,10 +599,21 @@ export function CaixaWorkspace({
             ) : null}
             <CaixaMovimentosTabela movimentos={anterior.movimentos} />
             <CaixaEventosGaveta eventos={anterior.eventos_gaveta} />
-            <CaixaHistoricoCiclos
-              ciclos={anterior.ciclos_fechamento}
-              reaberturas={anterior.reaberturas}
-            />
+            {ehItemHistorico(anterior) ? (
+              <CaixaLinhaDoTempo
+                aberto_em={anterior.aberto_em}
+                usuario_abertura_nome={anterior.usuario_abertura_nome}
+                terminal_nome={anterior.terminal_nome}
+                ciclos_fechamento={anterior.ciclos_fechamento}
+                reaberturas={anterior.reaberturas}
+                intervencoes={anterior.intervencoes}
+              />
+            ) : (
+              <CaixaHistoricoCiclos
+                ciclos={anterior.ciclos_fechamento}
+                reaberturas={anterior.reaberturas}
+              />
+            )}
           </div>
         ) : null}
       </DetailDrawer>

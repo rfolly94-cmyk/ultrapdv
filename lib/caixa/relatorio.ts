@@ -9,7 +9,17 @@ import type {
   CaixaSessao,
   CaixaTotais,
 } from "./tipos";
-import { formatarDataHora, formatarMoeda } from "@/lib/relatorios/formatacao";
+import { formatarData, formatarDataHora, formatarMoeda } from "@/lib/relatorios/formatacao";
+import {
+  ROTULO_SITUACAO_FILTRO_CAIXA,
+  linhaDoTempoCaixa,
+  valoresResumoCaixa,
+  type CaixaIntervencao,
+  type ConsolidadoCaixas,
+  type FiltrosHistoricoCaixa,
+  type GrupoConsolidadoCaixa,
+  type ValoresResumoCaixa,
+} from "./historico";
 
 const ROTULO_TIPO: Record<string, string> = {
   abertura: "Abertura",
@@ -274,5 +284,257 @@ export function linhasRelatorioCaixaPdf(input: {
   }
 
   linhas.push("", "UltraPDV");
+  return linhas;
+}
+
+// ---------------------------------------------------------------------------
+// Fase 4: papel térmico (58 e 80 mm) e consolidado
+// ---------------------------------------------------------------------------
+
+export type RelatorioCaixaTermicoDados = RelatorioCaixaDados & {
+  fiado?: number | null;
+  intervencoes?: CaixaIntervencao[];
+};
+
+function separador(colunas: number) {
+  return "-".repeat(Math.max(16, colunas));
+}
+
+function titulo(textoTitulo: string, colunas: number) {
+  const t = textoTitulo.toUpperCase();
+  const sobra = Math.max(0, colunas - t.length);
+  return " ".repeat(Math.floor(sobra / 2)) + t;
+}
+
+const ROTULO_EVENTO: Record<string, string> = {
+  abertura: "Aberto",
+  fechamento: "Fechado",
+  reabertura: "Reaberto",
+  intervencao: "Intervencao",
+};
+
+function blocoValores(
+  valores: ValoresResumoCaixa,
+  opcoes: { ocultarEsperado: boolean; colunas: number }
+) {
+  const linhas = [separador(opcoes.colunas), "VENDAS"];
+  linhas.push(`Dinheiro: ${moeda(valores.dinheiro)}`);
+  linhas.push(`PIX: ${moeda(valores.pix)}`);
+  linhas.push(`Credito: ${moeda(valores.credito)}`);
+  linhas.push(`Debito: ${moeda(valores.debito)}`);
+  if (valores.outros) {
+    linhas.push(`Outros: ${moeda(valores.outros)}`);
+  }
+  linhas.push(`Fiado*: ${moeda(valores.fiado)}`);
+  linhas.push(`Receb. de fiado: ${moeda(valores.recebimentosCarteira)}`);
+  linhas.push(separador(opcoes.colunas), "DINHEIRO NA GAVETA");
+  linhas.push(`Saldo inicial: ${moeda(valores.saldoInicial)}`);
+  linhas.push(`Suprimentos: + ${moeda(valores.suprimentos)}`);
+  linhas.push(`Sangrias: - ${moeda(valores.sangrias)}`);
+  linhas.push(`Devolucoes: - ${moeda(valores.devolucoes)}`);
+  linhas.push(
+    `Esperado: ${opcoes.ocultarEsperado ? "—" : moeda(valores.dinheiroEsperado)}`
+  );
+  if (valores.dinheiroContado != null) {
+    linhas.push(`Contado: ${moeda(valores.dinheiroContado)}`);
+    const diferenca = valores.diferenca;
+    const resultado =
+      diferenca == null ? "" : ` (${rotuloStatusDiferencaCaixa(statusDiferencaCaixa(diferenca))})`;
+    linhas.push(`Divergencia: ${moeda(diferenca)}${resultado}`);
+  }
+  return linhas;
+}
+
+/**
+ * Fechamento individual para impressora térmica: linhas curtas, sem a tabela
+ * larga de movimentos do A4. `colunas` vem da largura útil do papel.
+ */
+export function linhasRelatorioCaixaTermica(input: {
+  empresa: RelatorioCaixaEmpresa;
+  caixa: RelatorioCaixaTermicoDados;
+  colunas: number;
+  ocultarEsperado?: boolean;
+  impressoEm?: Date;
+}): string[] {
+  const { empresa, caixa, colunas } = input;
+  const fechado = caixa.status === "fechado";
+  const ocultar = input.ocultarEsperado === true;
+  const linhas: string[] = [
+    titulo(empresa.nomeFantasia || empresa.razaoSocial || "Empresa", colunas),
+    empresa.cnpj ? `CNPJ: ${empresa.cnpj}` : "CNPJ: —",
+    separador(colunas),
+    titulo(fechado ? `Fechamento do caixa #${caixa.numero}` : `Caixa #${caixa.numero} aberto`, colunas),
+    `Operador: ${texto(caixa.usuario_abertura_nome)}`,
+  ];
+  if (caixa.terminal_nome) {
+    linhas.push(`Terminal: ${caixa.terminal_nome}`);
+  }
+  linhas.push(`Abertura: ${formatarDataHora(caixa.aberto_em)}`);
+  if (fechado) {
+    linhas.push(`Fechamento: ${formatarDataHora(caixa.fechado_em)}`);
+    linhas.push(`Fechado por: ${texto(caixa.usuario_fechamento_nome)}`);
+  }
+  if (caixa.reaberto) {
+    linhas.push("SESSAO REABERTA");
+  }
+
+  const valores = valoresResumoCaixa({
+    ...caixa,
+    fiado: caixa.fiado ?? null,
+  });
+  linhas.push(...blocoValores(valores, { ocultarEsperado: ocultar, colunas }));
+
+  const meios = caixa.ciclos_fechamento.at(-1)?.meios ?? caixa.conferencia ?? [];
+  if (fechado && !ocultar && meios.length > 0) {
+    linhas.push(separador(colunas), "CONFERENCIA POR MEIO");
+    for (const meio of meios) {
+      linhas.push(`${meio.forma_nome_snapshot}:`);
+      linhas.push(
+        `  inf. ${moeda(meio.valor_informado)} / esp. ${moeda(meio.valor_esperado)} / dif. ${moeda(meio.diferenca)}`
+      );
+    }
+  }
+
+  const eventos = linhaDoTempoCaixa({
+    aberto_em: caixa.aberto_em,
+    usuario_abertura_nome: caixa.usuario_abertura_nome,
+    terminal_nome: null,
+    ciclos_fechamento: caixa.ciclos_fechamento,
+    reaberturas: caixa.reaberturas,
+    intervencoes: caixa.intervencoes ?? [],
+  });
+  if (eventos.length > 1) {
+    linhas.push(separador(colunas), "HISTORICO");
+    for (const evento of eventos) {
+      linhas.push(
+        `${ROTULO_EVENTO[evento.tipo]} ${formatarDataHora(evento.em)} - ${texto(evento.porNome)}`
+      );
+      if (evento.detalhe) {
+        linhas.push(`  ${evento.detalhe}`);
+      }
+    }
+  }
+
+  linhas.push(
+    separador(colunas),
+    "* Fiado calculado pelo periodo do caixa e pelo operador da venda.",
+    "",
+    "Operador: ______________________",
+    "",
+    "Conferente: ____________________",
+    "",
+    `Impresso em ${formatarDataHora(input.impressoEm ?? new Date())}`,
+    "UltraPDV"
+  );
+  return linhas;
+}
+
+function textoPeriodo(filtros: FiltrosHistoricoCaixa) {
+  if (filtros.situacao === "aberto") {
+    return "Caixas abertos agora";
+  }
+  const de = formatarData(`${filtros.de}T12:00:00-03:00`);
+  const ate = formatarData(`${filtros.ate}T12:00:00-03:00`);
+  return de === ate ? `Periodo: ${de}` : `Periodo: ${de} a ${ate}`;
+}
+
+function linhasGrupo(grupo: GrupoConsolidadoCaixa) {
+  const v = grupo.valores;
+  return [
+    `${grupo.nome} (${grupo.caixas} caixa${grupo.caixas === 1 ? "" : "s"})`,
+    `  Dinheiro ${moeda(v.dinheiro)} | PIX ${moeda(v.pix)}`,
+    `  Credito ${moeda(v.credito)} | Debito ${moeda(v.debito)}`,
+    `  Fiado ${moeda(v.fiado)} | Divergencia ${moeda(v.diferenca)}`,
+  ];
+}
+
+/** Consolidado do período, para 58 mm, 80 mm ou A4. Só para o administrador. */
+export function linhasRelatorioConsolidadoCaixas(input: {
+  empresa: RelatorioCaixaEmpresa;
+  filtros: FiltrosHistoricoCaixa;
+  consolidado: ConsolidadoCaixas;
+  caixas: Array<{
+    numero: number;
+    status: string;
+    usuario_abertura_nome: string | null;
+    terminal_nome: string | null;
+    aberto_em: string;
+    diferenca: number | null;
+  }>;
+  filtroTerminal?: string | null;
+  filtroOperador?: string | null;
+  colunas: number;
+  limiteAtingido?: boolean;
+  impressoEm?: Date;
+}): string[] {
+  const { empresa, filtros, consolidado, colunas } = input;
+  const linhas: string[] = [
+    titulo(empresa.nomeFantasia || empresa.razaoSocial || "Empresa", colunas),
+    empresa.cnpj ? `CNPJ: ${empresa.cnpj}` : "CNPJ: —",
+    separador(colunas),
+    titulo("Consolidado de caixas", colunas),
+    textoPeriodo(filtros),
+  ];
+  if (input.filtroTerminal) {
+    linhas.push(`Terminal: ${input.filtroTerminal}`);
+  }
+  if (input.filtroOperador) {
+    linhas.push(`Operador: ${input.filtroOperador}`);
+  }
+  if (filtros.situacao !== "todos") {
+    linhas.push(`Situacao: ${ROTULO_SITUACAO_FILTRO_CAIXA[filtros.situacao]}`);
+  }
+  linhas.push(
+    `Caixas: ${consolidado.caixas} (abertos ${consolidado.abertos}, fechados ${consolidado.fechados})`
+  );
+  if (consolidado.reabertos) {
+    linhas.push(`Reabertos: ${consolidado.reabertos}`);
+  }
+  if (input.limiteAtingido) {
+    linhas.push("ATENCAO: periodo com mais caixas do que o limite somado.");
+  }
+
+  linhas.push(...blocoValores(consolidado.valores, { ocultarEsperado: false, colunas }));
+
+  if (consolidado.porTerminal.some((grupo) => grupo.chave !== "sem-terminal")) {
+    linhas.push(separador(colunas), "POR TERMINAL");
+    for (const grupo of consolidado.porTerminal) {
+      linhas.push(...linhasGrupo(grupo));
+    }
+  }
+  linhas.push(separador(colunas), "POR OPERADOR");
+  for (const grupo of consolidado.porOperador) {
+    linhas.push(...linhasGrupo(grupo));
+  }
+
+  linhas.push(separador(colunas), "CAIXAS");
+  if (input.caixas.length === 0) {
+    linhas.push("Nenhum caixa no periodo.");
+  }
+  for (const caixa of input.caixas) {
+    const situacao = caixa.status === "fechado" ? `dif. ${moeda(caixa.diferenca)}` : caixa.status;
+    linhas.push(
+      `#${caixa.numero} ${formatarDataHora(caixa.aberto_em)} ${texto(caixa.usuario_abertura_nome)}${
+        caixa.terminal_nome ? ` - ${caixa.terminal_nome}` : ""
+      } - ${situacao}`
+    );
+  }
+
+  if (consolidado.comDivergencia.length > 0) {
+    linhas.push(separador(colunas), "CAIXAS COM DIVERGENCIA");
+    for (const linha of consolidado.comDivergencia) {
+      linhas.push(`#${linha.numero} ${texto(linha.operadorNome)}: ${moeda(linha.diferenca)}`);
+    }
+  }
+
+  linhas.push(
+    separador(colunas),
+    "* Fiado calculado pelo periodo do caixa e pelo operador da venda.",
+    "",
+    "Responsavel: ___________________",
+    "",
+    `Impresso em ${formatarDataHora(input.impressoEm ?? new Date())}`,
+    "UltraPDV"
+  );
   return linhas;
 }

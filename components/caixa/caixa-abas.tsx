@@ -4,17 +4,25 @@ import type { AbaCaixa } from "@/lib/caixa/tipos";
 
 const ABAS: Array<{ id: AbaCaixa; label: string; href: string }> = [
   { id: "atual", label: "Caixa Atual", href: "/caixa" },
-  { id: "anteriores", label: "Caixas Anteriores", href: "/caixa?aba=anteriores" },
+  { id: "anteriores", label: "Histórico", href: "/caixa?aba=anteriores" },
+  { id: "consolidado", label: "Consolidado", href: "/caixa?aba=consolidado" },
 ];
 
-export function CaixaAbas({ aba }: { aba: AbaCaixa }) {
+export function CaixaAbas({
+  aba,
+  consolidado = false,
+}: {
+  aba: AbaCaixa;
+  /** Só o administrador vê a aba Consolidado; o servidor também confere. */
+  consolidado?: boolean;
+}) {
   return (
     <nav
       aria-label="Caixa"
       className="flex h-14 shrink-0 items-end px-[var(--page-pad)] pb-3"
     >
       <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-[var(--line)] bg-zinc-100/90 p-1">
-        {ABAS.map((item) => {
+        {ABAS.filter((item) => item.id !== "consolidado" || consolidado).map((item) => {
           const ativa = item.id === aba;
           return (
             <Link

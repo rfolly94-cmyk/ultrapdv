@@ -2,7 +2,8 @@ import { RecursoNaoContratado } from "@/components/plataforma/recurso-nao-contra
 import { CaixaAbas } from "@/components/caixa/caixa-abas";
 import { CaixaWorkspace } from "@/components/caixa/caixa-workspace";
 import { PageShell } from "@/components/layout/page-shell";
-import { carregarPainelCaixa } from "@/lib/caixa/carregar";
+import { carregarHistoricoCaixas, carregarPainelCaixa } from "@/lib/caixa/carregar";
+import { lerFiltrosHistoricoCaixa } from "@/lib/caixa/historico";
 import { podeRevelarEsperadoCaixaCego } from "@/lib/caixa/conferencia";
 import type { AbaCaixa } from "@/lib/caixa/tipos";
 import { exigirPermissaoOuRedirecionar } from "@/lib/permissoes/exigir-permissao";
@@ -23,12 +24,21 @@ type PageProps = {
 export default async function CaixaPage({ searchParams }: PageProps) {
   const params = await searchParams;
   const abaParam = Array.isArray(params.aba) ? params.aba[0] : params.aba;
-  const aba: AbaCaixa = abaParam === "anteriores" ? "anteriores" : "atual";
 
   const sessao = await exigirPermissaoOuRedirecionar({
     modulo: "caixa",
     acao: "acessar",
   });
+  const gestor = temPermissao(sessao.permissoes, "configuracoes", "editar_empresa");
+  // O consolidado é só do administrador; os demais caem no histórico.
+  const aba: AbaCaixa =
+    abaParam === "consolidado"
+      ? gestor
+        ? "consolidado"
+        : "anteriores"
+      : abaParam === "anteriores"
+        ? "anteriores"
+        : "atual";
 
   const plano = await planoPermiteRecursoEmpresa(sessao.empresaId, "caixa");
   if (!plano.permitido) {
@@ -48,20 +58,30 @@ export default async function CaixaPage({ searchParams }: PageProps) {
     );
   }
 
-  const painel = await carregarPainelCaixa(sessao.empresaId, {
-    podeRevelarEsperadoCego: podeRevelarEsperadoCaixaCego(sessao.permissoes),
-    usuarioId: sessao.usuarioId,
-    gestor: temPermissao(sessao.permissoes, "configuracoes", "editar_empresa"),
-    caixaId: typeof params.caixa === "string" ? params.caixa : undefined,
-  });
+  const podeRevelarEsperadoCego = podeRevelarEsperadoCaixaCego(sessao.permissoes);
+  const [painel, historico] = await Promise.all([
+    carregarPainelCaixa(sessao.empresaId, {
+      podeRevelarEsperadoCego,
+      usuarioId: sessao.usuarioId,
+      gestor,
+      caixaId: typeof params.caixa === "string" ? params.caixa : undefined,
+    }),
+    aba === "atual"
+      ? Promise.resolve(null)
+      : carregarHistoricoCaixas(sessao.empresaId, lerFiltrosHistoricoCaixa(params), {
+          usuarioId: sessao.usuarioId,
+          gestor,
+          podeRevelarEsperadoCego,
+        }),
+  ]);
 
   return (
     <PageShell
       title="Caixa"
       description="Controle de abertura, sangria e fechamento."
-      tabs={<CaixaAbas aba={aba} />}
+      tabs={<CaixaAbas aba={aba} consolidado={gestor} />}
     >
-      <CaixaWorkspace aba={aba} painel={painel} />
+      <CaixaWorkspace aba={aba} painel={painel} historico={historico} />
     </PageShell>
   );
 }
