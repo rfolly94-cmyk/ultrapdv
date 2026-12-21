@@ -1,3 +1,5 @@
+import { idsCaixasVisiveis } from "@/lib/caixa/visibilidade-servidor";
+import { temPermissao } from "@/lib/permissoes/tem-permissao";
 import {
   MENSAGEM_PAGAMENTOS_OCULTOS_CEGO,
   inicioOcultoPeloFechamentoCego,
@@ -15,6 +17,31 @@ import { criarCarregadorConsulta } from "./carregar";
 import { executarConsultaDados, type CarregarFonteConsulta } from "./executar";
 import { registrarObservabilidadeConsulta } from "./observabilidade";
 import { validarConsultaDados } from "./validar";
+
+/** Caixas e movimentos: só os que este usuário vê na tela do Caixa. */
+async function carregadorDosCaixasVisiveis(
+  ctx: ContextoFerramentaIa,
+  fontes: Set<string>,
+  carregar: CarregarFonteConsulta
+): Promise<CarregarFonteConsulta> {
+  if (
+    (!fontes.has("caixas") && !fontes.has("caixa_movimentacoes")) ||
+    temPermissao(ctx.permissoes, "configuracoes", "editar_empresa")
+  ) {
+    return carregar;
+  }
+  const visiveis = await idsCaixasVisiveis(ctx.empresaId, ctx.usuarioId);
+  return async (params) => {
+    const linhas = await carregar(params);
+    const coluna =
+      params.fonte.nome === "caixas"
+        ? "id"
+        : params.fonte.nome === "caixa_movimentacoes"
+          ? "caixa_id"
+          : null;
+    return coluna ? linhas.filter((linha) => visiveis.has(String(linha[coluna]))) : linhas;
+  };
+}
 
 /** Pagamentos e recebimentos por forma não incluem o caixa aberto no fechamento cego. */
 async function carregadorSemCaixaCego(
@@ -141,9 +168,13 @@ export async function consultarDadosIa(
     const resultado = await executarConsultaDados({
       consulta: validada.consulta,
       empresaId: ctx.empresaId,
-      carregar: await carregadorSemCaixaCego(ctx, fontes, () => {
-        ocultou = true;
-      }),
+      carregar: await carregadorDosCaixasVisiveis(
+        ctx,
+        fontes,
+        await carregadorSemCaixaCego(ctx, fontes, () => {
+          ocultou = true;
+        })
+      ),
     });
     if (ocultou && resultado.ok) {
       resultado.avisos.push(MENSAGEM_PAGAMENTOS_OCULTOS_CEGO);

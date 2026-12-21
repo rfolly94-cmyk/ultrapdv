@@ -93,7 +93,7 @@ Implementada em 20/12/2026. Não tem migration nem altera permissões, Connector
 - **Resumo do caixa** (gaveta lateral): operador, terminal, abertura e fechamento; vendas em dinheiro, PIX, crédito, débito, outros e fiado; recebimentos de fiado; saldo inicial, suprimentos, sangrias, devoluções, esperado, contado e divergência; conferência por meio; movimentos e a linha do tempo.
 - **Linha do tempo**: abertura, cada fechamento, reaberturas e intervenções do administrador (`caixa_eventos`, tipos `intervencao` e `fechamento_excepcional`), com motivo.
 - **Consolidado** (aba "Consolidado"): só com `configuracoes.editar_empresa`; quem não tem cai no Histórico. Totais do período, soma por terminal e por operador, caixas com divergência.
-- **Visibilidade**: quem não é administrador vê todos os caixas do modo tradicional e só os próprios caixas por terminal (`caixaVisivelParaUsuario`). Vale na tela, na impressão individual e em `carregarResumoCaixa`.
+- **Visibilidade**: ver "Permissões por operador".
 - **Fechamento cego**: caixa aberto com o cego ligado continua sem o esperado e sem os totais por meio para quem não é administrador, na tela e na impressão. Caixa fechado mostra tudo. O consolidado com caixa aberto oculto mostra "—" no total em vez de somar pela metade.
 - **Fiado**: a venda no fiado não entra no livro do caixa e a venda não guarda o caixa. O fiado de cada caixa é calculado pelas vendas finalizadas no período do caixa (no modo por terminal, do operador que abriu o caixa), pelo código gravado no pagamento (`forma_pagamento_codigo = 'FIADO'`). Fica em `lib/caixa/fiado-periodo.ts`, fora do `carregar.ts`: os totais do livro continuam sem ler `vendas_pagamentos`. No modo tradicional o valor é exato; por terminal, se o mesmo operador tiver dois caixas abertos ao mesmo tempo, vai para o aberto há menos tempo.
 - **Impressão**: 58 mm e 80 mm usam um layout próprio, sem a tabela larga de movimentos (`linhasRelatorioCaixaTermica`), com linhas para assinatura do operador e do conferente. A4 mantém o relatório completo. Consolidado em `GET /api/impressao/caixa/consolidado`, com sessão, empresa ativa, `caixa.acessar` e `configuracoes.editar_empresa` antes da consulta. A tela permite escolher o papel.
@@ -101,6 +101,24 @@ Implementada em 20/12/2026. Não tem migration nem altera permissões, Connector
 - **PDV**: selo com o operador logado em qualquer tamanho de tela; com caixa aberto, o número do caixa e, no modo por terminal, o terminal.
 
 Testes: `lib/caixa/historico.test.ts` (filtros, visibilidade, fiado, resumo, divergência, consolidado, linha do tempo, impressão térmica e consolidada, proteções das rotas). Não foi feita verificação visual no navegador nem build de produção.
+
+## Permissões por operador
+
+Revisão de 20/12/2026. Código e migration `20261225100000_caixa_leitura_por_operador.sql` prontos, ainda sem commit e sem aplicar. Publique o código antes de aplicar a migration.
+
+"Administrador" aqui é quem tem `configuracoes.editar_empresa`: perfil administrador, gerente por padrão, ou permissão personalizada.
+
+| | Modo tradicional | Modo independente |
+|---|---|---|
+| Quem não é administrador vê | O caixa compartilhado e os próprios caixas por terminal | Só os caixas que abriu, inclusive os antigos do modo tradicional |
+| Sangria, suprimento, fechar, reabrir | No caixa compartilhado, conforme as permissões do Caixa | Só no próprio caixa e no próprio terminal |
+| Administrador | Vê todos | Vê todos; para operar o de outro, precisa intervir com motivo (30 minutos, em `caixa_eventos`) |
+
+- **Sistema**: `caixaVisivelParaUsuario` (`lib/caixa/historico.ts`) vale no histórico, na lista de anteriores do painel, em `carregarDetalheCaixa` (resumo e impressão) e na consulta do assistente (`lib/caixa/visibilidade-servidor.ts`).
+- **Banco**: a RLS de `caixas`, movimentos, fechamentos, meios, reaberturas e eventos segue a mesma regra. `srv_intervir_caixa` exige administrador, e a intervenção perde o efeito se a permissão for retirada.
+- O aviso de caixa aberto em dia anterior e o fechamento cego procuram caixas com o cliente do servidor, porque precisam considerar os de todos os operadores.
+- O contador tem `caixa.acessar`, mas não é administrador: no modo independente não vê caixas de operadores.
+- Relatórios de vendas e a fila de devoluções pendentes continuam sendo da empresa, conforme as permissões próprias.
 
 ## Validação em produção da Fase 3
 

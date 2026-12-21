@@ -709,7 +709,7 @@ async function carregarIntervencoes(
 /**
  * Histórico filtrado da Fase 4. Quem chama valida sessão, permissão do caixa
  * e empresa; `gestor` é a permissão de administrador já conferida.
- * Sem `gestor`, os caixas por terminal de outros operadores não aparecem.
+ * Sem `gestor`, vale `caixaVisivelParaUsuario`.
  */
 export async function carregarHistoricoCaixas(
   empresaId: string,
@@ -737,6 +737,10 @@ export async function carregarHistoricoCaixas(
   if (filtros.operadorId) {
     consulta = consulta.eq("usuario_abertura_id", filtros.operadorId);
   }
+  if (!opcoes.gestor && configuracao.porTerminal) {
+    // Antes do limite, para os caixas dos outros não ocuparem as vagas.
+    consulta = consulta.eq("usuario_abertura_id", opcoes.usuarioId);
+  }
   const { data: brutas } = await consulta
     .order("aberto_em", { ascending: false })
     .limit(LIMITE_CAIXAS_HISTORICO + 1);
@@ -751,6 +755,7 @@ export async function carregarHistoricoCaixas(
         },
         usuarioId: opcoes.usuarioId,
         gestor: opcoes.gestor,
+        modoIndependente: configuracao.porTerminal,
       })
   );
   const limiteAtingido = visiveis.length > LIMITE_CAIXAS_HISTORICO;
@@ -907,7 +912,19 @@ export async function carregarPainelCaixa(
   });
 
   const anteriores: CaixaResumoAnterior[] = caixas
-    .filter((caixa) => caixa.status !== "aberto")
+    .filter(
+      (caixa) =>
+        caixa.status !== "aberto" &&
+        caixaVisivelParaUsuario({
+          caixa: {
+            por_terminal: caixa.por_terminal,
+            usuario_abertura_id: String(caixa.usuario_abertura_id),
+          },
+          usuarioId,
+          gestor: opcoes?.gestor === true,
+          modoIndependente: configuracao.porTerminal,
+        })
+    )
     .map((linha) => resumoAnterior(linha, base));
 
   const atualSanitizado =
@@ -970,9 +987,14 @@ export async function carregarPainelCaixa(
   };
 }
 
+/** Nulo quando o caixa não existe na empresa ou este usuário não pode vê-lo. */
 export async function carregarDetalheCaixa(input: {
   empresaId: string;
   caixaId: string;
+  /** Da sessão. */
+  usuarioId: string;
+  /** Permissão de administrador conferida por quem chama. */
+  gestor: boolean;
   podeRevelarEsperadoCego?: boolean;
 }) {
   const supabase = createAdminClient();
@@ -987,6 +1009,21 @@ export async function carregarDetalheCaixa(input: {
     .maybeSingle();
 
   if (error || !linha || String((linha as LinhaCaixa).empresa_id) !== empresaId) {
+    return null;
+  }
+
+  const configuracao = await carregarConfiguracaoCaixaEmpresa(supabase, empresaId);
+  if (
+    !caixaVisivelParaUsuario({
+      caixa: {
+        por_terminal: (linha as LinhaCaixa).por_terminal,
+        usuario_abertura_id: String((linha as LinhaCaixa).usuario_abertura_id),
+      },
+      usuarioId: input.usuarioId,
+      gestor: input.gestor,
+      modoIndependente: configuracao.porTerminal,
+    })
+  ) {
     return null;
   }
 
@@ -1027,9 +1064,9 @@ export async function carregarDetalheCaixa(input: {
     ...evento,
     usuario_nome: nomes.get(evento.usuario_id) ?? null,
   }));
-  const [fechamentoCego, fiadoPorCaixa, intervencoesPorCaixa, terminais] =
+  const fechamentoCego = configuracao.fechamentoCego;
+  const [fiadoPorCaixa, intervencoesPorCaixa, terminais] =
     await Promise.all([
-      carregarFechamentoCego(supabase, empresaId),
       carregarFiadoPorCaixa(supabase, empresaId, [linha as LinhaCaixa]),
       carregarIntervencoes(supabase, empresaId, [caixaId]),
       (linha as LinhaCaixa).terminal_id

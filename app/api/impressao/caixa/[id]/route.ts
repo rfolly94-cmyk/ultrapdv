@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { exigirOperacaoCaixa } from "@/lib/caixa/acesso-operacao";
 import { carregarDetalheCaixa } from "@/lib/caixa/carregar";
 import { podeRevelarEsperadoCaixaCego } from "@/lib/caixa/conferencia";
-import { caixaVisivelParaUsuario } from "@/lib/caixa/historico";
 import {
   linhasRelatorioCaixaPdf,
   linhasRelatorioCaixaTermica,
@@ -81,22 +80,14 @@ export async function GET(request: Request, context: RouteContext) {
     carregarDetalheCaixa({
       empresaId,
       caixaId: id,
+      usuarioId: String(usuarioId),
+      gestor,
       podeRevelarEsperadoCego,
     }),
     carregarEmpresaRelatorioCaixa({ supabase, empresaId }),
   ]);
 
   if (!caixa || caixa.empresa_id !== empresaId || !empresa) {
-    return jsonErro("Caixa não encontrado.", 404);
-  }
-  // Caixa por terminal de outro operador: só o administrador vê (Fase 4).
-  if (
-    !caixaVisivelParaUsuario({
-      caixa: { por_terminal: caixa.por_terminal, usuario_abertura_id: caixa.usuario_abertura_id },
-      usuarioId: String(usuarioId),
-      gestor,
-    })
-  ) {
     return jsonErro("Caixa não encontrado.", 404);
   }
 

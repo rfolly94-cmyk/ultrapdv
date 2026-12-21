@@ -179,15 +179,19 @@ export function periodoRapidoHistoricoCaixa(
 // ---------------------------------------------------------------------------
 
 /**
- * Quem não é administrador vê os caixas do modo tradicional (compartilhados) e
- * só os próprios caixas por terminal. Não muda permissão: muda o que aparece.
+ * Quem não é administrador: no modo independente, só os caixas que abriu, até os
+ * antigos do modo tradicional; no tradicional, o caixa compartilhado da empresa e
+ * os próprios caixas por terminal. Mesma regra de `caixa_visivel_para_usuario`
+ * no banco.
  */
 export function caixaVisivelParaUsuario(input: {
   caixa: { por_terminal?: boolean | null; usuario_abertura_id: string };
   usuarioId: string;
   gestor: boolean;
+  /** Opção "um caixa por terminal" da empresa, ligada agora. */
+  modoIndependente: boolean;
 }) {
-  if (input.gestor || input.caixa.por_terminal !== true) {
+  if (input.gestor || (!input.modoIndependente && input.caixa.por_terminal !== true)) {
     return true;
   }
   return Boolean(input.usuarioId) && input.caixa.usuario_abertura_id === input.usuarioId;

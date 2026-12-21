@@ -38,6 +38,7 @@ function banco(input: { cego?: boolean; aberto?: boolean; erro?: boolean }) {
 const inicio = (perfil: string, estado: Parameters<typeof banco>[0]) =>
   inicioOcultoPeloFechamentoCego({
     supabase: banco(estado),
+    leitorCaixas: banco(estado),
     empresaId: "empresa",
     permissoes: presetDoPerfil(perfil),
   });

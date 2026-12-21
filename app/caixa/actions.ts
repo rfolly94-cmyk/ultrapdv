@@ -13,7 +13,6 @@ import {
   podeRevelarEsperadoCaixaCego,
 } from "@/lib/caixa/conferencia";
 import { carregarDetalheCaixa, carregarFechamentoCego } from "@/lib/caixa/carregar";
-import { caixaVisivelParaUsuario } from "@/lib/caixa/historico";
 import { recusarSessaoCaixaSeControleDesativado } from "@/lib/caixa/controle-servidor";
 import {
   validarMotivoIntervencao,
@@ -544,19 +543,11 @@ export async function carregarResumoCaixa(caixaId: string) {
     const detalhe = await carregarDetalheCaixa({
       empresaId,
       caixaId,
+      usuarioId,
+      gestor,
       podeRevelarEsperadoCego,
     });
-    if (
-      !detalhe ||
-      !caixaVisivelParaUsuario({
-        caixa: {
-          por_terminal: detalhe.por_terminal,
-          usuario_abertura_id: detalhe.usuario_abertura_id,
-        },
-        usuarioId,
-        gestor,
-      })
-    ) {
+    if (!detalhe) {
       return { ok: false as const, erro: "Caixa não encontrado." };
     }
 

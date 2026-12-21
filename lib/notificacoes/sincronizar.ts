@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { chaveDiaSaoPaulo } from "@/lib/dashboard/periodo";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 import { avaliarCaixaNotificacoes } from "./avaliar-caixa";
 import { avaliarEstoqueNotificacoes } from "./avaliar-estoque";
@@ -172,8 +173,9 @@ async function coletarCandidatos(params: {
           .eq("empresa_id", empresaId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    // O aviso é da empresa: não pode sumir porque quem sincronizou não vê o caixa.
     precisaCaixa
-      ? supabase
+      ? createAdminClient()
           .from("caixas")
           .select("id, status, aberto_em")
           .eq("empresa_id", empresaId)

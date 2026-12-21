@@ -221,16 +221,61 @@ test("filtros: terminal, operador e situação válidos são mantidos e vão par
 // Visibilidade
 // ---------------------------------------------------------------------------
 
-test("visibilidade: administrador vê todos; operador vê os próprios caixas por terminal", () => {
+test("visibilidade: administrador vê todos; operador vê o que é dele, conforme o modo", () => {
   const deLucas = { por_terminal: true, usuario_abertura_id: U_LUCAS };
   const deRafael = { por_terminal: true, usuario_abertura_id: U_RAFAEL };
   const tradicional = { por_terminal: false, usuario_abertura_id: U_RAFAEL };
-  assert.equal(caixaVisivelParaUsuario({ caixa: deLucas, usuarioId: U_RAFAEL, gestor: true }), true);
-  assert.equal(caixaVisivelParaUsuario({ caixa: deLucas, usuarioId: U_LUCAS, gestor: false }), true);
-  assert.equal(caixaVisivelParaUsuario({ caixa: deRafael, usuarioId: U_LUCAS, gestor: false }), false);
-  assert.equal(caixaVisivelParaUsuario({ caixa: deRafael, usuarioId: "", gestor: false }), false);
+  const ve = (
+    caixa: typeof deLucas,
+    usuarioId: string,
+    modoIndependente: boolean,
+    gestor = false
+  ) => caixaVisivelParaUsuario({ caixa, usuarioId, gestor, modoIndependente });
+
+  for (const modo of [true, false]) {
+    for (const caixa of [deLucas, deRafael, tradicional]) {
+      assert.equal(ve(caixa, "outro-gestor", modo, true), true);
+    }
+    assert.equal(ve(deLucas, U_LUCAS, modo), true);
+    assert.equal(ve(deRafael, U_LUCAS, modo), false);
+    assert.equal(ve(deRafael, "", modo), false);
+  }
   // Modo tradicional: o caixa é da empresa, todos continuam vendo.
-  assert.equal(caixaVisivelParaUsuario({ caixa: tradicional, usuarioId: U_LUCAS, gestor: false }), true);
+  assert.equal(ve(tradicional, U_LUCAS, false), true);
+  // Modo independente: nem o caixa tradicional antigo de outra pessoa aparece.
+  assert.equal(ve(tradicional, U_LUCAS, true), false);
+  assert.equal(ve(tradicional, U_RAFAEL, true), true);
+});
+
+test("visibilidade: tela, resumo, impressão e assistente usam a mesma regra no servidor", () => {
+  const carregar = fonte("lib/caixa/carregar.ts").replace(/\r\n/g, "\n");
+  const painel = carregar.slice(
+    carregar.indexOf("export async function carregarPainelCaixa"),
+    carregar.indexOf("export async function carregarDetalheCaixa")
+  );
+  const detalhe = carregar.slice(carregar.indexOf("export async function carregarDetalheCaixa"));
+  // A lista enviada ao navegador já sai filtrada, não só escondida na tela.
+  assert.match(painel, /const anteriores:[\s\S]*?caixaVisivelParaUsuario\([\s\S]*?resumoAnterior/);
+  assert.ok(
+    detalhe.indexOf("caixaVisivelParaUsuario(") > 0 &&
+      detalhe.indexOf("caixaVisivelParaUsuario(") < detalhe.indexOf('.from("caixa_movimentacoes")'),
+    "a visibilidade vem antes de ler o livro"
+  );
+  assert.match(detalhe, /usuarioId: string;/);
+  assert.match(detalhe, /gestor: boolean;/);
+  const ia = fonte("lib/ia/consulta/consultar.ts");
+  assert.match(ia, /idsCaixasVisiveis\(ctx\.empresaId, ctx\.usuarioId\)/);
+  assert.match(fonte("lib/caixa/visibilidade-servidor.ts"), /\.eq\("empresa_id", empresaId\)/);
+});
+
+test("banco: leitura por operador e intervenção só de administrador", () => {
+  const sql = fonte("supabase/migrations/20261225100000_caixa_leitura_por_operador.sql");
+  for (const politica of ["caixas", "caixa_reaberturas", "caixa_eventos"]) {
+    assert.match(sql, new RegExp("ALTER POLICY usuario_visualiza_" + politica + " ON"));
+  }
+  assert.match(sql, /srv_intervir_caixa[\s\S]*IF NOT public\.caixa_gestor_interno\(v_empresa\)/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.caixa_gestor_interno\(uuid\) FROM PUBLIC, anon, authenticated/);
+  assert.doesNotMatch(sql, /\b(UPDATE|DELETE FROM|TRUNCATE) public\./);
 });
 
 // ---------------------------------------------------------------------------
@@ -558,11 +603,11 @@ test("rota do consolidado: sessão, empresa ativa, permissão do caixa e de admi
 
 test("rota individual: caixa por terminal de outro operador não é impresso por quem não é administrador", () => {
   const rota = fonte("app/api/impressao/caixa/[id]/route.ts");
-  assert.match(rota, /caixaVisivelParaUsuario\(/);
+  assert.match(rota, /carregarDetalheCaixa\(\{[\s\S]*?usuarioId: String\(usuarioId\),\s*gestor,/);
   assert.match(rota, /linhasRelatorioCaixaTermica/);
   assert.match(rota, /papel === "a4"/);
   const actions = fonte("app/caixa/actions.ts");
-  assert.match(actions, /carregarResumoCaixa[\s\S]*caixaVisivelParaUsuario\(/);
+  assert.match(actions, /carregarResumoCaixa[\s\S]*carregarDetalheCaixa\(\{[\s\S]*?usuarioId,\s*gestor,/);
 });
 
 test("carregamento do histórico: filtra pela empresa em toda consulta e aplica a visibilidade", () => {
