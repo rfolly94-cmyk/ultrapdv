@@ -139,7 +139,11 @@ test("11. frontend bloqueia", () => {
   const shell = fonte("components/pdv/pdv-shell.tsx");
   assert.match(shell, /avaliarPagamentosPdv/);
   assert.match(shell, /pagamentoExcedente/);
-  assert.match(shell, /disabled=\{isPending \|\| totalCentavos <= 0 \|\| avaliacaoPagamentos.bloqueado\}/);
+  assert.match(shell, /disabled=\{isPending \|\| Boolean\(capturaTef\) \|\| totalCentavos <= 0 \|\| avaliacaoPagamentos\.bloqueado\}/);
+  // O atalho de teclado e a própria conclusão repetem o bloqueio do botão.
+  assert.match(shell, /podeConcluir:[\s\S]{0,160}!avaliacaoPagamentos\.bloqueado/);
+  assert.match(shell, /const pagamentoExcedente = avaliacaoPagamentos\.bloqueado/);
+  assert.match(shell, /if \(informados \? totalConferencia > totalCentavos : pagamentoExcedente\) \{/);
 });
 
 test("12. chamada direta ao servidor também bloqueia", () => {

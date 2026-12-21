@@ -14,6 +14,20 @@ Nenhum teste físico deste documento foi executado. Preencha a coluna "Resultado
 6. Produto de teste de R$ 10,00 com estoque 100 e um cliente com limite de fiado.
 7. Anote o último número de venda e rode `sql/fase5_auditoria_piloto.sql` (só leitura). Todas as linhas de verificação devem dar 0.
 
+### Situação conferida em 21/12/2026 (só leitura)
+
+| Item | Situação |
+|---|---|
+| Caixas abertos | Nenhum |
+| Terminais 1 e 3 | Ativos e pareados com TPM |
+| Terminal 2 | Pendente, sem Connector; não atrapalha |
+| Ambiente fiscal | Homologação, com NFC-e automática ligada: cada venda do roteiro emite uma NFC-e **de teste** |
+| "Um caixa por terminal" | Ligada; fechamento cego desligado |
+| Produto | "TESTE FASE 1 CAIXA", R$ 10,00, estoque 100 |
+| Rafael | Administrador |
+| Lucas | Vende, usa fiado, abre, movimenta e fecha. **Não cancela** venda nem recebe fiado: o roteiro já considera isso |
+| Último número de venda | 177 |
+
 ## 2. Roteiro físico (Terminais 1 e 3)
 
 Pare se um resultado for diferente e anote passo, hora, terminal e número da venda. "Juntos" quer dizer clicar ao mesmo tempo nos dois computadores.
@@ -27,7 +41,7 @@ Pare se um resultado for diferente e anote passo, hora, terminal e número da ve
 | 5 | Rafael vende com dinheiro + cartão; Lucas vende fiado | Só a parte em dinheiro entra no T1; o fiado não entra no T3 | |
 | 6 | Juntos: suprimento de R$ 20 no T1 e sangria de R$ 10 no T3, com clique duplo | Um movimento em cada | |
 | 7 | Rafael recebe R$ 5 do fiado vendido por Lucas | Entra no T1, de quem recebeu | |
-| 8 | Lucas cancela uma venda em dinheiro dele e registra a devolução | Saída no T3; estoque volta | |
+| 8 | Lucas tenta cancelar uma venda em dinheiro dele; depois Rafael a cancela no T1 e devolve o dinheiro | Lucas é recusado. A saída fica no T1, de quem devolveu; estoque volta | |
 | 9 | Rafael abre o caixa do Lucas pelo histórico | Vê e imprime; não movimenta | |
 | 10 | Rafael tenta desativar Lucas e redefinir a senha dele | Recusado, dizendo o número do caixa e o terminal | |
 | 11 | Desligue a internet do T3 no meio de uma venda, ligue e clique de novo | Uma só venda | |
@@ -45,10 +59,10 @@ Pare se um resultado for diferente e anote passo, hora, terminal e número da ve
 
 ### Limites encontrados
 
-- **O TEF não funciona pelo site publicado.** Quem chama o Connector é o servidor, em `127.0.0.1`, e na Vercel esse endereço não é o caixa (`docs/tef-comunicacao-vercel-connector.md`). Só funciona com o UltraPDV rodando no próprio computador do PinPad. Abrir de um segundo computador o UltraPDV que roda no primeiro cobraria no PinPad **errado**. Impede o TEF comercial em vários caixas até a mudança de `docs/plano-tef-nuvem.md`.
+- **O TEF não funciona pelo site publicado.** Quem chama o Connector é o servidor, em `127.0.0.1`, e na Vercel esse endereço não é o caixa (`docs/tef-comunicacao-vercel-connector.md`; solução proposta em `docs/arquitetura-tef-nuvem.md`). Só funciona com o UltraPDV rodando no próprio computador do PinPad. Abrir de um segundo computador o UltraPDV que roda no primeiro cobraria no PinPad **errado**. Impede o TEF comercial em vários caixas até a mudança de `docs/plano-tef-nuvem.md`.
 - **O ponto de homologação é um só por empresa** (`tef_configuracoes.ponto_homologacao`) e é enviado sozinho na instalação (`app/api/pdv/tef/motor/route.ts`). O segundo computador receberia o ponto do primeiro. Antes de instalar o segundo, troque o ponto na configuração pelo código próprio dele. O motor só usa esse código na instalação. Em produção o ponto é digitado em cada computador.
 - Cancelar ou recuperar pelo histórico depende do journal do computador que cobrou. Faça no mesmo terminal da venda.
-- A prova do terminal lê os journals em outro processo. Se coincidir com a gravação de uma cobrança, o Windows pode recusar a gravação: a operação fica para recuperação e bloqueia nova cobrança **naquele** computador. Não foi observado em venda; o mesmo tipo de falha apareceu em teste automático com a máquina sobrecarregada (gravação da identidade do terminal). A correção é repetir a gravação por alguns instantes, com versão nova do Connector e nova validação da homologação.
+- A prova do terminal lê os journals em outro processo. Se coincidir com a gravação de uma cobrança, o Windows pode recusar a gravação: a operação fica para recuperação e bloqueia nova cobrança **naquele** computador. Não foi observado em venda; o mesmo tipo de falha apareceu em teste automático com a máquina sobrecarregada (gravação da identidade do terminal). Causa e correção em `docs/arquitetura-tef-nuvem.md`, seção 8.
 
 ### O que a documentação da PayGo diz
 
@@ -163,7 +177,21 @@ Nada foi alterado. Riscos conhecidos:
 - Depois da redefinição de senha, o aplicativo daquele usuário perde o acesso e precisa entrar de novo. A mensagem que ele mostra não foi testada.
 - Dependência para liberar: definir a qual caixa pertence o dinheiro recebido no aplicativo.
 
-## 10. Critérios para liberação comercial
+## 10. Testes web reprovados
+
+> Atualização de 21/12/2026: os 19 foram atualizados e passam (2.713 de 2.713), na árvore de trabalho. O TEF pelo site e o ponto por terminal foram implementados localmente; o roteiro com dois PinPads passa a ser o de `docs/tef-nuvem-implantacao.md`.
+
+São 19, os mesmos de antes da Fase 5. Cada um foi comparado com o código em 21/12/2026: **nenhum mostra defeito no sistema**. Todos procuram um texto que mudou de lugar.
+
+| Grupo | Quantidade | Motivo |
+|---|---|---|
+| PDV, recibo e NFC-e | 9 | A venda, a impressão e a emissão foram para outros arquivos. As ordens importantes foram conferidas: valores e estoque antes da cobrança, e reserva da tentativa antes da Geranet nas 8 rotas de emissão |
+| TEF antigo | 9 | Procuram telas e rotas que hoje respondem 410 de propósito, ou o texto anterior de um rótulo |
+| Versão do Connector | 1 | Espera 1.3.19; a atual é 1.3.65 |
+
+O problema real é outro: um teste para na primeira conferência que falha, e as seguintes **deixam de rodar**. Convém atualizar os do PDV e aposentar os do TEF antigo, um a um.
+
+## 11. Critérios para liberação comercial
 
 Todos precisam estar comprovados. Um só pendente impede a liberação.
 

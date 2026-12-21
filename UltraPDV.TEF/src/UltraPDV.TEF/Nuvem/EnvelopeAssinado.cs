@@ -20,7 +20,7 @@ public sealed record EnvelopeAssinado(
 {
     public const string Autorizacao = "autorizacao";
     public const string Resultado = "resultado";
-    public const string Pareamento = "pareamento";
+    public const string Execucao = "execucao";
     public const string Situacao = "situacao";
     public const string Prova = "prova";
 

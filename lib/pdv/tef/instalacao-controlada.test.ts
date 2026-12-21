@@ -200,7 +200,9 @@ test("o assistente só chama instalar após a decisão e não executa manutenç�
   assert.match(producao, /acao: "instalar"/);
   assert.match(producao, /confirmacao: true/);
   assert.doesNotMatch(ui, /localStorage|sessionStorage|PW_iInit|PWOPER_MAINTENANCE|Servidor novo/);
-  assert.match(preparar, /procedimentoOficialConfirmado: false/);
+  const corpo = preparar.slice(0, preparar.search(/\n\}\r?\n/));
+  assert.match(corpo, /throw new ErroTef\([^)]*desativada[\s\S]*, 410\)/);
+  assert.doesNotMatch(corpo, /procedimentoOficialConfirmado: true/);
   assert.doesNotMatch(preparar, /input\.empresaId|credencial:/);
   assert.match(preparar, /credencialInformada/);
   assert.doesNotMatch(politica, /PWOPER_MAINTENANCE\s*\(/);

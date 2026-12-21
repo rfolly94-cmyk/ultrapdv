@@ -4,11 +4,11 @@ import { ConfiguracoesModuleTabs } from "@/components/configuracoes/configuracoe
 import { PageShell } from "@/components/layout/page-shell";
 import { RecursoNaoContratado } from "@/components/plataforma/recurso-nao-contratado";
 import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
-import { TefCaixasPareados } from "@/components/pdv/tef-caixas-pareados";
 import { TefConfiguracaoEmpresa } from "@/components/pdv/tef-configuracao-empresa";
 import { TefHistoricoCancelamentos } from "@/components/pdv/tef-historico-cancelamentos";
 import { TefMenuAdministrativo } from "@/components/pdv/tef-menu-administrativo";
 import { TefMotorCsharpPainel } from "@/components/pdv/tef-motor-csharp";
+import { TefNuvemConfiguracao } from "@/components/pdv/tef-nuvem-configuracao";
 import { formatarCnpj } from "@/lib/pdv/tef/assistente-instalacao";
 import { carregarConfiguracaoMotor, identidadeEmpresaSessao } from "@/lib/pdv/tef/politica-empresa-servidor";
 import { planoPermiteRecursoEmpresa } from "@/lib/plataforma/entitlements/exigir-recurso";
@@ -117,7 +117,7 @@ export default async function ConfiguracaoTefPage() {
                 credenciamentoInicial={motor.credenciamentoComprovado}
               />
             ) : null}
-            {plano.permitido ? <TefCaixasPareados administrador={sessao.perfil.trim().toLowerCase() === "administrador"} /> : null}
+            {plano.permitido && sessao.perfil.trim().toLowerCase() === "administrador" ? <TefNuvemConfiguracao /> : null}
             {plano.permitido && motor.ambiente !== "producao" ? <TefMotorCsharpPainel /> : null}
             {plano.permitido ? <TefMenuAdministrativo homologacao={motor.ambiente !== "producao"} /> : null}
             <TefHistoricoCancelamentos />

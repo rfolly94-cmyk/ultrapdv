@@ -128,11 +128,14 @@ export function portaPinpad(resultado?: DiagnosticoPinpad | null) {
   if (!resultado) {
     return "";
   }
-  const usada =
-    typeof resultado.portaUtilizada === "number" && resultado.portaUtilizada > 0
-      ? `porta ${resultado.portaUtilizada}`
-      : "";
-  const configurada = resultado.portaConfiguradaDescricao || "";
+  // 0 é a busca automática e 255 é "nenhuma porta": nenhum dos dois é um número de porta.
+  const com = (porta?: number | null) => (typeof porta === "number" && porta > 0 && porta < 255 ? `COM${porta}` : "");
+  const automatica = resultado.portaConfigurada === 0 || /^busca autom[aá]tica$/i.test(resultado.portaConfiguradaDescricao ?? "");
+  const usada = com(resultado.portaUtilizada);
+  const configurada = automatica ? "Automática" : com(resultado.portaConfigurada) || resultado.portaConfiguradaDescricao || "";
+  if (usada === configurada) {
+    return usada;
+  }
   if (usada && configurada) {
     return `${configurada} · utilizada ${usada}`;
   }

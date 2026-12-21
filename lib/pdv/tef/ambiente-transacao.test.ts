@@ -348,13 +348,13 @@ test("o servidor exige a evidência assinada e a migration só sinaliza as NFC-e
   assert.match(resultado, /verificarAmbienteTef/);
   assert.match(resultado, /decidirPorEvidencia/);
   assert.match(resultado, /origem/);
-  const cliente = readFileSync(join(raiz, "lib/pdv/tef/fluxo-cliente.ts"), "utf8");
-  const trecho = cliente.slice(
-    cliente.indexOf("provaAmbiente"),
-    cliente.indexOf("if (!registro.ok || registro.status !== \"autorizada\")")
-  );
-  assert.match(trecho, /reconciliacao/);
-  assert.match(trecho, /proibirDesfazimento/);
+  // O fluxo antigo do navegador não cobra mais. No atual, só a evidência assinada muda o estado e nada é desfeito pela tela.
+  assert.match(readFileSync(join(raiz, "app/api/pdv/tef/iniciar/route.ts"), "utf8"), /status: 410/);
+  const nuvem = readFileSync(join(raiz, "lib/pdv/tef/nuvem/servidor.ts"), "utf8");
+  const registro = nuvem.slice(nuvem.indexOf("export async function registrarResultado"), nuvem.indexOf("export async function concluirOrdem"));
+  assert.ok(registro.indexOf("conferirResultado(") >= 0 && registro.indexOf("conferirResultado(") < registro.indexOf("tef_motor_registrar_resultado"));
+  assert.match(registro, /estadoComprovado/);
+  assert.doesNotMatch(readFileSync(join(raiz, "lib/pdv/tef/nuvem/navegador.ts"), "utf8"), /desfazer/);
   const emissao = readFileSync(
     join(raiz, "app/api/fiscal/geranet/nfce-emitir-venda/route.ts"),
     "utf8"

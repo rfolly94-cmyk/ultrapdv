@@ -583,8 +583,9 @@ test("impressão de teste, venda e reimpressão passam pelo mesmo PDF com logo i
     /gerarPdfReciboEmpresa/
   );
   assert.match(fonte("lib/impressao/gerar-pdf-recibo.ts"), /logoResolvidaParaPdf/);
+  assert.match(fonte("components/pdv/pdv-shell.tsx"), /executarDestinoImpressao/);
   assert.match(
-    fonte("components/pdv/pdv-shell.tsx"),
+    fonte("lib/impressao/executar-cliente.ts"),
     /\/api\/impressao\/recibo\//
   );
   assert.match(

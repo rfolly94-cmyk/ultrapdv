@@ -19,7 +19,8 @@ test("a inicialização explícita envia somente a ação inicializar", () => {
     new URL("../../../app/api/pdv/tef/biblioteca/inicializar/route.ts", import.meta.url),
     "utf8"
   );
-  assert.match(rota, /prepararInicializacaoBiblioteca/);
+  assert.match(rota, /TEF_DESATIVADO/);
+  assert.match(rota, /status: 410/);
   assert.doesNotMatch(rota, /instalar|pagar|PWOPER_/);
 });
 

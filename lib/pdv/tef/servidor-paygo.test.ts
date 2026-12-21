@@ -238,7 +238,11 @@ test("migration separa os servidores e o fluxo habilitado não inventa endereço
   assert.match(sql, /tef_pareamentos/);
   assert.doesNotMatch(sql, /117473|pos-transac-sb|42741754000142|password|senha_paygo/i);
   assert.doesNotMatch(modulo, /117473|pos-transac-sb|fetch\(|http\.request|net\.connect/);
-  assert.doesNotMatch(conector, /fetch\(|http\.request|net\.connect/);
+  assert.doesNotMatch(conector, /http\.request|net\.connect/);
+  // O único pedido que o Connector faz é a si mesmo, para recuperar operação interrompida ao ligar.
+  const pedidos = conector.match(/fetch\([^\n]*/g) ?? [];
+  assert.equal(pedidos.length, 1);
+  assert.match(pedidos[0], /^fetch\(`http:\/\/127\.0\.0\.1:\$\{estado\.porta\}\/tef\/csharp`/);
   assert.match(ui, /Confirmo o servidor PayGoWeb atribuído a este estabelecimento/);
   assert.match(ui, /Somente um administrador pode confirmar o servidor PayGoWeb/);
   assert.doesNotMatch(ui, /Servidor novo/);
@@ -246,13 +250,16 @@ test("migration separa os servidores e o fluxo habilitado não inventa endereço
   const autorizar = persistencia.slice(persistencia.indexOf("export async function autorizarPareamentoTef"));
   const fimAutorizar = autorizar.indexOf("export async function concluirPareamentoTef");
   const corpoAutorizar = autorizar.slice(0, fimAutorizar);
-  assert.match(corpoAutorizar, /credencialPayGoDoAmbiente/);
+  // Pareamento e rascunho antigos foram desligados: recusam antes de ler ou gravar qualquer credencial.
+  const desligada = /throw new ErroTef\("A operação TEF foi desativada[^"]*", 410\)/;
+  assert.match(corpoAutorizar, desligada);
+  assert.doesNotMatch(corpoAutorizar, /admin\(\)|\.from\(/);
   assert.doesNotMatch(corpoAutorizar, /from\("empresas"\)/);
   assert.doesNotMatch(corpoAutorizar, /servidor_homologacao \|\| [\s\S]{0,80}servidor_producao/);
   const salvar = sessao.slice(sessao.indexOf("export async function salvarRascunhoAssistenteSessao"));
-  const decide = salvar.indexOf("decidirGravacaoServidor");
-  const confirma = salvar.indexOf("confirmarServidorPersistido");
-  assert.ok(decide >= 0 && confirma > decide);
+  const corpoSalvar = salvar.slice(0, salvar.search(/\n\}\r?\n/));
+  assert.match(corpoSalvar, desligada);
+  assert.doesNotMatch(corpoSalvar, /createAdminClient|\.from\(|etapa: "validacao"/);
   assert.doesNotMatch(salvar, /etapa: "validacao"/);
   const gravar = persistencia.slice(persistencia.indexOf("export async function gravarServidoresPayGoEmpresa"));
   const ramo = gravar.slice(gravar.indexOf("habilitado === true"), gravar.indexOf("if (!atual.data)"));

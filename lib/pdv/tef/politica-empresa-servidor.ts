@@ -59,7 +59,7 @@ export async function carregarConfiguracaoMotor(empresaId: string): Promise<Conf
     const admin = createAdminClient();
     const consulta = await admin
       .from("tef_motor_empresas")
-      .select("habilitado, ambiente, producao_autorizada, credenciamento_comprovado, provedor, referencia_credenciamento, situacao_validacao, comprovado_em, servidor_comercial, servidor_comercial_validado")
+      .select("habilitado, ambiente, producao_autorizada, credenciamento_comprovado, provedor, referencia_credenciamento, situacao_validacao, comprovado_em, servidor_comercial, servidor_comercial_validado, transporte")
       .eq("empresa_id", empresaId)
       .maybeSingle();
     const credenciamento = consulta.error
@@ -96,6 +96,7 @@ export async function carregarConfiguracaoMotor(empresaId: string): Promise<Conf
         "servidor_comercial_validado" in data &&
         data.servidor_comercial_validado === true &&
         classificarServidorComercial("servidor_comercial" in data ? data.servidor_comercial : "").ok,
+      transporte: "transporte" in data && data.transporte === "navegador" ? "navegador" : "local",
     };
   } catch {
     return VAZIA;
@@ -116,7 +117,22 @@ export async function salvarConfiguracaoMotor(input: {
   }
   const ambiente: AmbienteTefEmpresa = input.ambiente === "producao" ? "producao" : "homologacao";
   const atual = await carregarConfiguracaoMotor(sessao.empresaId);
-  if (atual.ambiente !== ambiente) {
+  if (atual.ambiente !== ambiente && atual.transporte === "navegador") {
+    // Pela nuvem, as cobranças de todos os terminais estão no banco. Vale para a empresa inteira.
+    const { count, error } = await createAdminClient()
+      .from("tef_motor_operacoes")
+      .select("id", { count: "exact", head: true })
+      .eq("empresa_id", sessao.empresaId)
+      .in("status", ["autorizada", "desconhecida", "confirmada"])
+      .is("cancelada_em", null)
+      .is("resolvida_em", null);
+    if (error || count === null) {
+      return { ok: false as const, erro: "Não foi possível conferir os pagamentos em aberto. A configuração não foi alterada." };
+    }
+    if (count > 0) {
+      return { ok: false as const, erro: "Há pagamento na maquininha sem conclusão ou sem venda. Resolva em Pagamentos da maquininha antes de trocar o ambiente." };
+    }
+  } else if (atual.ambiente !== ambiente) {
     const origem = origemLocalDoConector(String(input.origem ?? ""));
     if (!origem) {
       return {

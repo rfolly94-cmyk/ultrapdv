@@ -4,16 +4,10 @@ import { useRef, useState } from "react";
 import { descobrirUltraPdvConector } from "@/lib/impressao/descobrir";
 import { chaveDaOperacao } from "@/lib/pdv/tef/encaminhamento-configuracao";
 import { instalacaoAceita, type RespostaMotorCsharp } from "@/lib/pdv/tef/motor-csharp";
+import { executarMotorProducao } from "@/lib/pdv/tef/nuvem/navegador";
 import { decidirConfiguracaoProducao, decidirInstalacaoProducao } from "@/lib/pdv/tef/politica-empresa";
 
-async function chamarProducao(corpo: Record<string, unknown>) {
-  const resposta = await fetch("/api/pdv/tef/motor/producao", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(corpo),
-  });
-  return (await resposta.json().catch(() => null)) as RespostaMotorCsharp | null;
-}
+const chamarProducao = executarMotorProducao;
 
 export function TefInstalacaoProducao(props: {
   administrador: boolean;
@@ -122,7 +116,7 @@ export function TefInstalacaoProducao(props: {
       const resposta = await chamarProducao({
         origem: endereco,
         comando: "responder",
-        operacao: operacao.current,
+        operacao: operacao.current ?? undefined,
         chave: chave.current,
         sessao: etapa?.sessao,
         valor,

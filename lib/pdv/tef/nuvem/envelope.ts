@@ -5,7 +5,7 @@ import { createPublicKey, sign, verify, type KeyObject } from "node:crypto";
  * A assinatura cobre os bytes exatos do corpo recebido; nenhum lado precisa reordenar o JSON.
  * Manter igual a UltraPDV.TEF/src/UltraPDV.TEF/Nuvem/EnvelopeAssinado.cs.
  */
-export type TipoEnvelope = "autorizacao" | "resultado" | "pareamento" | "situacao" | "prova";
+export type TipoEnvelope = "autorizacao" | "resultado" | "execucao" | "situacao" | "prova";
 
 export type EnvelopeAssinado = {
   versao: 1;

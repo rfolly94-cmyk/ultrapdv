@@ -2,7 +2,9 @@
   "descricao": "Vetores comuns ao TypeScript e ao C#. Chaves de teste descartáveis: só as públicas foram guardadas.",
   "chaves": {
     "servidor": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1tP1Bqz8TqXZZ7xTaxk60G0NtPfeyLAupXMj7vfbcvRfSz40XXkUUiuqdB0189Namm0EiZj4EuYmT0jd/xVMfw==",
-    "terminal": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ+w9G5c5Y+Bg06LB1qJUu/UO/lqoUdqKSpgm1Pw2Xs+Dv3w4qqPlu/L3Ty2cfV9sYAaq7H9cwREaYs/mgSK6jA=="
+    "terminal": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ+w9G5c5Y+Bg06LB1qJUu/UO/lqoUdqKSpgm1Pw2Xs+Dv3w4qqPlu/L3Ty2cfV9sYAaq7H9cwREaYs/mgSK6jA==",
+    "servidorAtual": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcnpu5SUo14VjijFdIpTrNFldUq6949AGGhxurBPdrfKnjTy4nO7N6S3yktpw5DB4I78tm4kNCNOF85J6B4Aw0w==",
+    "terminalAtual": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKZ9Lwh6KdlzBDiLoINXAn49UTCPWsp+vzYfx8+KOj7SgkGQhL6B5pSwOu+3F9yw2cawT1/Lkzubliiv4P2Hs1g=="
   },
   "casos": [
     {
@@ -130,6 +132,34 @@
         "assinatura": "o4Vbuqn3SQWid8oPCqILyo4wfEi6Pj5bjPcrrKQHJ4HwHvFTir5aCVDqz5OwYtPmRFsH65u4DmfKDKRXe7dw"
       },
       "texto": null
+    },
+    {
+      "nome": "autorização no formato atual",
+      "chave": "servidorAtual",
+      "tipo": "autorizacao",
+      "motivo": "",
+      "envelope": {
+        "versao": 1,
+        "tipo": "autorizacao",
+        "kid": "CcVXcRBq5-a9bxdsw7_506-ZjVroCJKJBzZfeGP-MOw",
+        "corpo": "eyJvcGVyYWNhb0lkIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiY29tYW5kbyI6InZlbmRlciIsImVtcHJlc2FJZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInRlcm1pbmFsSWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJkaXNwb3NpdGl2b0lkIjoiMzMzMzMzMzMtMzMzMy00MzMzLTgzMzMtMzMzMzMzMzMzMzMzIiwiYW1iaWVudGUiOiJob21vbG9nYWNhbyIsImNoYXZlSWQiOiJJUzM5dWIySHRyRkxaUm0ydlhyNm43bVZVTkYtSkZxYzZEazBSNFlzNFVFIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsIm1vZGFsaWRhZGUiOiJjcmVkaXRvIiwicGFyY2VsYXMiOjEsImNoYXZlIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0OmNyZWRpdG86MTIzNDUiLCJ2ZW5kYUlkIjpudWxsLCJjbnBqIjoiMTEyMjIzMzMwMDAxODEiLCJwb250byI6IiIsInNlcnZpZG9yIjoiIiwic2Vydmlkb3JWYWxpZGFkbyI6ZmFsc2UsImRlc2FmaW8iOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIn0",
+        "assinatura": "_Ksbz5acgOKfc8--SxphGTG7kBcry2L1f2CK0da9AIBljz08EIW0unMV3WLdFslRgHwL2eA-DmOiRecyIYpsHg"
+      },
+      "texto": "{\"operacaoId\":\"44444444-4444-4444-8444-444444444444\",\"comando\":\"vender\",\"empresaId\":\"11111111-1111-4111-8111-111111111111\",\"terminalId\":\"22222222-2222-4222-8222-222222222222\",\"dispositivoId\":\"33333333-3333-4333-8333-333333333333\",\"ambiente\":\"homologacao\",\"chaveId\":\"IS39ub2HtrFLZRm2vXr6n7mVUNF-JFqc6Dk0R4Ys4UE\",\"valorCentavos\":12345,\"modalidade\":\"credito\",\"parcelas\":1,\"chave\":\"44444444-4444-4444-8444-444444444444:credito:12345\",\"vendaId\":null,\"cnpj\":\"11222333000181\",\"ponto\":\"\",\"servidor\":\"\",\"servidorValidado\":false,\"desafio\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "nome": "resultado no formato atual",
+      "chave": "terminalAtual",
+      "tipo": "resultado",
+      "motivo": "",
+      "envelope": {
+        "versao": 1,
+        "tipo": "resultado",
+        "kid": "IS39ub2HtrFLZRm2vXr6n7mVUNF-JFqc6Dk0R4Ys4UE",
+        "corpo": "eyJlbXByZXNhSWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJ0ZXJtaW5hbElkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiZGlzcG9zaXRpdm9JZCI6IjMzMzMzMzMzLTMzMzMtNDMzMy04MzMzLTMzMzMzMzMzMzMzMyIsImFtYmllbnRlIjoiaG9tb2xvZ2FjYW8iLCJjaGF2ZSI6IjQ0NDQ0NDQ0LTQ0NDQtNDQ0NC04NDQ0LTQ0NDQ0NDQ0NDQ0NDpjcmVkaXRvOjEyMzQ1Iiwic2l0dWFjYW8iOiJjb25maXJtYWRhIiwidmFsb3JDZW50YXZvcyI6MTIzNDUsInBhZ2FtZW50b1JlY2ViaWRvIjp0cnVlLCJjb25maXJtYWNhb0NoYW1hZGEiOnRydWUsImNhbmNlbGFkYSI6ZmFsc2UsIm5hdGl2byI6dHJ1ZSwidmVuZGFJZCI6bnVsbCwiam91cm5hbEVtIjoiMjAyNi0xMi0xNlQxMzowMDowMC4xMjM0NTY3WiIsImZpc2NhbCI6eyJhdXRvcml6YWNhbyI6IkExIiwiYmFuZGVpcmFOb21lIjoiVklTQSIsInJlZGUiOiJSRURFIiwiaW5zdGl0dWljYW8iOm51bGwsImNucGpDcmVkZW5jaWFkb3JhIjpudWxsLCJjbnBqUmVjZWJlZG9yIjpudWxsLCJwYXJjZWxhcyI6MX0sIm5vbmNlIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+        "assinatura": "3OuFRQAZ9VfsLX6jnVcYsRGJGW46vf6c9h3vB9wTdOKxXlMX6R4tt9YIDZnZgP91ncQtTdCPzbVARNzMSNjAPg"
+      },
+      "texto": "{\"empresaId\":\"11111111-1111-4111-8111-111111111111\",\"terminalId\":\"22222222-2222-4222-8222-222222222222\",\"dispositivoId\":\"33333333-3333-4333-8333-333333333333\",\"ambiente\":\"homologacao\",\"chave\":\"44444444-4444-4444-8444-444444444444:credito:12345\",\"situacao\":\"confirmada\",\"valorCentavos\":12345,\"pagamentoRecebido\":true,\"confirmacaoChamada\":true,\"cancelada\":false,\"nativo\":true,\"vendaId\":null,\"journalEm\":\"2026-12-16T13:00:00.1234567Z\",\"fiscal\":{\"autorizacao\":\"A1\",\"bandeiraNome\":\"VISA\",\"rede\":\"REDE\",\"instituicao\":null,\"cnpjCredenciadora\":null,\"cnpjRecebedor\":null,\"parcelas\":1},\"nonce\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
     }
   ]
 }

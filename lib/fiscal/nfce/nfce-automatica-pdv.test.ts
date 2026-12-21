@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { decidirEmissaoAposConfirmacao } from "../../pdv/tef/retomada-motor";
+
 function fonte(relativo: string) {
   return readFileSync(path.join(process.cwd(), relativo), "utf8");
 }
@@ -38,12 +40,17 @@ test("PDV reutiliza a rota existente de NFC-e 65 após o sucesso comercial", () 
   assert.doesNotMatch(helper, /montarItemGeranet/);
 
   const shell = fonte("components/pdv/pdv-shell.tsx");
-  const posFinalizar = shell.indexOf("finalizarVendaPdv(");
+  const posFinalizar = shell.indexOf("enviarVendaPdv(");
   const posEmitir = shell.indexOf("chamarEmissaoNfceVenda(");
   assert.ok(posFinalizar >= 0, "PDV deve finalizar a venda comercial");
   assert.ok(posEmitir > posFinalizar, "NFC-e só depois do sucesso comercial");
-  assert.match(shell, /if \(emitirNfceAutomaticoPdv\)/);
-  assert.match(shell, /if \(!emitirNfceAutomaticoPdv\)/);
+  assert.match(fonte("lib/terminais/operacoes-tela.ts"), /enviarVendaPdv[\s\S]{0,200}finalizarVendaPdv\(/);
+  assert.match(shell, /emitirAutomatico: Boolean\(emitirNfceAutomaticoPdv\)/);
+  assert.match(shell.slice(shell.lastIndexOf("if (", posEmitir), posEmitir), /^if \(emissaoFiscal\.emitir\)/);
+  assert.match(shell, /if \(!emissaoFiscal\.emitir\)/);
+  const semMotor = { temMotor: false, supressaoLocal: false, ambienteLocal: "producao", supressaoServidor: false, ambienteServidor: "" } as const;
+  assert.equal(decidirEmissaoAposConfirmacao({ ...semMotor, emitirAutomatico: false }).emitir, false);
+  assert.equal(decidirEmissaoAposConfirmacao({ ...semMotor, emitirAutomatico: true }).emitir, true);
   assert.match(shell, /PdvConsumidorNota/);
   assert.match(shell, /cpfNaNota/);
   assert.match(shell, /imprimirApos/);

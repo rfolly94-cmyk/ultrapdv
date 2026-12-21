@@ -213,12 +213,18 @@ export async function registrarPinpadProducao(input: {
   return { ok: true as const, aprovado };
 }
 
-export async function autorizarProducao(origem: string) {
+type SinaisAutorizacao = Pick<Awaited<ReturnType<typeof carregarSinaisCobranca>>, "config" | "sinais" | "terminalId" | "dispositivoId" | "journalInstalacao">;
+
+/** `comprovados` traz os sinais já conferidos na assinatura do computador, quando a empresa cobra pela nuvem. */
+export async function autorizarProducao(origem: string, comprovados?: SinaisAutorizacao) {
   const sessao = await obterPermissoesSessao();
   if (!sessao) {
     return { ok: false as const, erro: "A empresa ativa não foi resolvida.", pendentes: [] as string[] };
   }
-  const carregado = await carregarSinaisCobranca(origem, sessao.empresaId);
+  const carregado: SinaisAutorizacao = comprovados ?? (await carregarSinaisCobranca(origem, sessao.empresaId));
+  if (!comprovados && carregado.config.transporte === "navegador") {
+    return { ok: false as const, erro: "Esta empresa usa o TEF pela nuvem. Atualize a tela e tente de novo.", pendentes: [] as string[] };
+  }
   const decisao = avaliarAutorizacaoProducao({
     administrador: sessao.perfil.trim().toLowerCase() === "administrador",
     credenciamentoComprovado: carregado.config.credenciamentoComprovado,

@@ -95,23 +95,12 @@ public sealed class RepositorioJournal
         return Convert.ToHexString(SHA256.HashData(material)) + ".json";
     }
 
-    private static void GravarAtomico(string destino, string json)
-    {
-        var temporario = destino + ".tmp";
-        using (var fluxo = new FileStream(temporario, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-        using (var escritor = new StreamWriter(fluxo, new UTF8Encoding(false)))
-        {
-            escritor.Write(json);
-            escritor.Flush();
-            fluxo.Flush(true);
-        }
-
-        File.Move(temporario, destino, overwrite: true);
-    }
+    private static void GravarAtomico(string destino, string json) =>
+        ArquivoCompartilhado.Gravar(destino, new UTF8Encoding(false).GetBytes(json));
 
     private static JournalOperacao LerArquivo(string caminho)
     {
-        return JsonSerializer.Deserialize<JournalOperacao>(File.ReadAllText(caminho), Json)
+        return JsonSerializer.Deserialize<JournalOperacao>(ArquivoCompartilhado.Ler(caminho), Json)
             ?? throw new InvalidDataException("O journal não pôde ser lido.");
     }
 }

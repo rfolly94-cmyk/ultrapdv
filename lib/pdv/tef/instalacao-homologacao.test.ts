@@ -139,7 +139,8 @@ test("empresas e produção permanecem isoladas da instalação de homologação
   assert.match(tela, /execucaoId/);
   assert.match(tela, /Confirmar instalação/);
   assert.match(tela, /Desfazer instalação/);
-  assert.match(tela, /reinstalacaoAutorizada/);
+  // Reinstalar exige um ponto já instalado e a confirmação marcada pelo operador.
+  assert.match(tela, /&& confirmado[\s\S]{0,120}acao === "executar" && instalado \? \{ reinstalar: true \}/);
   assert.match(tela, /PRECONDICOES_OK/);
   assert.match(tela, /Enviar somente os dados pedidos/);
   assert.match(tela, /montarPedidoResponderInstalacao/);

@@ -23,6 +23,8 @@ export type ConfiguracaoTefEmpresa = {
   comprovadoEm: string | null;
   servidorComercial: string;
   servidorComercialValidado: boolean;
+  /** Quem leva o pedido até a maquininha: o servidor local ou o navegador, com ordem assinada. */
+  transporte?: "local" | "navegador";
 };
 
 export type SinaisTefEmpresa = {

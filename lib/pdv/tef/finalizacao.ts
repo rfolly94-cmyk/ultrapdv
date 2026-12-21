@@ -16,7 +16,9 @@ import { classificarFormaTef, validarPagamentoMisto, type FormaTef, type Modalid
 import { hashSegredoVinculo } from "@/lib/pdv/tef/prova";
 import { dadosFiscaisDoMotor, type DadosFiscaisMotor } from "@/lib/pdv/tef/fiscal-motor";
 import { decidirComprovanteMotor, decidirRegistroVendaMotor, decidirTratamentoComprovante, escolherConsultaJournal } from "@/lib/pdv/tef/motor-csharp";
+import { consultarPagamentoNuvem, vincularPagamentoNuvem } from "@/lib/pdv/tef/nuvem/servidor";
 import { carregarConfiguracaoMotor } from "@/lib/pdv/tef/politica-empresa-servidor";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   ErroTef,
   lerHabilitacaoTef,
@@ -41,6 +43,9 @@ const MENSAGEM_CHAVE_NAO_COMPROVADA =
 
 const MENSAGEM_COBRANCA_REPETIDA =
   "A mesma cobrança TEF foi informada em mais de um pagamento. A venda não foi registrada e nenhuma nova cobrança foi iniciada.";
+
+const MENSAGEM_PAGAMENTO_DE_OUTRA_VENDA =
+  "O pagamento da maquininha é de outra venda. A venda não foi registrada e nenhuma nova cobrança foi iniciada.";
 
 const MENSAGEM_CARTAO_SEM_COMPROVACAO =
   "Esta venda já tem uma cobrança TEF e inclui outro cartão ou PIX de maquininha sem comprovação. A venda não foi registrada e nenhuma nova cobrança foi iniciada.";
@@ -119,6 +124,12 @@ async function localizarJournalDaOperacao(
   return { ambiente: preferido, consulta: preferida.codigo ? preferida : vazio };
 }
 
+/** Pela nuvem a prova já foi conferida e está no banco. O servidor não consulta o computador. */
+async function pagamentoDaNuvem(empresaId: string, chave: string, preferido: "producao" | "homologacao") {
+  const lido = await consultarPagamentoNuvem({ admin: createAdminClient(), empresaId }, chave);
+  return { ambiente: lido.ambiente ?? preferido, consulta: { codigo: lido.codigo, vendaId: lido.vendaId, fiscal: lido.fiscal } };
+}
+
 export async function validarTefNaFinalizacao(input: {
   supabase: {
     from: (tabela: string) => {
@@ -130,6 +141,8 @@ export async function validarTefNaFinalizacao(input: {
   pagamentos: PagamentoTef[];
   motorOrigem?: string | null;
   ambienteCobranca?: "producao" | "homologacao" | null;
+  /** Pela nuvem, cada pagamento só vale para a venda em que foi cobrado. */
+  idempotencyKey?: string;
 }) {
   const comprovantes = input.pagamentos.filter((pagamento) => pagamento.motorChave);
   if (comprovantes.length > 0) {
@@ -171,10 +184,16 @@ export async function validarTefNaFinalizacao(input: {
     let registraNova = false;
     let ambienteOperacao = ambiente;
     const fiscaisMotor: Array<{ chave: string; valorCentavos: number; fiscal: DadosFiscaisMotor }> = [];
+    const pelaNuvem = oficial.transporte === "navegador";
+    if (pelaNuvem && chaves.some((chave) => chave.split(":")[0] !== String(input.idempotencyKey ?? "").trim().toLowerCase())) {
+      return { ok: false as const, erro: MENSAGEM_PAGAMENTO_DE_OUTRA_VENDA, operacaoIds: [] as string[] };
+    }
     for (const pagamento of comprovantes) {
       const chave = pagamento.motorChave ?? "";
       const modalidade = chave.split(":").at(-2) ?? "";
-      const localizado = input.motorOrigem
+      const localizado = pelaNuvem
+        ? await pagamentoDaNuvem(input.empresaId, chave, ambiente)
+        : input.motorOrigem
         ? await localizarJournalDaOperacao(
             input.motorOrigem,
             input.empresaId,
@@ -245,6 +264,7 @@ export async function validarTefNaFinalizacao(input: {
       ambienteMotor: ambienteOperacao,
       vendaJaRegistradaId,
       fiscaisMotor,
+      pelaNuvem,
     };
   }
 
@@ -625,6 +645,34 @@ async function bloquearCartaoSeConsultaFalhou(input: {
     erro: MENSAGEM_CONSULTA_TEF,
     operacaoIds: [] as string[],
   };
+}
+
+/** Liga cada pagamento comprovado à venda gravada. Repetir não muda nada. */
+export async function vincularPagamentosDoMotor(input: {
+  pelaNuvem: boolean;
+  origem?: string | null;
+  empresaId: string;
+  vendaId: string;
+  ambiente: 0 | 1;
+  pagamentos: Array<{ motorChave?: string | null; valorCentavos: number }>;
+}) {
+  for (const { motorChave, valorCentavos } of input.pagamentos) {
+    if (!motorChave) continue;
+    if (input.pelaNuvem) {
+      const ligada = await vincularPagamentoNuvem({ admin: createAdminClient(), empresaId: input.empresaId }, motorChave, input.vendaId).catch(() => false);
+      // A venda continua válida. A próxima consulta de pagamentos encontra a venda pela chave e refaz o vínculo.
+      if (!ligada) console.error("[tef-nuvem] venda gravada sem vínculo", input.vendaId);
+    } else if (input.origem) {
+      await vincularJournalNaVenda({
+        origem: input.origem,
+        empresaId: input.empresaId,
+        chave: motorChave,
+        vendaId: input.vendaId,
+        valorCentavos,
+        ambiente: input.ambiente,
+      }).catch(() => false);
+    }
+  }
 }
 
 export async function vincularJournalNaVenda(input: {

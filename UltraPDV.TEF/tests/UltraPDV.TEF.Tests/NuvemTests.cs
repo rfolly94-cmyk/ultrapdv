@@ -22,15 +22,21 @@ public sealed class NuvemTests
         ["operacaoId"] = Operacao, ["comando"] = "vender", ["empresaId"] = Empresa, ["terminalId"] = Terminal,
         ["ambiente"] = "homologacao", ["valorCentavos"] = 12345, ["modalidade"] = "credito", ["parcelas"] = 1,
         ["chave"] = Chave, ["vendaId"] = null, ["desafio"] = Aleatorio,
+        ["dispositivoId"] = Dispositivo, ["chaveId"] = Aleatorio, ["cnpj"] = "", ["ponto"] = "", ["servidor"] = "", ["servidorValidado"] = false,
     };
 
-    private static EnvelopeAssinado Assinar(ECDsa chave, object corpo, string tipo = EnvelopeAssinado.Autorizacao) =>
-        EnvelopeAssinado.Assinar(tipo, "srv", JsonSerializer.SerializeToUtf8Bytes(corpo), chave);
-
-    private static string Motivo(ECDsa chave, EnvelopeAssinado? envelope, string empresa = Empresa, string terminal = Terminal, string? desafio = null)
+    private static ChavesServidor Chaves(ECDsa chave, string ambiente = "homologacao")
     {
         var publica = chave.ExportSubjectPublicKeyInfo();
-        var autorizacao = AutorizacaoNuvem.Conferir(envelope, kid => kid == "srv" ? publica : null, empresa, terminal, desafio ?? Aleatorio, out var motivo);
+        return ChavesServidor.Interpretar(JsonSerializer.Serialize(new[] { new { kid = EnvelopeAssinado.IdentificadorDaChave(publica), ambiente, chavePublica = Convert.ToBase64String(publica) } }));
+    }
+
+    private static EnvelopeAssinado Assinar(ECDsa chave, object corpo, string tipo = EnvelopeAssinado.Autorizacao) =>
+        EnvelopeAssinado.Assinar(tipo, EnvelopeAssinado.IdentificadorDaChave(chave.ExportSubjectPublicKeyInfo()), JsonSerializer.SerializeToUtf8Bytes(corpo), chave);
+
+    private static string Motivo(ECDsa chave, EnvelopeAssinado? envelope, string empresa = Empresa, string terminal = Terminal, string? desafio = null, string ambiente = "homologacao")
+    {
+        var autorizacao = AutorizacaoNuvem.Conferir(envelope, Chaves(chave, ambiente), empresa, terminal, Dispositivo, desafio ?? Aleatorio, out var motivo);
         Assert.Equal(motivo.Length == 0, autorizacao is not null);
         return motivo;
     }
@@ -45,7 +51,12 @@ public sealed class NuvemTests
         Assert.Equal("empresaId", Motivo(chave, envelope, empresa: Dispositivo));
         Assert.Equal("terminalId", Motivo(chave, envelope, terminal: Dispositivo));
         Assert.Equal("desafio", Motivo(chave, envelope, desafio: new string('b', 43)));
-        Assert.Equal("assinatura", Motivo(outra, envelope));
+        Assert.Equal("chave", Motivo(outra, envelope));
+        Assert.Equal("assinatura", Motivo(outra, envelope with { Kid = Assinar(outra, Corpo()).Kid }));
+        Assert.Equal("ambiente", Motivo(chave, envelope, ambiente: "producao"));
+        var alheio = Corpo();
+        alheio["dispositivoId"] = Empresa;
+        Assert.Equal("dispositivoId", Motivo(chave, Assinar(chave, alheio)));
         Assert.Equal("chave", Motivo(chave, envelope with { Kid = "desconhecida" }));
         Assert.Equal("tipo", Motivo(chave, Assinar(chave, Corpo(), EnvelopeAssinado.Resultado)));
         Assert.Equal("assinatura", Motivo(chave, Assinar(chave, Corpo(), EnvelopeAssinado.Resultado) with { Tipo = EnvelopeAssinado.Autorizacao }));
@@ -71,6 +82,10 @@ public sealed class NuvemTests
     [InlineData("vendaId", Empresa)]
     [InlineData("parcelas", 0)]
     [InlineData("extra", "x")]
+    [InlineData("ponto", "85530")]
+    [InlineData("servidor", "a.b:80")]
+    [InlineData("servidorValidado", true)]
+    [InlineData("cnpj", "1")]
     public void ConteudoIncoerenteERecusadoMesmoAssinado(string campo, object valor)
     {
         using var chave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -98,7 +113,7 @@ public sealed class NuvemTests
         try
         {
             var journals = new RepositorioJournal(raiz);
-            ResultadoNuvem Ler(string ambiente = "homologacao") => ResultadoNuvem.DoJournal(journals, Guid.Parse(Empresa), Guid.Parse(Terminal), Guid.Parse(Dispositivo), ambiente, Chave, Aleatorio);
+            ResultadoNuvem Ler(string ambiente = "homologacao") => ResultadoNuvem.DoJournal([raiz], Guid.Parse(Empresa), Guid.Parse(Terminal), Guid.Parse(Dispositivo), ambiente, Chave, Aleatorio);
 
             var ausente = Ler();
             Assert.Equal("sem_journal", ausente.Situacao);
@@ -121,35 +136,80 @@ public sealed class NuvemTests
     }
 
     [Fact]
-    public void ChaveDoTerminalEPersistenteNaoExportavelEIsolada()
+    public void OrdensSemValorExigemChaveDaPropriaOperacaoEPontoSoNaInstalacao()
     {
-        var empresa = Guid.NewGuid();
-        var terminal = Guid.NewGuid();
-        var nome = ChaveTerminal.Nome(empresa, terminal);
-        try
+        using var chave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        foreach (var (comando, prefixo, ponto, servidor) in new[]
         {
-            Assert.Null(ChaveTerminal.Abrir(empresa, terminal));
-            string publica;
-            using (var criada = ChaveTerminal.AbrirOuCriar(empresa, terminal))
+            ("administrar", "adm:", "", ""), ("instalar", "ins:", "85530", "pos-transac-sb.tpgweb.io:31735"),
+            ("configurar", "cfg:", "", "a.b:80"), ("pinpad", "pin:", "", ""), ("modo_local", "loc:", "", ""),
+        })
+        {
+            var corpo = Corpo();
+            foreach (var (campo, valor) in new (string, object?)[] { ("comando", comando), ("chave", prefixo + Operacao), ("valorCentavos", 0), ("modalidade", null), ("ponto", ponto), ("servidor", servidor) })
             {
-                publica = Convert.ToBase64String(criada.ExportSubjectPublicKeyInfo());
-                Assert.ThrowsAny<CryptographicException>(() => criada.ExportParameters(true));
-                Assert.ThrowsAny<CryptographicException>(() => criada.ExportPkcs8PrivateKey());
+                corpo[campo] = valor;
             }
 
-            using var reaberta = ChaveTerminal.AbrirOuCriar(empresa, terminal);
-            Assert.Equal(publica, Convert.ToBase64String(reaberta.ExportSubjectPublicKeyInfo()));
-            Assert.Null(ChaveTerminal.Abrir(Guid.NewGuid(), terminal));
-            var envelope = PareamentoNuvem.Assinar(Aleatorio, empresa, terminal, Guid.Parse(Dispositivo), reaberta);
-            Assert.NotNull(EnvelopeAssinado.Abrir(envelope, EnvelopeAssinado.Pareamento, _ => Convert.FromBase64String(publica), out _));
+            Assert.Equal("", Motivo(chave, Assinar(chave, corpo)));
+            corpo["chave"] = prefixo + Empresa;
+            Assert.Equal("conteudo", Motivo(chave, Assinar(chave, corpo)));
+            corpo["chave"] = prefixo + Operacao;
+            corpo["ponto"] = ponto.Length > 0 ? "" : "85530";
+            Assert.Equal("conteudo", Motivo(chave, Assinar(chave, corpo)));
+        }
+    }
+
+    [Fact]
+    public void ChaveDoServidorTrocadaNaInstalacaoERecusada()
+    {
+        using var chave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var publica = Convert.ToBase64String(chave.ExportSubjectPublicKeyInfo());
+        Assert.True(ChavesServidor.Interpretar("[]").Vazia);
+        Assert.Throws<InvalidDataException>(() => ChavesServidor.Interpretar(JsonSerializer.Serialize(new[] { new { kid = Aleatorio, ambiente = "homologacao", chavePublica = publica } })));
+    }
+
+    [Fact]
+    public void ResultadoInformaVendaCanceladaPeloMenu()
+    {
+        var raiz = Directory.CreateTempSubdirectory("ultrapdv-nuvem-").FullName;
+        try
+        {
+            var (empresa, terminal) = (Guid.Parse(Empresa), Guid.Parse(Terminal));
+            var journals = new RepositorioJournal(raiz);
+            var agora = DateTimeOffset.UtcNow;
+            ResultadoNuvem Ler() => ResultadoNuvem.DoJournal([raiz], empresa, terminal, Guid.Parse(Dispositivo), "homologacao", Chave, Aleatorio);
+            journals.Gravar(new JournalOperacao(empresa, terminal, null, "v", Chave, "confirmada", 12345, true, true, agora, Operacao: "venda"));
+            Assert.False(Ler().Cancelada);
+            journals.Gravar(new JournalOperacao(empresa, terminal, null, "c", "adm:" + Operacao, "administrativa", 0, false, false, agora, Operacao: "administracao")
+            {
+                ChaveVendaOriginal = Chave, ViaCliente = "*** CANCELAMENTO ***",
+            });
+            Assert.True(Ler().Cancelada);
+            Assert.Equal("confirmada", Ler().Situacao);
         }
         finally
         {
-            if (CngKey.Exists(nome))
-            {
-                using var chave = CngKey.Open(nome);
-                chave.Delete();
-            }
+            Directory.Delete(raiz, true);
+        }
+    }
+
+    [Fact]
+    public void ModoNuvemESeparadoPorEmpresa()
+    {
+        var raiz = Directory.CreateTempSubdirectory("ultrapdv-nuvem-").FullName;
+        try
+        {
+            ModoNuvem.Definir(raiz, Guid.Parse(Empresa), true);
+            ModoNuvem.Definir(raiz, Guid.Parse(Empresa), true);
+            Assert.True(ModoNuvem.Ativo(raiz, Guid.Parse(Empresa)));
+            Assert.False(ModoNuvem.Ativo(raiz, Guid.Parse(Terminal)));
+            ModoNuvem.Definir(raiz, Guid.Parse(Empresa), false);
+            Assert.False(ModoNuvem.Ativo(raiz, Guid.Parse(Empresa)));
+        }
+        finally
+        {
+            Directory.Delete(raiz, true);
         }
     }
 
@@ -161,7 +221,7 @@ public sealed class NuvemTests
         {
             var empresa = Guid.Parse(Empresa);
             var terminal = Guid.Parse(Terminal);
-            SituacaoNuvem Ler() => SituacaoNuvem.Ler(raiz, empresa, terminal, Guid.Parse(Dispositivo), Aleatorio);
+            SituacaoNuvem Ler() => SituacaoNuvem.Ler(raiz, empresa, terminal, Guid.Parse(Dispositivo), false, Aleatorio, Aleatorio);
             Assert.Equal(new SituacaoAmbiente(false, null, null, 0), Ler().Producao);
 
             var agora = DateTimeOffset.UtcNow;

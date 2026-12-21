@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using UltraPDV.TEF.Persistencia;
 
 namespace UltraPDV.TEF.Nuvem;
 
@@ -183,23 +184,14 @@ public sealed class IdentidadeComputador : IDisposable
 
     private static Registro Ler(string arquivo)
     {
-        var registro = JsonSerializer.Deserialize<Registro>(File.ReadAllText(arquivo));
+        var registro = JsonSerializer.Deserialize<Registro>(ArquivoCompartilhado.Ler(arquivo));
         return registro is { Nome: not null, Elos: not null, Protecao: Tpm or Software }
             ? registro
             : throw new InvalidDataException("IDENTIDADE_ILEGIVEL");
     }
 
-    private static void Gravar(string arquivo, Registro registro)
-    {
-        var temporario = $"{arquivo}.{Guid.NewGuid():N}.tmp";
-        using (var fluxo = new FileStream(temporario, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-        {
-            fluxo.Write(JsonSerializer.SerializeToUtf8Bytes(registro));
-            fluxo.Flush(true);
-        }
-
-        File.Move(temporario, arquivo, overwrite: true);
-    }
+    private static void Gravar(string arquivo, Registro registro) =>
+        ArquivoCompartilhado.Gravar(arquivo, JsonSerializer.SerializeToUtf8Bytes(registro));
 
     private static FileStream Travar(string arquivo)
     {

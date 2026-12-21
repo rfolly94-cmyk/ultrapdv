@@ -54,11 +54,24 @@ export async function buscarComprovantesCancelamento(filtro: { chave?: string; v
     if (!resposta.ok || corpo?.ok !== true || typeof corpo.empresaId !== "string") {
       return { ok: false as const, erro: typeof corpo?.erro === "string" ? corpo.erro : "Não foi possível consultar os comprovantes." };
     }
+    const guardados = interpretarCancelamentos(corpo.comprovantes);
+    if (corpo.lerNoNavegador === "producao" || corpo.lerNoNavegador === "homologacao") {
+      const { lerCancelamentosDesteComputador } = await import("@/lib/pdv/tef/nuvem/navegador");
+      const lidos = await lerCancelamentosDesteComputador(corpo.empresaId, corpo.lerNoNavegador, filtro);
+      const conhecidas = new Set(guardados.map((item) => item.chave));
+      return {
+        ok: true as const,
+        empresaId: corpo.empresaId,
+        connector: lidos !== null,
+        comprovantes: [...guardados, ...interpretarCancelamentos(lidos).filter((item) => !conhecidas.has(item.chave))]
+          .sort((a, b) => b.concluidoEm.localeCompare(a.concluidoEm)),
+      };
+    }
     return {
       ok: true as const,
       empresaId: corpo.empresaId,
       connector: corpo.connector === true,
-      comprovantes: interpretarCancelamentos(corpo.comprovantes),
+      comprovantes: guardados,
     };
   } catch {
     return { ok: false as const, erro: "Não foi possível consultar os comprovantes." };

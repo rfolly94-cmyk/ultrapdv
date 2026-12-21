@@ -938,7 +938,7 @@ test("instalação comprovada com agente parado mantém Connector conectado e a 
   assert.equal(pagina.includes("TefProducaoIsolada"), false);
   assert.equal(pagina.includes("TefPastaForm"), false);
   assert.equal(pagina.includes("TefAssistente"), false);
-  assert.match(pagina, /Download e status do Connector/);
+  assert.match(pagina, /UltraPDV\.TEF[\s\S]{0,120}Connector/);
   assert.match(fonte("components/pdv/tef-producao-isolada.tsx"), /Instalar PayGoWeb/);
   assert.match(
     fonte("components/pdv/tef-producao-isolada.tsx"),

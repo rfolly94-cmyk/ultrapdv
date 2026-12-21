@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -125,7 +125,7 @@ test("autorização do diagnóstico resolve a empresa na sessão e não aceita e
     "utf8"
   );
   const inicio = servico.indexOf("export async function prepararAcessoPinpad");
-  const fim = servico.indexOf("export async function prepararAcessoPastaTef");
+  const fim = servico.indexOf("export async function", inicio + 1);
   const bloco = servico.slice(inicio, fim);
   assert.equal(bloco.includes("resolverContextoAutorizadoEmpresa"), true);
   assert.equal(bloco.includes("empresa_id"), false);
@@ -186,7 +186,7 @@ test("diagnóstico do pinpad distingue operação financeira de resultado sem co
   );
 });
 
-test("o Connector 1.3.19 não recebe porta manual e não fixa COM7", () => {
+test("o Connector não recebe porta manual e não fixa COM7", () => {
   const servidor = readFileSync(
     fileURLToPath(new URL("../../../print-agent/src/server.mjs", import.meta.url)),
     "utf8"
@@ -195,10 +195,11 @@ test("o Connector 1.3.19 não recebe porta manual e não fixa COM7", () => {
   assert.equal(servidor.includes('url.pathname === "/tef/inicializar"'), false);
   assert.equal(servidor.includes("COM7"), false);
   assert.match(servidor, /\/tef\/csharp/);
-  assert.equal(
-    existsSync(fileURLToPath(new URL("../../../tef-agent/UltraPDVTef.lpr", import.meta.url))),
-    false
-  );
+  // O agente antigo ficou só como experimento no repositório: nada dele é compilado nem levado ao Connector.
+  const instalador = readFileSync(fileURLToPath(new URL("../../../print-agent/installer/build.ps1", import.meta.url)), "utf8");
+  assert.equal(servidor.includes("tef-agent"), false);
+  assert.equal(instalador.includes("tef-agent"), false);
+  assert.equal(instalador.includes("UltraPDVTef.lpr"), false);
   const tela = readFileSync(
     fileURLToPath(new URL("../../../components/pdv/tef-pinpad-diagnostico.tsx", import.meta.url)),
     "utf8"

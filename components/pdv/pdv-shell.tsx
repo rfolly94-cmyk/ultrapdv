@@ -189,6 +189,9 @@ import {
   ehPixMaquininha,
   modalidadePinpadDaForma,
 } from "@/lib/pdv/tef/atalhos-checkout";
+import { TefPagamentosSemVenda, type PagamentoParaConcluir } from "@/components/pdv/tef-pagamentos-sem-venda";
+import { consultarConfigTef, sincronizarPagamentosTef } from "@/lib/pdv/tef/nuvem/navegador";
+import type { RetomadaVenda } from "@/lib/pdv/tef/nuvem/retomada";
 import { cobrarPeloMotorCsharp, decidirProximaCobranca, faseDaCaptura, podeRetomarConfirmacao } from "@/lib/pdv/tef/motor-csharp";
 import { MENSAGEM_RECUPERANDO, mensagemRecuperacao, recuperacaoLiberouTerminal } from "@/lib/pdv/tef/recuperacao-mensagens";
 import { decidirNavegacaoPagamentoTef } from "@/lib/pdv/tef/navegacao-pagamento";
@@ -700,6 +703,7 @@ export function PdvShell({
   const pedidoCarregadoRef = useRef(false);
   const tefLockRef = useRef(false);
   const retomadaTefRef = useRef("");
+  const [versaoPagamentosTef, setVersaoPagamentosTef] = useState(0);
 
   const [
     clienteSelecionadoId,
@@ -2666,6 +2670,37 @@ export function PdvShell({
     );
   }
 
+  /** Remonta a venda de um pagamento já feito. Concluir usa a mesma chave: nada é cobrado de novo. */
+  function retomarPagamentoTef({ pagamento, retomada }: PagamentoParaConcluir) {
+    if (vendaCongelada()) return;
+    if (carrinho.length > 0 && !window.confirm("O carrinho atual será trocado pelos itens da venda já paga. Continuar?")) return;
+    limparEstadoTefDaVenda();
+    pagamentoTefConfirmadoRef.current = false;
+    const idempotencyKey = pagamento.chavePdv.split(":")[0];
+    idempotencyRef.current = idempotencyKey;
+    gravarTentativaMotor(sessionStorage, {
+      idempotencyKey,
+      chave: pagamento.chavePdv,
+      valorCentavos: pagamento.valorCentavos,
+      modalidade: pagamento.modalidade,
+      origem: conectorOrigem ?? "nuvem",
+      producao: pagamento.ambiente === "producao",
+    });
+    setCarrinho(retomada.itens);
+    setCatalogoPedidoId(retomada.catalogoPedidoId);
+    setPedidoObservacao(null);
+    setClienteSelecionadoId(retomada.clienteId);
+    setDescontoCentavos(retomada.descontoCentavos);
+    setDescontoTexto(centavosParaInput(retomada.descontoCentavos));
+    setUsarFiado(false);
+    setDinheiroAutomatico(false);
+    setPagamentos(retomada.pagamentos);
+    setFormaSelecionadaId(retomada.pagamentos[0]?.formaPagamentoId ?? null);
+    setErroPagamento(null);
+    setAvisoPagamento("Este pagamento já foi feito na maquininha. Conclua a venda: nada será cobrado de novo.");
+    setModalPagamento(true);
+  }
+
   async function recuperarOperacaoTef() {
     if (!conectorOrigem || recuperandoOperacao) return;
     setRecuperandoOperacao(true);
@@ -2677,6 +2712,7 @@ export function PdvShell({
       });
       setCodigoErroPagamento(resultado.codigo);
       setErroPagamento(mensagemRecuperacao(resultado.codigo) || resultado.erro);
+      setVersaoPagamentosTef((atual) => atual + 1);
     } finally {
       setRecuperandoOperacao(false);
     }
@@ -2983,11 +3019,7 @@ export function PdvShell({
             origemMotor = descobertaMotor.origem;
             setConectorOrigem(descobertaMotor.origem);
           }
-          const politicaMotor = await fetch("/api/pdv/tef/motor/config", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ origem: origemMotor }),
-          }).then(async (resposta) => (resposta.ok ? resposta.json() : null)).catch(() => null);
+          const politicaMotor = await consultarConfigTef(origemMotor);
           cobrancaProducao = politicaMotor?.ambiente === "producao";
           cobrancaProducaoRef.current = cobrancaProducao;
           const requisitosProducao = Array.isArray(politicaMotor?.requisitosProducao)
@@ -3015,11 +3047,7 @@ export function PdvShell({
               setErroPagamento(mensagemRecuperacao(recuperada.codigo) || recuperada.erro);
               return;
             }
-            politicaAtual = await fetch("/api/pdv/tef/motor/config", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ origem: origemMotor }),
-            }).then(async (resposta) => (resposta.ok ? resposta.json() : null)).catch(() => null);
+            politicaAtual = await consultarConfigTef(origemMotor);
             proximaCobranca = decidirProximaCobranca({
               pendencia: typeof politicaAtual?.pendencia === "string" ? politicaAtual.pendencia : "",
               chavePendente: typeof politicaAtual?.chavePendente === "string" ? politicaAtual.chavePendente : "",
@@ -3058,7 +3086,8 @@ export function PdvShell({
             ocupado: false,
           });
           if (proximaCobranca.acao !== "confirmar" && retomada.acao === "finalizar") {
-            idempotencyRef.current = retomada.tentativa.idempotencyKey;
+            idempotencyKey = retomada.tentativa.idempotencyKey;
+            idempotencyRef.current = idempotencyKey;
             cobrancaProducao = retomada.tentativa.producao;
             cobrancaProducaoRef.current = cobrancaProducao;
             pagamentoTefConfirmadoRef.current = true;
@@ -3083,14 +3112,25 @@ export function PdvShell({
                 comando: "confirmar",
                 chave: proximaCobranca.chave,
               })
-            : await cobrarPeloMotorCsharp({
+            : await relogio.medir("tef_pagamento", "tef", () => cobrarPeloMotorCsharp({
                 origem: origemMotor,
                 comando: "vender",
                 modalidade: parcela.modalidade,
                 valorCentavos: parcela.valorCentavos,
                 parcelas: 1,
                 chave: chaveMotor,
-              });
+                retomada: {
+                  versao: 1,
+                  itens: carrinho,
+                  clienteId: clienteSelecionadoId,
+                  descontoCentavos: descontoAplicado,
+                  catalogoPedidoId,
+                  pagamentos: pagamentosDaConclusao.map((pagamento) => ({
+                    formaPagamentoId: pagamento.formaPagamentoId,
+                    valorTexto: pagamento.valorTexto,
+                  })),
+                } satisfies RetomadaVenda,
+              }));
           if (resultadoMotor.fase === "captura") {
             const proxima = {
               fase: faseDaCaptura(resultadoMotor.tipoDado, resultadoMotor.opcoes),
@@ -3486,6 +3526,8 @@ export function PdvShell({
         pagamentoTefConfirmadoRef.current = false;
         limparEstadoTefDaVenda();
         limparTentativaMotor(sessionStorage);
+        // Grava a venda no journal deste computador. Se falhar, a próxima conferência refaz.
+        if (houveMotor) void sincronizarPagamentosTef().finally(() => setVersaoPagamentosTef((atual) => atual + 1));
         void atualizarCatalogo();
 
         const abrirGavetaDaVenda = async () => {
@@ -4262,6 +4304,12 @@ export function PdvShell({
       data-pdv-palette={preferencias.paleta}
       style={estiloTokensPdv(preferencias.paleta) as CSSProperties}
     >
+      <TefPagamentosSemVenda
+        local="pdv"
+        versao={versaoPagamentosTef}
+        bloqueado={isPending || !caixaAberto || modalPagamento}
+        aoConcluir={retomarPagamentoTef}
+      />
       {!caixaAberto ? (
         <PdvCaixaFechado
           podeAbrir={podeAbrirCaixa}

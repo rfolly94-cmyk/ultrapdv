@@ -115,7 +115,7 @@ export function TefMenuAdministrativo({ homologacao = false }: { homologacao?: b
       if (resposta.codigo === "administrativa") {
         setConsulta(resposta.erro || "A biblioteca concluiu o menu administrativo. Nenhuma cobrança foi iniciada.");
         setResultadoVisivel(true);
-        const comprovante = comprovanteDaOperacao(chaveRef.current, viasParaImprimir(resposta), new Date().toISOString());
+        const comprovante = comprovanteDaOperacao(resposta.chave?.startsWith("adm:") ? resposta.chave : chaveRef.current, viasParaImprimir(resposta), new Date().toISOString());
         if (comprovante) {
           comprovanteRef.current = comprovante;
           void imprimirAutomaticamente(comprovante);

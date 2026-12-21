@@ -13,7 +13,19 @@ import { continuarCaptura, normalizarRespostaMotor, pedidoLocalDoMotor, resposta
 import { listarPedidosRecuperacao } from "./tef-recuperacao-arranque.mjs";
 import { lerPendenciasNoDisco, resumirPendencias } from "./tef-pendencias-ambiente.mjs";
 import { lerTerminalEmpresa, obterTerminalEmpresa } from "./tef-terminal.mjs";
-import { ehComandoNuvem, prepararPedidoNuvem, RECURSO_PAREAMENTO, respostaNuvem } from "./tef-nuvem.mjs";
+import {
+  chavesInstaladas,
+  criarDesafios,
+  ehComandoNuvem,
+  envelopeDaResposta,
+  exigeOrdemAssinada,
+  prepararPedidoNuvem,
+  recusaNuvem,
+  RECURSO_NUVEM,
+  respostaNuvem,
+  resumoDaOrdem,
+} from "./tef-nuvem.mjs";
+import { criarExclusividadeMotor, precisaDaBiblioteca, respostaMotorOcupado } from "./tef-exclusividade.mjs";
 import {
   ehComandoTerminal,
   origemPodeAssinar,
@@ -77,6 +89,8 @@ import { APP_CONECTOR, carregarVersao, NOME_CONECTOR, SERVICO_CONECTOR } from ".
 
 const HOST = HOST_LOCAL;
 const MAX_BODY = 8 * 1024 * 1024;
+/** Sem conclusão da recuperação, nenhuma cobrança nova começa. */
+const RECUPERACAO_INCONCLUSIVA = new Set(["resultado_desconhecido", "recuperacao_em_andamento", "operacao_em_execucao", "TERMINAL_ILEGIVEL", "MOTOR_TIMEOUT"]);
 const RAIZ = resolverRaizAgente();
 const VERSAO_INFO = carregarVersao(RAIZ);
 const PAGINA_STATUS = readFileSync(
@@ -300,10 +314,12 @@ export function criarServidor(deps = {}) {
   });
 
   const sessoesMotorCsharp = new Map();
+  const exclusividade = criarExclusividadeMotor(sessoesMotorCsharp);
+  const desafiosNuvem = criarDesafios();
 
   async function bloqueioCiclo() {
     if (typeof deps.bloqueioCiclo === "function") return deps.bloqueioCiclo();
-    if (sessoesMotorCsharp.size > 0) return { permitido: false, motivo: "transacao" };
+    if (sessoesMotorCsharp.size > 0 || exclusividade.reservado()) return { permitido: false, motivo: "transacao" };
     return { permitido: true, motivo: "ocioso" };
   }
 
@@ -404,6 +420,7 @@ export function criarServidor(deps = {}) {
 
   async function lerResultadoMotor(sessao) {
     sessao.aguardando = true;
+    sessao.capturaDesde = null;
     try {
       const prazo = Date.now() + 300000;
       while (Date.now() < prazo) {
@@ -413,10 +430,14 @@ export function criarServidor(deps = {}) {
         }
         const normalizada = normalizarRespostaMotor(bruto, sessao.id);
         if (normalizada.fase !== "captura") {
+          // Aprovada: a maquininha continua reservada até a confirmação, para nenhuma operação entrar no meio.
+          if (sessao.nuvem && normalizada.codigo === "aguardando_confirmacao") exclusividade.manter();
           sessao.child.kill();
           sessoesMotorCsharp.delete(sessao.id);
+        } else {
+          sessao.capturaDesde = Date.now();
         }
-        return normalizada;
+        return { ...normalizada, ...(sessao.nuvem ? envelopeDaResposta(bruto) : {}) };
       }
       return {
         ok: false,
@@ -466,7 +487,14 @@ export function criarServidor(deps = {}) {
     }
     let preparado;
     try {
-      const contexto = { raiz, dispositivoId: await obterId(), origem, motorOcupado: sessoesMotorCsharp.size > 0, chaveOperacao: assinador.impressao };
+      const contexto = {
+        raiz,
+        dispositivoId: await obterId(),
+        origem,
+        motorOcupado: exclusividade.ocupado(),
+        chaveOperacao: assinador.impressao,
+        desafios: desafiosNuvem,
+      };
       preparado = ehComandoTerminal(corpo.comando)
         ? prepararPedidoTerminal(corpo, contexto)
         : prepararPedidoNuvem(corpo, contexto);
@@ -485,7 +513,89 @@ export function criarServidor(deps = {}) {
     }
   }
 
-  async function executarMotorCsharp(corpo) {
+  /** Ordem assinada pelo UltraPDV. O desafio é consumido antes de qualquer outra coisa. */
+  async function executarOrdemNuvem(corpo, origem, origens) {
+    if (!origemPodeAssinar(origem, origens)) {
+      return recusaAssinatura("ORIGEM_NAO_AUTORIZADA", "Este endereço não pode usar a maquininha deste computador.");
+    }
+    const raiz = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
+    const exe = caminhoMotorCsharp();
+    if (!exe) return recusaNuvem("MOTOR_LOCAL_AUSENTE", "O motor TEF não está disponível neste Connector. Nenhuma cobrança foi iniciada.");
+    let preparado;
+    try {
+      preparado = prepararPedidoNuvem(corpo, { raiz, dispositivoId: await obterId(), desafios: desafiosNuvem });
+    } catch {
+      return recusaNuvem("TERMINAL_INDISPONIVEL", "A identificação deste computador não pôde ser preparada. Nenhuma cobrança foi iniciada.");
+    }
+    if (!preparado.ok) return preparado.resposta;
+    const { pedido } = preparado;
+    const ordem = resumoDaOrdem(pedido.envelope);
+    const exclusiva = ordem.comando !== "vincular" && ordem.comando !== "modo_local";
+    if (exclusiva && !(await exclusividade.reservar())) return respostaMotorOcupado("vender");
+    try {
+      if (ordem.comando === "vender") {
+        const previa = await executarMotorCsharp({
+          comando: "recuperar_interrupcao",
+          empresaId: pedido.empresaId,
+          ...(ordem.producao ? { ambiente: 0, finalidade: "consulta_producao" } : { ambiente: 1 }),
+        }, true);
+        if (RECUPERACAO_INCONCLUSIVA.has(previa?.codigo)) return previa;
+      }
+      const sessao = abrirSessaoMotor(exe);
+      Object.assign(sessao, { exclusiva, nuvem: pedido, producao: ordem.producao, comando: ordem.comando, operacaoNativa: "", chave: ordem.chave, terminalId: pedido.terminalId });
+      sessao.child.stdin.on("error", () => {});
+      sessao.child.stdin.write(`${JSON.stringify(pedido)}\n`);
+      return await comIdentidadeMotor(await concluirOrdem(sessao, await lerResultadoMotor(sessao)), sessao.terminalId);
+    } finally {
+      if (exclusiva) exclusividade.liberar();
+    }
+  }
+
+  /**
+   * Venda aprovada: envia a confirmação na mesma sequência do fluxo homologado, sem depender da internet,
+   * e troca o resultado pela prova assinada depois dela. Se algo falhar, a recuperação decide pelo journal.
+   */
+  async function concluirOrdem(sessao, resultado) {
+    if (resultado.codigo !== "aguardando_confirmacao" || sessao.comando !== "vender") return resultado;
+    const { empresaId, terminalId, dispositivoId, codigo, envelope: _ordem, ...local } = sessao.nuvem;
+    const confirmacao = await executarMotorCsharp({
+      comando: "confirmar",
+      empresaId,
+      chave: sessao.chave,
+      ...(sessao.producao ? { ambiente: 0, finalidade: "venda_producao" } : { ambiente: 1 }),
+    }, true);
+    const { chaveId } = resumoDaOrdem(sessao.nuvem.envelope);
+    const assinatura = abrirSessaoMotor(caminhoMotorCsharp());
+    sessoesMotorCsharp.delete(assinatura.id);
+    assinatura.child.stdin.on("error", () => {});
+    assinatura.child.stdin.write(`${JSON.stringify({
+      ...local, comando: "nuvem_resultado", empresaId, terminalId, dispositivoId, codigo, chaveId,
+      ambienteNuvem: sessao.producao ? "producao" : "homologacao", chave: sessao.chave,
+    })}\n`);
+    try {
+      return { ...confirmacao, ...envelopeDaResposta(await lerLinhaProtocolo(assinatura, Date.now() + 20000)) };
+    } finally {
+      assinatura.child.kill();
+    }
+  }
+
+  /** Uma operação por vez neste computador, entre todas as empresas e abas. */
+  async function executarMotorLocal(corpo) {
+    const comando = corpo?.comando;
+    const raiz = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
+    if (exigeOrdemAssinada(raiz, corpo?.empresaId, comando)) {
+      return recusaNuvem("AUTORIZACAO_OBRIGATORIA", "Neste computador o TEF desta empresa só aceita operações autorizadas pelo UltraPDV. Nenhuma cobrança foi iniciada.");
+    }
+    if (!precisaDaBiblioteca(comando)) return executarMotorCsharp(corpo);
+    if (!(await exclusividade.reservar())) return respostaMotorOcupado(comando);
+    try {
+      return await executarMotorCsharp(corpo);
+    } finally {
+      exclusividade.liberar();
+    }
+  }
+
+  async function executarMotorCsharp(corpo, recuperacaoInterna = false) {
     if (corpo?.comando === "pendencias") {
       const raiz = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
       const empresaId = typeof corpo?.empresaId === "string" ? corpo.empresaId : "";
@@ -506,14 +616,13 @@ export function criarServidor(deps = {}) {
       return lerPendenciasNoDisco(raiz, empresaId, terminal.terminalId, sessoesMotorCsharp.size > 0, { readdirSync, readFileSync });
     }
     const comandoPedido = corpo?.comando === "status" || !corpo?.comando ? "status" : corpo.comando;
-    if ((comandoPedido === "vender" || comandoPedido === "cancelar") && !corpo?.recuperacaoInterna) {
+    if ((comandoPedido === "vender" || comandoPedido === "cancelar") && !recuperacaoInterna) {
       const previa = await executarMotorCsharp({
         ...corpo,
         comando: "recuperar_interrupcao",
         finalidade: corpo?.ambiente === 0 || corpo?.finalidade === "venda_producao" ? "consulta_producao" : undefined,
-        recuperacaoInterna: true,
-      });
-      if (previa?.codigo === "resultado_desconhecido" || previa?.codigo === "recuperacao_em_andamento" || previa?.codigo === "operacao_em_execucao" || previa?.codigo === "TERMINAL_ILEGIVEL" || previa?.codigo === "MOTOR_TIMEOUT") {
+      }, true);
+      if (RECUPERACAO_INCONCLUSIVA.has(previa?.codigo)) {
         return previa;
       }
     }
@@ -554,7 +663,13 @@ export function criarServidor(deps = {}) {
           erro: "Cancelamento solicitado. Aguarde o retorno da biblioteca. Nenhuma nova cobrança foi iniciada.",
         };
       }
-      return comIdentidadeMotor(await lerResultadoMotor(sessao), sessao.terminalId);
+      if (!sessao.nuvem) return comIdentidadeMotor(await lerResultadoMotor(sessao), sessao.terminalId);
+      const resultado = await lerResultadoMotor(sessao);
+      try {
+        return await comIdentidadeMotor(await concluirOrdem(sessao, resultado), sessao.terminalId);
+      } finally {
+        if (resultado.codigo === "aguardando_confirmacao") exclusividade.liberar();
+      }
     }
 
     const raiz = process.env.ULTRAPDV_TEF_RAIZ || "C:\\ProgramData\\UltraPDV\\tef-empresas";
@@ -605,6 +720,7 @@ export function criarServidor(deps = {}) {
       mkdirSync(preparado.pedido.diretorio, { recursive: true });
     }
     const sessao = abrirSessaoMotor(exe);
+    sessao.exclusiva = precisaDaBiblioteca(preparado.pedido.comando);
     sessao.comando = preparado.pedido.comando;
     sessao.operacaoNativa = preparado.pedido.operacaoNativa || "";
     sessao.chave = preparado.pedido.chave || "";
@@ -687,9 +803,11 @@ export function criarServidor(deps = {}) {
       const resultado =
         ehComandoOperacao(corpo?.comando)
           ? assinarOperacao(corpo, origemCheck.origem, origensBase)
+          : corpo?.comando === "nuvem_executar"
+          ? await executarOrdemNuvem(corpo, origemCheck.origem, origensBase)
           : ehComandoNuvem(corpo?.comando) || ehComandoTerminal(corpo?.comando)
           ? await executarAssinatura(corpo, origemCheck.origem, origensBase)
-          : await executarMotorCsharp(corpo);
+          : await executarMotorLocal(corpo);
       json(res, 200, resultado, origemCheck.origem, origens);
       return;
     }
@@ -744,7 +862,8 @@ export function criarServidor(deps = {}) {
             drawerEnabled: sanitizarGavetaHabilitada(cfg.drawerEnabled),
             drawerPin: sanitizarPinoGaveta(cfg.drawerPin),
             motorImpressao: motorParaHealth(motor),
-            recursos: [RECURSO_PAREAMENTO, RECURSO_PROVA, RECURSO_OPERACAO],
+            recursos: [RECURSO_NUVEM, RECURSO_PROVA, RECURSO_OPERACAO],
+            chavesServidor: chavesInstaladas(caminhoMotorCsharp() ?? ""),
             chaveOperacao: assinador.impressao,
           },
           origemCheck.origem,

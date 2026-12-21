@@ -279,10 +279,11 @@ test("o histórico aceita saldo negativo só quando a configuração da empresa 
   assert.ok(
     action.indexOf("const estoque = await") < action.indexOf("if (usarLivroCaixa)")
   );
-  assert.ok(
-    shell.indexOf("await validarVendaPdvAntesDaCobranca") <
-      shell.indexOf("await cobrarPeloMotorCsharp")
-  );
+  // As chamadas anteriores ao motor só recuperam; a cobrança é a que envia "vender".
+  const validacao = shell.indexOf("await validarVendaPdvAntesDaCobranca");
+  const cobranca = shell.indexOf('comando: "vender"');
+  assert.ok(validacao >= 0 && cobranca > validacao);
+  assert.equal(shell.indexOf('comando: "vender"', cobranca + 1), -1, "há uma única cobrança no PDV");
 });
 
 test("migration nova alinha a edição com a baixa e não altera a migration antiga", () => {

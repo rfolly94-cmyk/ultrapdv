@@ -42,7 +42,13 @@ export type RpcServidor =
   | "rpc_renomear_terminal"
   | "rpc_ativar_terminal"
   | "rpc_desativar_terminal"
-  | "rpc_substituir_computador_terminal";
+  | "rpc_substituir_computador_terminal"
+  | "rpc_tef_abrir_operacao"
+  | "rpc_tef_abrir_ordem"
+  | "rpc_tef_resolver_operacao"
+  | "rpc_tef_definir_transporte"
+  | "rpc_tef_salvar_ponto"
+  | "rpc_tef_liberar_ponto";
 
 /**
  * Executa a função em nome do usuário da sessão, pela porta `srv_*` do banco.

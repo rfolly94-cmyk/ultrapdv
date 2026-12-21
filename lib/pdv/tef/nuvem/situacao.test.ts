@@ -14,19 +14,21 @@ const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256
 const chavePublica = publicKey.export({ format: "der", type: "spki" }).toString("base64");
 const terminal = { chaveId: identificadorDaChave(chavePublica), chavePublica };
 const vazio = { pontoInstalado: false, instalacao: null, pendencia: null, pagamentosSemVenda: 0 };
-const situacao: SituacaoNuvem = { empresaId, terminalId, dispositivoId, homologacao: vazio, producao: { ...vazio, pendencia: "executando" }, nonce };
-const esperado = { empresaId, terminalId, dispositivoId, nonce };
+const situacao: SituacaoNuvem = { empresaId, terminalId, dispositivoId, homologacao: vazio, producao: { ...vazio, pendencia: "executando" }, motorOcupado: false, desafio: "d".repeat(43), nonce };
+const esperado = { empresaId, dispositivoId, nonce };
 const assinar = (corpo: object, tipo: "situacao" | "resultado" = "situacao") =>
   assinarEnvelope({ tipo, kid: terminal.chaveId, corpo: corpo as Record<string, unknown>, chavePrivada: privateKey });
 
-test("situação assinada só vale para a empresa, o caixa, o computador e a consulta corretos", () => {
+test("situação assinada só vale para a empresa, o computador e a consulta corretos", () => {
   const aceita = conferirSituacao(assinar(situacao), terminal, esperado);
   assert.ok(aceita.ok && aceita.valor.producao.pendencia === "executando");
-  for (const campo of ["empresaId", "terminalId", "dispositivoId", "nonce"] as const) {
+  // O terminal do Connector vem assinado; o banco é que confere a qual ponto de captura ele pertence.
+  assert.equal(aceita.valor.terminalId, terminalId);
+  for (const campo of ["empresaId", "dispositivoId", "nonce"] as const) {
     assert.deepEqual(conferirSituacao(assinar(situacao), terminal, { ...esperado, [campo]: "outro" }), { ok: false, motivo: campo });
   }
   assert.equal(conferirSituacao(assinar(situacao, "resultado"), terminal, esperado).ok, false);
-  for (const corpo of [{ ...situacao, extra: 1 }, { ...situacao, producao: null }, { ...situacao, producao: { ...vazio, pendencia: "nova" } }]) {
+  for (const corpo of [{ ...situacao, extra: 1 }, { ...situacao, producao: null }, { ...situacao, producao: { ...vazio, pendencia: "nova" } }, { ...situacao, terminalId: "1" }, { ...situacao, motorOcupado: null }, { ...situacao, desafio: "curto" }]) {
     assert.deepEqual(conferirSituacao(assinar(corpo), terminal, esperado), { ok: false, motivo: "conteudo" });
   }
 });
@@ -43,8 +45,8 @@ test("o desafio da consulta vence e pertence a um usuário e a uma empresa", () 
   assert.equal(desafioConsultaValido(nonce, base), false);
 });
 
-test("toda rota do pareamento passa pelo controle de acesso e nenhuma recebe a empresa do navegador", () => {
-  for (const rota of ["pareamento", "situacao"]) {
+test("toda rota do TEF na nuvem passa pelo controle de acesso e nenhuma recebe a empresa do navegador", () => {
+  for (const rota of ["situacao", "ordem", "resultado", "pagamentos", "configuracao"]) {
     const codigo = fonte(`app/api/pdv/tef/nuvem/${rota}/route.ts`);
     const metodos = codigo.match(/export async function (GET|POST|PUT|DELETE)\(/g) ?? [];
     assert.equal(codigo.match(/await acessoNuvem\(/g)?.length, metodos.length);

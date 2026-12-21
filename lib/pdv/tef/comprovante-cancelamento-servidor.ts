@@ -118,12 +118,17 @@ export async function consultarComprovantesCancelamento(input: {
   chave?: string;
   vendaId?: string;
 }) {
-  const ambiente: Ambiente = (await carregarConfiguracaoMotor(input.empresaId)).ambiente === "producao" ? "producao" : "homologacao";
+  const config = await carregarConfiguracaoMotor(input.empresaId);
+  const ambiente: Ambiente = config.ambiente === "producao" ? "producao" : "homologacao";
   const filtro: Filtro = {
     ...(chaveCancelamentoValida(input.chave) ? { chave: input.chave } : {}),
     ...(input.vendaId ? { vendaId: input.vendaId } : {}),
   };
   const guardados = await lerGuardados(input.cliente, input.empresaId, ambiente, filtro);
+  if (config.transporte === "navegador") {
+    // Pela nuvem o servidor não alcança o computador: o navegador completa a lista e nada é gravado sem prova.
+    return { comprovantes: guardados, connector: false, lerNoNavegador: ambiente };
+  }
   if (!input.origem || (filtro.chave && guardados.length > 0)) {
     return { comprovantes: guardados, connector: Boolean(input.origem) };
   }

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { validarPixNaFinalizacaoComercial } from "@/lib/pagamentos/pix/modo-ativo-servidor";
 import {
   validarTefNaFinalizacao,
-  vincularJournalNaVenda,
+  vincularPagamentosDoMotor,
   vincularTefNaVenda,
 } from "@/lib/pdv/tef/finalizacao";
 import {
@@ -518,6 +518,7 @@ export async function executarFinalizacaoVendaPdv(
           pagamentos: input.pagamentos,
           motorOrigem: input.motorOrigem,
           ambienteCobranca: input.ambienteCobranca,
+          idempotencyKey: input.idempotencyKey,
         })
       );
     // Com cobrança TEF, a comprovação consulta o motor e só parte depois das
@@ -700,19 +701,15 @@ export async function executarFinalizacaoVendaPdv(
           erro: "Este pagamento confirmado já está vinculado a uma venda. Ele não pode ser usado em outra venda. Nenhuma nova cobrança foi iniciada.",
         };
       }
-      if ("motorComprovado" in tef && tef.motorComprovado === true && input.motorOrigem) {
-        const ambienteMotor = "ambienteMotor" in tef && tef.ambienteMotor === "producao" ? 0 : 1;
-        for (const pagamento of input.pagamentos) {
-          if (!pagamento.motorChave) continue;
-          await vincularJournalNaVenda({
-            origem: input.motorOrigem,
-            empresaId: String(vinculo.empresa_id),
-            chave: pagamento.motorChave,
-            vendaId: String(existente.id),
-            valorCentavos: pagamento.valorCentavos,
-            ambiente: ambienteMotor,
-          }).catch(() => false);
-        }
+      if ("motorComprovado" in tef && tef.motorComprovado === true) {
+        await vincularPagamentosDoMotor({
+          pelaNuvem: tef.pelaNuvem === true,
+          origem: input.motorOrigem,
+          empresaId: String(vinculo.empresa_id),
+          vendaId: String(existente.id),
+          ambiente: tef.ambienteMotor === "producao" ? 0 : 1,
+          pagamentos: input.pagamentos,
+        });
       }
       const fiscaisJaRegistrados = "fiscaisMotor" in tef && Array.isArray(tef.fiscaisMotor) ? tef.fiscaisMotor : [];
       if (fiscaisJaRegistrados.length > 0) {
@@ -1093,19 +1090,15 @@ export async function executarFinalizacaoVendaPdv(
       }).catch(() => undefined);
     }
 
-    if ("motorComprovado" in tef && tef.motorComprovado === true && input.motorOrigem) {
-      const ambienteMotor = "ambienteMotor" in tef && tef.ambienteMotor === "producao" ? 0 : 1;
-      for (const pagamento of input.pagamentos) {
-        if (!pagamento.motorChave) continue;
-        await vincularJournalNaVenda({
-          origem: input.motorOrigem,
-          empresaId: String(vinculo.empresa_id),
-          chave: pagamento.motorChave,
-          vendaId: String(registro.venda_id),
-          valorCentavos: pagamento.valorCentavos,
-          ambiente: ambienteMotor,
-        }).catch(() => false);
-      }
+    if ("motorComprovado" in tef && tef.motorComprovado === true) {
+      await vincularPagamentosDoMotor({
+        pelaNuvem: tef.pelaNuvem === true,
+        origem: input.motorOrigem,
+        empresaId: String(vinculo.empresa_id),
+        vendaId: String(registro.venda_id),
+        ambiente: tef.ambienteMotor === "producao" ? 0 : 1,
+        pagamentos: input.pagamentos,
+      });
     }
 
     const vinculoTef = await relogio.medir("supabase_vinculo_tef", "supabase", () =>

@@ -112,9 +112,9 @@ public sealed record ProvaTerminal(
     private static readonly Regex FormatoOperacao = new(@"\A[a-z_]{1,20}:[0-9a-f-]{0,36}\z", RegexOptions.CultureInvariant);
 
     public static bool PedidoValido(PedidoProva pedido) =>
-        PareamentoNuvem.AleatorioValido(pedido.Desafio)
+        Aleatorio.Valido(pedido.Desafio)
         && FormatoOperacao.IsMatch(pedido.Operacao ?? "")
-        && (pedido.Referencia is null || PareamentoNuvem.AleatorioValido(pedido.Referencia))
+        && (pedido.Referencia is null || Aleatorio.Valido(pedido.Referencia))
         && pedido.JanelaSegundos is >= 0 and <= 31_536_000
         && pedido.Origem is { Length: > 0 and <= 200 }
         && pedido.TerminalTef is "valido" or "ausente" or "ilegivel"

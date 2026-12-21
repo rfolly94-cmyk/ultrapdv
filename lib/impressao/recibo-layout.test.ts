@@ -229,8 +229,9 @@ test("PDV, Vendas e API compartilham o mesmo motor", () => {
     fonte("app/vendas/[id]/page.tsx"),
     /\/api\/impressao\/recibo\//
   );
+  assert.match(fonte("components/pdv/pdv-shell.tsx"), /executarDestinoImpressao/);
   assert.match(
-    fonte("components/pdv/pdv-shell.tsx"),
+    fonte("lib/impressao/executar-cliente.ts"),
     /\/api\/impressao\/recibo\//
   );
   assert.match(

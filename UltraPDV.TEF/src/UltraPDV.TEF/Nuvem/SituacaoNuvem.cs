@@ -29,6 +29,7 @@ public sealed record SituacaoAmbiente(
 
 /// <summary>
 /// Situação do caixa nos dois ambientes, lida dos journals. Não carrega a biblioteca nem altera arquivos.
+/// `Desafio` é o número de uso único que este Connector aceitará na próxima ordem.
 /// Manter igual a lib/pdv/tef/nuvem/mensagens.ts.
 /// </summary>
 public sealed record SituacaoNuvem(
@@ -37,11 +38,13 @@ public sealed record SituacaoNuvem(
     [property: JsonPropertyName("dispositivoId")] string DispositivoId,
     [property: JsonPropertyName("homologacao")] SituacaoAmbiente Homologacao,
     [property: JsonPropertyName("producao")] SituacaoAmbiente Producao,
+    [property: JsonPropertyName("motorOcupado")] bool MotorOcupado,
+    [property: JsonPropertyName("desafio")] string Desafio,
     [property: JsonPropertyName("nonce")] string Nonce)
 {
-    public static SituacaoNuvem Ler(string raiz, Guid empresaId, Guid terminalId, Guid dispositivoId, string nonce)
+    public static SituacaoNuvem Ler(string raiz, Guid empresaId, Guid terminalId, Guid dispositivoId, bool motorOcupado, string desafio, string nonce)
     {
-        if (!PareamentoNuvem.AleatorioValido(nonce))
+        if (!Aleatorio.Valido(nonce) || !Aleatorio.Valido(desafio))
         {
             throw new InvalidOperationException("NONCE_INVALIDO");
         }
@@ -52,12 +55,11 @@ public sealed record SituacaoNuvem(
             dispositivoId.ToString("D"),
             SituacaoAmbiente.Ler(new RepositorioJournal(raiz), empresaId, terminalId),
             SituacaoAmbiente.Ler(new RepositorioJournal(Path.Combine(raiz, "producao")), empresaId, terminalId),
+            motorOcupado,
+            desafio,
             nonce);
     }
 
-    public EnvelopeAssinado Assinar(ECDsa chaveTerminal)
-    {
-        var kid = EnvelopeAssinado.IdentificadorDaChave(chaveTerminal.ExportSubjectPublicKeyInfo());
-        return EnvelopeAssinado.Assinar(EnvelopeAssinado.Situacao, kid, JsonSerializer.SerializeToUtf8Bytes(this), chaveTerminal);
-    }
+    public EnvelopeAssinado Assinar(string kid, ECDsa chaveTerminal) =>
+        EnvelopeAssinado.Assinar(EnvelopeAssinado.Situacao, kid, JsonSerializer.SerializeToUtf8Bytes(this), chaveTerminal);
 }

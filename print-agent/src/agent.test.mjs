@@ -200,7 +200,7 @@ test("/health sem motor PDF", async () => {
       assert.equal(typeof body.port, "number");
       assert.equal(body.version, "1.2.0");
       assert.equal(body.motorImpressao.tipo, null);
-      assert.deepEqual(body.recursos, ["tef-nuvem-pareamento-v1", "terminal-prova-v1", "operacao-assinada-v1"]);
+      assert.deepEqual(body.recursos, ["tef-nuvem-operacao-v1", "terminal-prova-v1", "operacao-assinada-v1"]);
     }
   );
 });
@@ -1024,9 +1024,9 @@ test("log de impressão registra motor, exit code e apaga o temporário", async 
   assert.equal(removidos.length, 1);
 });
 
-test("versão 1.3.65 e faixa de portas 18181–18190 permanecem", () => {
+test("versão 1.3.66 e faixa de portas 18181–18190 permanecem", () => {
   const versao = JSON.parse(fonte("../version.json"));
-  assert.equal(versao.version, "1.3.65");
+  assert.equal(versao.version, "1.3.66");
   assert.equal(versao.agenteTef, "");
   const pagina = fonte("pagina-status.html");
   assert.match(pagina, /id="rodapeConector"/);

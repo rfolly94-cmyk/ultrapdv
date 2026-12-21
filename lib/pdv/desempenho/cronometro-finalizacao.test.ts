@@ -181,7 +181,7 @@ test("o F2 mede o caminho real e não manda a correlação ao PayGo", () => {
   const acao = fonte("app/pdv/actions.ts");
   const emissao = fonte("lib/fiscal/nfce/chamar-emissao-nfce-venda.ts");
   const rota = fonte("app/api/fiscal/geranet/nfce-emitir-venda/route.ts");
-  const fluxo = fonte("lib/pdv/tef/fluxo-cliente.ts");
+  const motor = fonte("lib/pdv/tef/motor-csharp.ts");
   const impressao = fonte("lib/impressao/executar-cliente.ts");
 
   assert.match(shell, /criarCronometroFinalizacao/);
@@ -196,9 +196,12 @@ test("o F2 mede o caminho real e não manda a correlação ao PayGo", () => {
   assert.match(impressao, /impressao_baixar_pdf/);
   assert.match(impressao, /impressao_conector/);
 
-  const inicioCorpo = fluxo.indexOf("const corpoPagamento");
-  const corpo = fluxo.slice(inicioCorpo, fluxo.indexOf("};", inicioCorpo));
-  assert.match(fluxo, /tef_pagamento/);
-  assert.doesNotMatch(corpo, /correlacao|medicao/);
+  // Só o tempo da maquininha é medido; o pedido enviado a ela não leva a correlação.
+  assert.match(shell, /medir\("tef_pagamento", "tef", \(\) =>\s*cobrarPeloMotorCsharp\(/);
+  const inicioCobranca = shell.indexOf('medir("tef_pagamento"');
+  const cobranca = shell.slice(inicioCobranca, shell.indexOf('if (resultadoMotor.fase === "captura")', inicioCobranca));
+  assert.match(cobranca, /comando: "vender"/);
+  assert.doesNotMatch(cobranca, /correlacao|medicao/);
+  assert.doesNotMatch(motor, /correlacao|medicao/);
   assert.doesNotMatch(fonte("lib/pdv/desempenho/cronometro-finalizacao.ts"), /console\.(log|debug)\(/);
 });

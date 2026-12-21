@@ -472,11 +472,13 @@ test("mapa: rotas de emissão claimam antes da Geranet e isolam empresa_id", () 
     assert.match(rota, /empresa_id/, arquivo);
     const posClaim = Math.max(
       rota.indexOf("claimTentativaEmissaoFiscal"),
+      rota.indexOf("claimTentativaEmissaoFiscal("),
       rota.indexOf("anexarTentativaTransmissaoContingencia"),
       rota.indexOf("rpc_iniciar_transmissao_contingencia")
     );
     const posGeranet = Math.max(
       rota.indexOf("await chamarGeranet"),
+      rota.indexOf("chamarGeranet({"),
       rota.indexOf("https://nfe.geranet.net/api/v1/nfe/emitir")
     );
     assert.ok(posClaim >= 0, `${arquivo} deve claimar tentativa`);

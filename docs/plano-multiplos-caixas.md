@@ -180,7 +180,7 @@ Simulação em banco local: 10 conexões, três terminais na mesma empresa e doi
 
 ### 5.4: pendência do Connector
 
-Com o computador muito carregado, o Windows pode recusar a troca do arquivo de identidade do terminal enquanto outro processo o lê (`IdentidadeComputador.Gravar`). O teste `ProvasSimultaneasNaoPerdemElos` falha às vezes por isso. A identificação falha e pode ser repetida; não há cobrança envolvida. A correção muda o motor, exige Connector novo e nova validação da homologação, por isso não foi feita.
+Com o computador muito carregado, o Windows pode recusar a troca do arquivo de identidade do terminal enquanto outro processo o lê (`IdentidadeComputador.Gravar`). O teste `ProvasSimultaneasNaoPerdemElos` falha às vezes por isso. A identificação falha e pode ser repetida; não há cobrança envolvida. A causa foi comprovada em 21/12/2026 e o mesmo padrão existe nos journals (`docs/arquitetura-tef-nuvem.md`, seção 8). A correção muda o motor, exige Connector novo e nova validação da homologação, por isso não foi feita.
 
 ### Mobile
 

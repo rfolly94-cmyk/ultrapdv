@@ -42,6 +42,11 @@ export async function POST(request: Request) {
     valor?: unknown;
     cancelar?: unknown;
   } | null;
+  const config = await carregarConfiguracaoMotor(sessao.empresaId);
+  if (config.transporte === "navegador") {
+    // O servidor não alcança a maquininha: o navegador leva uma ordem assinada até ela.
+    return Response.json({ ok: false, pagamentoRecebido: false, codigo: "TRANSPORTE_NAVEGADOR", empresaId: sessao.empresaId, ambiente: config.ambiente, erro: "O TEF desta empresa funciona pela nuvem. Atualize a tela. Nenhuma cobrança foi iniciada." });
+  }
   const origem = typeof corpo?.origem === "string" ? corpo.origem : "";
   let url: URL;
   try {
@@ -78,7 +83,6 @@ export async function POST(request: Request) {
     cnpj = "";
   }
 
-  const config = await carregarConfiguracaoMotor(sessao.empresaId);
   let ambiente: 0 | 1 = 1;
   let finalidade: "venda_producao" | "vinculo_producao" | "administracao_producao" | "consulta_producao" | undefined;
   const chaveInformada = typeof corpo?.chave === "string" ? corpo.chave : "";

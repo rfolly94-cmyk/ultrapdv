@@ -4,7 +4,9 @@ import { negarAcessoOperacional } from "@/lib/permissoes/exigir-acesso-operacion
 import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
 import { planoPermiteRecursoEmpresa } from "@/lib/plataforma/entitlements/exigir-recurso";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { ContextoNuvem, FalhaNuvem } from "@/lib/pdv/tef/nuvem/pareamento-servidor";
+import { createClient } from "@/lib/supabase/server";
+import { dadosDaSessao } from "@/lib/terminais/tipos";
+import type { ContextoNuvem, FalhaNuvem } from "@/lib/pdv/tef/nuvem/servidor";
 
 type Acesso = { ok: true; contexto: ContextoNuvem } | { ok: false; resposta: Response };
 
@@ -14,30 +16,34 @@ const recusa = (status: number, codigo: string, erro: string): Acesso => ({
 });
 
 /**
- * `administrar`: parear. Só o administrador, com plano ativo.
- * `revogar`: listar e revogar. Só o administrador; dispensa o plano para permitir desligar um caixa.
- * `consultar`: ler a situação. Dispensa o plano para não esconder pendência financeira.
+ * `operar`: levar ordens e resultados. Vender confere o plano na hora de emitir a ordem; concluir o que
+ * já saiu dispensa o plano, para não prender um pagamento feito.
+ * `configurar`: pontos, forma de cobrar e pagamento resolvido fora do sistema. Só o administrador.
  */
-export async function acessoNuvem(nivel: "administrar" | "revogar" | "consultar"): Promise<Acesso> {
+export async function acessoNuvem(nivel: "operar" | "configurar"): Promise<Acesso> {
   const sessao = await obterPermissoesSessao();
   if (!sessao) return recusa(401, "SEM_SESSAO", "A empresa ativa não foi resolvida.");
   const negado = await negarAcessoOperacional({
     empresaId: sessao.empresaId,
-    alternativas: [nivel === "consultar" ? { modulo: "pdv", acao: "finalizar_venda" } : { modulo: "financeiro", acao: "editar" }],
+    alternativas: [nivel === "operar" ? { modulo: "pdv", acao: "finalizar_venda" } : { modulo: "financeiro", acao: "editar" }],
   });
   if (negado) return { ok: false, resposta: negado };
-  if (nivel !== "consultar" && sessao.perfil.trim().toLowerCase() !== "administrador") {
-    return recusa(403, "SOMENTE_ADMINISTRADOR", "Somente o administrador da empresa pode parear ou revogar caixas.");
+  const administrador = sessao.perfil.trim().toLowerCase() === "administrador";
+  if (nivel === "configurar" && !administrador) {
+    return recusa(403, "SOMENTE_ADMINISTRADOR", "Somente o administrador da empresa pode configurar a maquininha.");
   }
-  if (nivel === "administrar" && !(await planoPermiteRecursoEmpresa(sessao.empresaId, "pdv")).permitido) {
-    return recusa(403, "PLANO_SEM_RECURSO", "O plano atual da empresa não inclui o PDV.");
-  }
+  const { data } = await (await createClient()).auth.getClaims();
+  const login = dadosDaSessao(data?.claims);
+  if (!login) return recusa(401, "SEM_SESSAO", "Entre de novo no sistema para usar a maquininha.");
   return {
     ok: true,
     contexto: {
       admin: createAdminClient(),
       empresaId: sessao.empresaId.toLowerCase(),
       usuarioId: sessao.usuarioId.toLowerCase(),
+      sessaoId: login.sessaoId.toLowerCase(),
+      administrador,
+      planoPermiteVender: async () => (await planoPermiteRecursoEmpresa(sessao.empresaId, "pdv")).permitido,
     },
   };
 }

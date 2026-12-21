@@ -329,8 +329,11 @@ test("CASO 9: PDV finaliza venda com nfce=false e não chama Geranet na venda", 
   assert.match(pagina, /planoPermiteRecursoEmpresa/);
   assert.match(pagina, /"nfce"/);
   assert.match(pagina, /emitirNfceAutomaticoPdv && planoNfce.permitido/);
-  assert.match(fonte("components/pdv/pdv-shell.tsx"), /if \(emitirNfceAutomaticoPdv\)/);
-  assert.match(fonte("components/pdv/pdv-shell.tsx"), /if \(!emitirNfceAutomaticoPdv\)/);
+  const shell = fonte("components/pdv/pdv-shell.tsx");
+  assert.match(shell, /emitirAutomatico: Boolean\(emitirNfceAutomaticoPdv\)/);
+  assert.match(shell, /if \(emissaoFiscal\.emitir\)/);
+  assert.match(shell, /if \(!emissaoFiscal\.emitir\)/);
+  assert.match(fonte("lib/pdv/tef/retomada-motor.ts"), /if \(!input\.emitirAutomatico\) \{\s*return \{ emitir: false/);
 });
 
 test("CASO 10: histórico fiscal, cron e config compartilhada ficam fora do plano", () => {

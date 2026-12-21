@@ -26,11 +26,29 @@ static RespostaHost Executar(ComandoHost comando, JsonSerializerOptions json)
         return new RespostaHost("resultado", false, false, false, "MOTOR_CSHARP_PRONTO", "O motor C# está pronto. Nenhuma cobrança foi iniciada.", false, false, null, null, false, null);
     }
 
-    if ((ComandosNuvem.Executar(comando) ?? ComandosTerminal.Executar(comando)) is { } nuvem)
+    if ((ComandosNuvem.Executar(comando, local => ExecutarMotor(local, json)) ?? ComandosTerminal.Executar(comando)) is { } nuvem)
     {
         return nuvem;
     }
 
+    if (!TravaBiblioteca.Necessaria(comando.Comando))
+    {
+        return ExecutarMotor(comando, json);
+    }
+
+    using var trava = TravaBiblioteca.Obter(TravaBiblioteca.Espera);
+    if (trava is not null)
+    {
+        return ExecutarMotor(comando, json);
+    }
+
+    // Quem recupera já conhece este código e não conclui nada a partir dele.
+    var ocupado = ComandosNuvem.MotorOcupado();
+    return comando.Comando == "recuperar_interrupcao" ? ocupado with { Codigo = "operacao_em_execucao" } : ocupado;
+}
+
+static RespostaHost ExecutarMotor(ComandoHost comando, JsonSerializerOptions json)
+{
     if (PoliticaComandoProducao.Bloqueado(comando.Comando, comando.Ambiente, comando.AutorizaPinPadProducao, comando.Diretorio, comando.AutorizaVendaProducao))
     {
         return new RespostaHost("resultado", false, false, false, "PRODUCAO_NAO_AUTORIZADA", "Produção não está autorizada. Nenhuma cobrança foi iniciada.", false, false, null, null, false, null);
@@ -322,6 +340,9 @@ internal sealed record ComandoHost(string Comando, Guid? EmpresaId, Guid? Termin
     public string? RaizIdentidade { get; init; }
     public int JanelaSegundos { get; init; }
     public bool MotorOcupado { get; init; }
+    public string? AmbienteNuvem { get; init; }
+    public string? Desafio { get; init; }
+    public EnvelopeAssinado? Envelope { get; init; }
 }
 
 internal sealed record RespostaHost(

@@ -309,7 +309,9 @@ export async function cobrarPeloMotorCsharp(entrada: {
   sessao?: string | null;
   valor?: string;
   cancelar?: boolean;
-}) {
+  /** Carrinho guardado com a cobrança, para concluir a venda se a aba fechar. Só no TEF pela nuvem. */
+  retomada?: unknown;
+}, repetida = false): Promise<RespostaMotorCsharp> {
   let corpo: unknown = null;
   try {
     const resposta = await fetch("/api/pdv/tef/motor", {
@@ -321,6 +323,18 @@ export async function cobrarPeloMotorCsharp(entrada: {
     corpo = await resposta.json();
   } catch {
     corpo = respostaPerdida({ comando: entrada.comando ?? "vender", chave: entrada.chave, falha: "sem_resposta" });
+  }
+  const { codigo, ambiente, empresaId } = (corpo ?? {}) as { codigo?: unknown; ambiente?: unknown; empresaId?: unknown };
+  if (codigo === "TRANSPORTE_NAVEGADOR") {
+    const { executarPelaNuvem } = await import("@/lib/pdv/tef/nuvem/navegador");
+    // Nesta tela, instalação e teste são sempre de homologação. A produção tem tela própria.
+    const deHomologacao = ["instalar", "configurar", "pinpad"].includes(entrada.comando ?? "");
+    return executarPelaNuvem(entrada, ambiente === "producao" && !deHomologacao ? "producao" : "homologacao", String(empresaId ?? ""));
+  }
+  if (codigo === "AUTORIZACAO_OBRIGATORIA" && !repetida) {
+    // A empresa voltou ao modo local e este computador ainda não sabe. Nada foi executado.
+    const { voltarAoModoLocal } = await import("@/lib/pdv/tef/nuvem/navegador");
+    if (await voltarAoModoLocal()) return cobrarPeloMotorCsharp(entrada, true);
   }
   return interpretarRespostaMotor(corpo);
 }

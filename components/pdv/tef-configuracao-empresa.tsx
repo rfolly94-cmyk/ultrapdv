@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { descobrirUltraPdvConector } from "@/lib/impressao/descobrir";
 import { cobrarPeloMotorCsharp } from "@/lib/pdv/tef/motor-csharp";
+import { autorizarProducaoPelaNuvem, consultarConfigTef, executarMotorProducao } from "@/lib/pdv/tef/nuvem/navegador";
 import { ACAO_REGISTRAR_COMPROVACAO, rotuloSituacaoCredenciamento, type SituacaoCredenciamento } from "@/lib/pdv/tef/credenciamento-comercial";
 import { decidirTestePinPadProducao, podeConcluirAvaliacaoProducao, ROTULOS_ESTADO_TEF, type AmbienteTefEmpresa, type EstadoTefEmpresa } from "@/lib/pdv/tef/politica-empresa";
 import { autorizarProducaoTefEmpresa, declararServidorComercialEmpresa, registrarComprovacaoCredenciamentoEmpresa, salvarIdentificacaoCredenciamentoEmpresa, salvarMotorTefEmpresa } from "@/app/configuracoes/financeiro/tef/motor-actions";
@@ -11,6 +12,8 @@ import { TefInstalacaoProducao } from "@/components/pdv/tef-instalacao-producao"
 
 type RespostaConfig = {
   rotulo?: string;
+  transporte?: "navegador";
+  mensagem?: string;
   estado?: EstadoTefEmpresa;
   conciliacao?: string;
   pontoInstalado?: boolean;
@@ -70,11 +73,7 @@ export function TefConfiguracaoEmpresa(props: {
     } else {
       setDispositivo(descoberta.saude.dispositivoId || "Connector sem dispositivo");
     }
-    const resposta = await fetch("/api/pdv/tef/motor/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ origem: descoberta.ok ? descoberta.origem : "" }),
-    }).then(async (item) => (item.ok ? item.json() : null)).catch(() => null) as RespostaConfig | null;
+    const resposta: RespostaConfig | null = await consultarConfigTef(descoberta.ok ? descoberta.origem : "");
     if (!resposta) return null;
     setConsulta(resposta);
     if (typeof resposta.referenciaCredenciamento === "string") setReferencia(resposta.referenciaCredenciamento);
@@ -146,11 +145,7 @@ export function TefConfiguracaoEmpresa(props: {
         setErro("O Connector local não está disponível. O teste não foi iniciado.");
         return;
       }
-      const resposta = await fetch("/api/pdv/tef/motor/producao", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origem: descoberta.origem, comando: "pinpad", autorizarPinPad: true }),
-      }).then(async (item) => item.json().catch(() => null)).catch(() => null) as { codigo?: string; codigoNativo?: number; erro?: string } | null;
+      const resposta = await executarMotorProducao({ origem: descoberta.origem, comando: "pinpad", autorizarPinPad: true });
       const sinais = await consultarSinais();
       const nativoZero = resposta?.codigo === "pinpad_ok" && resposta.codigoNativo === 0;
       const registrado = sinais?.requisitosProducao?.some((item: { id: string; ok: boolean }) => item.id === "pinpad" && item.ok) === true;
@@ -240,7 +235,9 @@ export function TefConfiguracaoEmpresa(props: {
     setErro("");
     setAviso("");
     const descoberta = await descobrirUltraPdvConector();
-    const resultado = await autorizarProducaoTefEmpresa({ origem: descoberta.ok ? descoberta.origem : "" });
+    const resultado: { ok: true } | { ok: false; erro: string; pendentes?: string[] } = consulta?.transporte === "navegador"
+      ? await autorizarProducaoPelaNuvem()
+      : await autorizarProducaoTefEmpresa({ origem: descoberta.ok ? descoberta.origem : "" });
     setOcupado(false);
     if (!resultado.ok) {
       setErro([resultado.erro, ...(resultado.pendentes ?? [])].join(" "));

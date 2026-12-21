@@ -81,7 +81,7 @@ test("só os endereços da lista pedem assinatura, inclusive nos comandos anteri
     return { status: resposta.status, codigo: (await resposta.json()).codigo };
   };
   try {
-    for (const comando of ["terminal_provar", "terminal_parear", "nuvem_parear", "nuvem_situacao", "operacao_assinar"]) {
+    for (const comando of ["terminal_provar", "terminal_parear", "nuvem_situacao", "nuvem_executar", "nuvem_resultado", "operacao_assinar"]) {
       for (const cabecalhos of [{}, { Origin: "http://192.168.0.10:3000" }, { Origin: "http://localhost:8080" }, { Origin: `http://127.0.0.1:${servidor.address().port}` }]) {
         assert.deepEqual(await pedir({ ...provar, comando }, cabecalhos), { status: 200, codigo: "ORIGEM_NAO_AUTORIZADA" });
       }

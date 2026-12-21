@@ -197,12 +197,12 @@ test("cópias ficam entre 1 e 10 e PDF de teste não usa dados fiscais", () => {
 
 test("PDV não dá rollback da venda se a impressão falhar", () => {
   const shell = fonte("components/pdv/pdv-shell.tsx");
-  assert.match(shell, /if \(!emitirNfceAutomaticoPdv\)/);
+  assert.match(shell, /if \(!emissaoFiscal\.emitir\)/);
   assert.match(shell, /tentarImpressaoPosVenda/);
   assert.match(shell, /Tentar novamente/);
-  const posFinalizar = shell.indexOf("finalizarVendaPdv(");
+  const posFinalizar = shell.indexOf("enviarVendaPdv(");
   const posImpressao = shell.indexOf("iniciarImpressaoSemBloquear(", posFinalizar);
-  assert.ok(posImpressao > posFinalizar);
+  assert.ok(posFinalizar >= 0 && posImpressao > posFinalizar);
   assert.doesNotMatch(shell, /await tentarImpressaoPosVenda/);
   assert.match(shell, /Venda concluída, mas não foi possível imprimir/);
   assert.match(shell, /NFC-e autorizada, mas não foi possível imprimir/);
@@ -253,7 +253,8 @@ test("agente local escuta só 127.0.0.1 e o web descobre a porta", () => {
   const cliente = fonte("lib/impressao/agente.ts");
   const versao = JSON.parse(fonte("print-agent/version.json"));
   assert.equal(versao.name, "UltraPDV Connector");
-  assert.equal(versao.version, "1.3.19");
+  assert.match(versao.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(versao.version, JSON.parse(fonte("print-agent/package.json")).version);
   assert.match(agente, /127\.0\.0\.1/);
   assert.match(agente, /PORTA_PADRAO/);
   assert.match(portas, /PORTA_PADRAO = 18181/);

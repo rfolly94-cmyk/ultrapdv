@@ -43,6 +43,9 @@ export async function POST(request: Request) {
   const comando = pedido.comando;
   const administrador = sessao.perfil.trim().toLowerCase() === "administrador";
   const config = await carregarConfiguracaoMotor(sessao.empresaId);
+  if (config.transporte === "navegador") {
+    return Response.json({ ok: false, pagamentoRecebido: false, codigo: "TRANSPORTE_NAVEGADOR", erro: "O TEF desta empresa funciona pela nuvem. Atualize a tela." });
+  }
   if (comando === "configurar") {
     const credencial = decidirConfiguracaoProducao({
       administrador,
