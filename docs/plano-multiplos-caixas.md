@@ -6,9 +6,9 @@ Plano aprovado em 19/12/2026. Cada fase só começa com autorização.
 |---|---|---|
 | 1 | Segurança e integridade financeira | Concluída. Migrations aplicadas, inclusive a `20261219130000`; código publicado (`6cb02cc`) |
 | 2 | Terminais e identificação pelo Connector | Concluída. Migration `20261220100000` aplicada; código publicado; dois computadores pareados com TPM em produção |
-| 3 | Sessão de caixa por terminal e operador | Concluída e validada em produção em 20/12/2026 com dois computadores e dois operadores ao mesmo tempo. Opção desligada depois do teste |
-| 4 | Conferência, resumo, filtros e impressão | Implementada em 20/12/2026, sem migration; testada localmente; sem commit nem deploy |
-| 5 | Testes simultâneos e implantação gradual | Planejada. O teste simultâneo da Fase 3 já cobriu parte dela |
+| 3 | Sessão de caixa por terminal e operador | Concluída e validada em produção em 20/12/2026 com dois computadores e dois operadores ao mesmo tempo. Opção ligada de novo na empresa de testes em 20/12/2026, 22:23 |
+| 4 | Conferência, resumo, filtros e impressão | Concluída. Publicada (`1b6f678`, permissões em `6aca47a`); migration `20261225100000` aplicada; testes funcionais aprovados em 20/12/2026 |
+| 5 | Testes simultâneos e implantação gradual | Planejamento proposto em 20/12/2026; aguarda aprovação |
 
 ## Fase 1: como ficou
 
@@ -63,11 +63,11 @@ Implantação: a migration `20261220100000` exige a `20261219120000`, independe 
 - Ligada: um caixa aberto por terminal, só de quem o abriu. Venda, recebimento de fiado, devolução, edição e gaveta entram no caixa do terminal e do operador que fazem a operação. Abrir exige terminal ativo.
 - O servidor informa o terminal ao banco no cabeçalho `x-ultrapdv-terminal`, lido da credencial assinada (`lib/terminais/cabecalho.ts`). O banco confere empresa, login, chave e prazo. Só as funções `srv_*` leem o cabeçalho.
 - A escolha do caixa fica em `caixa_travar_aberto_interno`. Funções novas que lançam no caixa devem usá-la.
-- Intervenção: o administrador informa o motivo e, por 30 minutos, pode fazer sangria, suprimento e fechar o caixa de outra pessoa. Não permite vender nele. Reabrir caixa alheio registra a intervenção com o motivo da reabertura. Fica em `caixa_eventos`.
+- Caixa de outro operador: o administrador só vê, imprime e, em último caso, faz o encerramento administrativo (seção "Etapa 5.1"). A intervenção de 30 minutos foi retirada.
 - Reabertura: o último caixa do terminal, sem outro aberto nele. Caixa de um modo não reabre no outro.
-- Pendências que impedem fechar, só com a opção ligada: PIX recebido sem venda ou ainda no prazo, criado naquele caixa (`cobrancas_pix.caixa_id`), e TEF em andamento ou sem confirmação no Connector do terminal. O administrador pode fechar com justificativa; a transação não é alterada.
-- PIX Local aguardando confirmação manual não impede o fechamento, porque não tem prazo nem confirmação do banco. O banco exige a prova assinada com o TEF livre.
-- O estado do TEF vem da prova assinada pelo Connector, levada pelo navegador (seção "Prova assinada do terminal"). Sem ela, só o administrador fecha, com justificativa.
+- Pendências que impedem fechar, só com a opção ligada: PIX recebido sem venda ou ainda no prazo, criado naquele caixa (`cobrancas_pix.caixa_id`), e TEF em andamento ou sem confirmação no Connector do terminal. O administrador pode fechar o **próprio** caixa com justificativa; a transação não é alterada.
+- PIX Local aguardando confirmação manual não impede o fechamento pelo dono, porque não tem prazo nem confirmação do banco. No encerramento administrativo impede. O banco exige a prova assinada com o TEF livre.
+- O estado do TEF vem da prova assinada pelo Connector, levada pelo navegador (seção "Prova assinada do terminal"). Sem ela, só o administrador fecha, e só o próprio caixa, com justificativa.
 
 Implantação: a migration `20261221100000` exige a `20261219120000` e a `20261220100000` e independe da `20261219130000`. Pode vir antes ou depois do código. Só ligue a opção com o código novo publicado: o anterior não encontra o caixa por terminal e não vende.
 
@@ -91,7 +91,7 @@ Implementada em 20/12/2026. Não tem migration nem altera permissões, Connector
 
 - **Histórico** (aba "Histórico", antes "Caixas Anteriores"): filtros por período (padrão hoje, até 31 dias, pela data de abertura), terminal, operador e situação (aberto, fechado, com divergência, reaberto). Caixas abertos aparecem qualquer que seja o período. Os filtros ficam na URL e são validados no servidor (`lerFiltrosHistoricoCaixa`, `lib/caixa/historico.ts`); a consulta é sempre da empresa da sessão. Até 200 caixas por consulta; acima disso a tela pede um período menor.
 - **Resumo do caixa** (gaveta lateral): operador, terminal, abertura e fechamento; vendas em dinheiro, PIX, crédito, débito, outros e fiado; recebimentos de fiado; saldo inicial, suprimentos, sangrias, devoluções, esperado, contado e divergência; conferência por meio; movimentos e a linha do tempo.
-- **Linha do tempo**: abertura, cada fechamento, reaberturas e intervenções do administrador (`caixa_eventos`, tipos `intervencao` e `fechamento_excepcional`), com motivo.
+- **Linha do tempo**: abertura, cada fechamento, reaberturas, encerramentos administrativos e fechamentos com justificativa (`caixa_eventos`), com motivo. Intervenções antigas, se houver, continuam aparecendo.
 - **Consolidado** (aba "Consolidado"): só com `configuracoes.editar_empresa`; quem não tem cai no Histórico. Totais do período, soma por terminal e por operador, caixas com divergência.
 - **Visibilidade**: ver "Permissões por operador".
 - **Fechamento cego**: caixa aberto com o cego ligado continua sem o esperado e sem os totais por meio para quem não é administrador, na tela e na impressão. Caixa fechado mostra tudo. O consolidado com caixa aberto oculto mostra "—" no total em vez de somar pela metade.
@@ -104,7 +104,7 @@ Testes: `lib/caixa/historico.test.ts` (filtros, visibilidade, fiado, resumo, div
 
 ## Permissões por operador
 
-Revisão de 20/12/2026. Código e migration `20261225100000_caixa_leitura_por_operador.sql` prontos, ainda sem commit e sem aplicar. Publique o código antes de aplicar a migration.
+Revisão de 20/12/2026. Código publicado em `6aca47a` e migration `20261225100000_caixa_leitura_por_operador.sql` aplicada no Supabase em seguida, no mesmo dia. Conferido em uso com o modo independente ligado; testes funcionais aprovados no mesmo dia.
 
 "Administrador" aqui é quem tem `configuracoes.editar_empresa`: perfil administrador, gerente por padrão, ou permissão personalizada.
 
@@ -112,13 +112,58 @@ Revisão de 20/12/2026. Código e migration `20261225100000_caixa_leitura_por_op
 |---|---|---|
 | Quem não é administrador vê | O caixa compartilhado e os próprios caixas por terminal | Só os caixas que abriu, inclusive os antigos do modo tradicional |
 | Sangria, suprimento, fechar, reabrir | No caixa compartilhado, conforme as permissões do Caixa | Só no próprio caixa e no próprio terminal |
-| Administrador | Vê todos | Vê todos; para operar o de outro, precisa intervir com motivo (30 minutos, em `caixa_eventos`) |
+| Administrador | Vê todos | Vê, fiscaliza e imprime todos. No de outro operador, só o encerramento administrativo |
 
 - **Sistema**: `caixaVisivelParaUsuario` (`lib/caixa/historico.ts`) vale no histórico, na lista de anteriores do painel, em `carregarDetalheCaixa` (resumo e impressão) e na consulta do assistente (`lib/caixa/visibilidade-servidor.ts`).
-- **Banco**: a RLS de `caixas`, movimentos, fechamentos, meios, reaberturas e eventos segue a mesma regra. `srv_intervir_caixa` exige administrador, e a intervenção perde o efeito se a permissão for retirada.
+- **Banco**: a RLS de `caixas`, movimentos, fechamentos, meios, reaberturas e eventos segue a mesma regra. `srv_intervir_caixa` exige administrador e só serve ao próprio caixa.
 - O aviso de caixa aberto em dia anterior e o fechamento cego procuram caixas com o cliente do servidor, porque precisam considerar os de todos os operadores.
 - O contador tem `caixa.acessar`, mas não é administrador: no modo independente não vê caixas de operadores.
 - Relatórios de vendas e a fila de devoluções pendentes continuam sendo da empresa, conforme as permissões próprias.
+
+### Decisão: administrador não movimenta caixa de outro operador
+
+Decidido em 20/12/2026. No modo independente, o administrador pode ver, fiscalizar e imprimir relatórios de todos os caixas, mas não interfere nas movimentações financeiras de outro operador. O modo tradicional não muda: o caixa é compartilhado.
+
+Cumprida pela etapa 5.1, abaixo. Até 20/12/2026 nenhuma intervenção foi registrada nem houve movimento de terceiro em caixa independente.
+
+Caminho indireto que continua: quem administra usuários pode redefinir a senha do operador e entrar como ele. A redefinição não gera registro (etapa 5.2). O caixa ainda exige o computador pareado em que foi aberto.
+
+Não são interferência no caixa alheio: cancelar, editar ou estornar venda e registrar devolução (o dinheiro sai do caixa de quem faz a operação); substituir o computador de um terminal; o fechamento com justificativa do próprio caixa.
+
+### Etapa 5.1: encerramento administrativo
+
+Implementada em 20/12/2026. Publicada em 20/12/2026: migration `20261226100000` aplicada antes do código. Falta conferir a tela com senha e Connector reais.
+
+- Só fecha o caixa independente aberto por outro operador. Não vende, não faz sangria nem suprimento e não reabre. Quem reabre é o operador que abriu, se tiver a permissão.
+- Exige `configuracoes.editar_empresa` e `caixa.fechar`, a senha de quem encerra e motivo de 8 a 500 caracteres. A senha é conferida no servidor e nunca vai ao banco.
+- Exige o computador pareado em que o caixa foi aberto, com prova assinada nova (finalidade `fechar`) e TEF livre. TEF pendente, em uso ou ilegível impede.
+- PIX do caixa sem desfecho impede, mesmo vencido, e também o PIX Local aguardando confirmação. A tela consulta o provedor antes; a consulta não cria nem cancela cobrança.
+- Computador substituído ou pareado de novo depois da abertura impede: as transações do computador anterior não aparecem na prova do novo.
+- Não há janela de tempo. A dispensa de ser o dono existe só dentro da transação do encerramento (`caixa_em_encerramento_interno`).
+- O fechamento é o de sempre (`rpc_confirmar_fechamento_caixa`): não altera movimentos, e o operador original continua no caixa. O registro fica em `caixa_eventos`, tipo `encerramento_administrativo`, com motivo e o retrato em `detalhes`: administrador, operador, terminal, abertura, encerramento, esperado, contado, divergência e meios. Aparece no histórico e na impressão térmica.
+- Com fechamento cego e o caixa reaberto, o retrato fica oculto para quem não é administrador.
+- Conta como administrador quem tem `editar_empresa`, o que inclui o gerente no perfil padrão.
+
+Consequências: sem o Connector ou com o computador perdido, o encerramento administrativo não é possível, e o caixa segue aberto até o operador fechar. O administrador que não consegue identificar o próprio computador perde a saída que usava a intervenção.
+
+Implantação: aplicar primeiro a migration e publicar o código em seguida. Com a migration e o código antigo, os botões de intervenção passam a mostrar recusa. Com o código novo e sem a migration, o encerramento avisa que não está disponível, mas o banco ainda aceitaria a intervenção.
+
+## Fase 5: planejamento proposto
+
+Aguarda aprovação. Cada etapa com migration, commit, deploy ou instalador pede autorização própria. PayGo, motor TEF e motor fiscal ficam fora.
+
+| Etapa | Conteúdo | Pronto quando |
+|---|---|---|
+| 5.1 | Retirar a intervenção (tela, servidor e banco) e criar o encerramento administrativo. **Publicada; falta conferir na tela** | Nenhum caminho do administrador lança em caixa alheio; tradicional sem mudança |
+| 5.2 | Fechar lacunas de operação: avisar ou impedir a desativação de usuário com caixa aberto; registrar redefinição de senha; definir o Mobile no modo independente | Cada caso tem regra, mensagem e teste |
+| 5.3 | Testes simultâneos em banco local: vários terminais vendendo, recebendo, cancelando, devolvendo, fechando e reabrindo ao mesmo tempo; repetição de envio; queda no meio | Soma dos caixas igual à soma dos movimentos; nenhuma duplicidade nem lançamento em caixa errado |
+| 5.4 | Connector 1.3.65: validação básica da homologação PayGo com o motor novo e publicação do instalador | Validação registrada; instalador publicado |
+| 5.5 | Piloto na empresa de testes, com conferência diária só de leitura | Fechamentos seguidos sem diferença sem explicação, nos dois terminais |
+| 5.6 | Liberação por empresa, uma de cada vez | Computadores pareados, caixas fechados, opção ligada, primeiro fechamento conferido |
+
+Volta atrás: fechar todos os caixas e desligar a opção. O histórico é preservado.
+
+Mobile hoje: a venda não entra em caixa nenhum, nos dois modos. O recebimento de fiado entra no caixa compartilhado no modo tradicional e, no independente, é recusado, porque o aplicativo não tem terminal (pela leitura do código; falta testar).
 
 ## Validação em produção da Fase 3
 
@@ -212,7 +257,7 @@ Operador e acesso:
 - O usuário autenticado é o operador. Sem login adicional, PIN ou troca rápida.
 - Registrar login, último acesso e logout explícito. Atualizar a página ou renovar o token não é novo login.
 - Abertura e fechamento do caixa têm horários próprios.
-- A sessão pertence a empresa, terminal e operador. Só o operador responsável opera nela, conforme suas permissões; o administrador autorizado intervém com auditoria.
+- A sessão pertence a empresa, terminal e operador. Só o operador responsável opera nela, conforme suas permissões. O administrador vê, fiscaliza e imprime, mas não movimenta (decisão de 20/12/2026; substitui a intervenção com auditoria).
 - Outro funcionário entra com as próprias credenciais e abre a própria sessão depois do encerramento da anterior naquele terminal.
 - Sair sem fechar preserva a sessão para ser retomada.
 
@@ -227,7 +272,7 @@ Terminais:
 TEF e PIX:
 
 - Transação financeira pendente bloqueia o fechamento.
-- Com o Connector indisponível, o administrador autorizado pode fechar excepcionalmente, com justificativa e auditoria. A transação desconhecida continua desconhecida.
+- Com o Connector indisponível, o administrador autorizado pode fechar excepcionalmente, com justificativa e auditoria. Em caixa de outro operador, depende da decisão pendente de 20/12/2026. A transação desconhecida continua desconhecida.
 - Recuperação e reconciliação são preservadas. O motor TEF não muda.
 
 Resumo de caixas:

@@ -10,6 +10,8 @@ import {
   caixaAtendeSituacao,
   caixaTemDivergencia,
   caixaVisivelParaUsuario,
+  retratoEncerramento,
+  semValoresDoEncerramento,
   intervaloHistoricoCaixa,
   type CaixaHistoricoItem,
   type CaixaIntervencao,
@@ -554,25 +556,6 @@ export async function nomeTerminalDaEmpresa(empresaId: string, terminalId: strin
   return texto(data.nome);
 }
 
-/** O caixa pedido só aparece para quem registrou a intervenção há até 30 minutos. */
-async function intervencaoVigente(
-  supabase: ClienteCaixa,
-  empresaId: string,
-  caixaId: string,
-  usuarioId: string
-) {
-  const { data } = await supabase
-    .from("caixa_eventos")
-    .select("id")
-    .eq("empresa_id", empresaId)
-    .eq("caixa_id", caixaId)
-    .eq("usuario_id", usuarioId)
-    .eq("tipo", "intervencao")
-    .gt("created_at", new Date(Date.now() - 30 * 60 * 1000).toISOString())
-    .limit(1);
-  return Boolean(data?.length);
-}
-
 /**
  * Livro, nomes, fechamentos, reaberturas, gaveta e terminais de um conjunto de
  * caixas já filtrado pela empresa. Base comum da tela do caixa e do histórico.
@@ -657,7 +640,7 @@ function resumoAnterior(
   };
 }
 
-/** Intervenções e fechamentos excepcionais do administrador, com o motivo. */
+/** Encerramentos administrativos e fechamentos excepcionais, com o motivo. */
 async function carregarIntervencoes(
   supabase: ClienteCaixa,
   empresaId: string,
@@ -669,9 +652,9 @@ async function carregarIntervencoes(
   }
   const { data } = await supabase
     .from("caixa_eventos")
-    .select("id, caixa_id, tipo, usuario_id, motivo, created_at")
+    .select("*")
     .eq("empresa_id", empresaId)
-    .in("tipo", ["intervencao", "fechamento_excepcional"])
+    .in("tipo", ["intervencao", "fechamento_excepcional", "encerramento_administrativo"])
     .in("caixa_id", idsCaixa)
     .order("created_at", { ascending: true });
 
@@ -682,6 +665,7 @@ async function carregarIntervencoes(
     usuario_id: unknown;
     motivo: unknown;
     created_at: unknown;
+    detalhes?: unknown;
   }>;
   const permitidos = new Set(idsCaixa);
   const nomes = await nomesUsuarios(
@@ -696,10 +680,11 @@ async function carregarIntervencoes(
     const lista = porCaixa.get(caixaId) ?? [];
     lista.push({
       id: String(linha.id ?? ""),
-      tipo: linha.tipo === "fechamento_excepcional" ? "fechamento_excepcional" : "intervencao",
+      tipo: linha.tipo as CaixaIntervencao["tipo"],
       em: String(linha.created_at ?? ""),
       porNome: nomes.get(String(linha.usuario_id ?? "")) ?? null,
       motivo: texto(linha.motivo) || "",
+      encerramento: retratoEncerramento(linha.detalhes),
     });
     porCaixa.set(caixaId, lista);
   }
@@ -797,6 +782,7 @@ export async function carregarHistoricoCaixas(
           ...sanitizarSessaoCaixaAbertoCego(item),
           ciclos_fechamento: sanitizarCiclosFechamentoCego(item.ciclos_fechamento),
           fiado: null,
+          intervencoes: semValoresDoEncerramento(item.intervencoes),
         }
       : item;
     if (caixaAtendeSituacao(final, filtros.situacao)) {
@@ -849,8 +835,6 @@ export async function carregarPainelCaixa(
     usuarioId?: string;
     /** Permissão de administrador conferida por quem chama. */
     gestor?: boolean;
-    /** Caixa de outro operador, sob intervenção. */
-    caixaId?: string;
   }
 ): Promise<PainelCaixa> {
   const supabase = createAdminClient();
@@ -878,17 +862,7 @@ export async function carregarPainelCaixa(
     : null;
   const usuarioId = opcoes?.usuarioId ?? "";
   const abertos = caixas.filter((caixa) => caixa.status === "aberto");
-  const pedido =
-    (opcoes?.gestor &&
-      usuarioId &&
-      abertos.find((caixa) => caixa.por_terminal && caixa.id === opcoes.caixaId)) ||
-    null;
-  const emIntervencao =
-    pedido && (await intervencaoVigente(supabase, id, pedido.id, usuarioId))
-      ? pedido
-      : null;
-  const aberto =
-    emIntervencao ?? caixaDaOperacao(abertos, { terminalId, usuarioId });
+  const aberto = caixaDaOperacao(abertos, { terminalId, usuarioId });
   const atuaisMovimentos = aberto ? porCaixa.get(aberto.id) ?? [] : [];
   const totaisAtual = totaisDoLivro(atuaisMovimentos);
   const atualBruto = aberto
@@ -952,16 +926,15 @@ export async function carregarPainelCaixa(
       filial_id: caixa.filial_id ? String(caixa.filial_id) : null,
     }))
   );
+  // Nem o administrador reabre o caixa independente de outro operador.
   const podeReabrir =
     !configuracao.porTerminal ||
-    opcoes?.gestor === true ||
     doMesmoModo.some(
       (caixa) => caixa.id === reabrirId && caixa.usuario_abertura_id === usuarioId
     );
 
   return {
     porTerminal: configuracao.porTerminal,
-    intervencao: emIntervencao !== null,
     totalAbertos: abertos.length,
     outrosAbertos: abertos
       .filter(
@@ -977,6 +950,7 @@ export async function carregarPainelCaixa(
         terminalNome: terminais.get(String(caixa.terminal_id)) ?? null,
         abertoEm: String(caixa.aberto_em),
         nesteTerminal: terminalId !== null && caixa.terminal_id === terminalId,
+        proprio: caixa.usuario_abertura_id === usuarioId,
       })),
     atual: atualSanitizado,
     anteriores,
@@ -1102,5 +1076,6 @@ export async function carregarDetalheCaixa(input: {
     ...sanitizarSessaoCaixaAbertoCego(detalhe),
     ciclos_fechamento: sanitizarCiclosFechamentoCego(detalhe.ciclos_fechamento),
     fiado: null,
+    intervencoes: semValoresDoEncerramento(detalhe.intervencoes),
   };
 }

@@ -8,6 +8,10 @@ import { PageAlert } from "@/components/ui/page-alert";
 import { CaixaConferenciaMeios } from "@/components/caixa/caixa-conferencia-meios";
 import { CaixaContadorDinheiro } from "@/components/caixa/caixa-contador-dinheiro";
 import {
+  encerrarCaixaAdministrativo,
+  iniciarEncerramentoCaixa,
+} from "@/app/caixa/encerramento-actions";
+import {
   confirmarFechamentoCaixa,
   iniciarFechamentoCaixa,
 } from "@/app/caixa/actions";
@@ -18,6 +22,7 @@ import {
   rotuloStatusDiferencaCaixa,
   statusDiferencaCaixa,
 } from "@/lib/caixa/conferencia";
+import { validarMotivoAdministrativo } from "@/lib/caixa/reabertura";
 import { parseValorCaixa } from "@/lib/caixa/valor";
 import { comProva } from "@/lib/terminais/navegador";
 import type { ConferenciaCaixa, MeioConferenciaCaixa } from "@/lib/caixa/tipos";
@@ -35,12 +40,15 @@ export function ModalFecharCaixa({
   caixaId,
   operadorNome,
   conferenciaInicial,
+  administrativo = false,
   onClose,
 }: {
   open: boolean;
   caixaId: string;
   operadorNome: string | null;
   conferenciaInicial: ConferenciaCaixa | null;
+  /** Encerramento do caixa de outro operador: pede motivo e senha. */
+  administrativo?: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -58,6 +66,8 @@ export function ModalFecharCaixa({
     return inicial;
   });
   const [observacao, setObservacao] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   /** Preenchida só quando há transação pendente e o usuário é administrador. */
   const [justificativa, setJustificativa] = useState<string | null>(null);
@@ -75,6 +85,8 @@ export function ModalFecharCaixa({
     setConferencia(null);
     setValores({});
     setObservacao("");
+    setMotivo("");
+    setSenha("");
     setJustificativa(null);
     setErro(null);
     setContadorChave(null);
@@ -83,7 +95,9 @@ export function ModalFecharCaixa({
 
   function carregar() {
     startTransition(async () => {
-      const saida = await iniciarFechamentoCaixa({ caixaId });
+      const saida = administrativo
+        ? await iniciarEncerramentoCaixa({ caixaId })
+        : await iniciarFechamentoCaixa({ caixaId });
       if (!saida.ok) {
         setErro(saida.erro);
         return;
@@ -150,6 +164,41 @@ export function ModalFecharCaixa({
     setEtapa("resumo");
   }
 
+  function encerrar() {
+    if (!conferencia) {
+      return;
+    }
+    const validado = validarMotivoAdministrativo(motivo);
+    if (!validado.ok) {
+      setErro(validado.erro);
+      return;
+    }
+    startTransition(async () => {
+      const saida = await comProva((prova) =>
+        encerrarCaixaAdministrativo({
+          caixaId,
+          versaoLivro: conferencia.versao_livro,
+          meios: conferencia.meios.map((meio) => ({
+            chave: meio.chave,
+            valorInformado: valores[meio.chave] ?? "",
+          })),
+          motivo: validado.motivo,
+          senha,
+          prova,
+        })
+      );
+      setSenha("");
+      if (!saida.ok) {
+        setErro(saida.erro);
+        return;
+      }
+      setErro(null);
+      setResultado(saida);
+      setEtapa("resultado");
+      router.refresh();
+    });
+  }
+
   function confirmar() {
     if (!conferencia) {
       return;
@@ -190,7 +239,9 @@ export function ModalFecharCaixa({
           etapa === "resultado"
             ? "Caixa fechado"
             : etapa === "resumo"
-              ? "Confirmar fechamento"
+              ? administrativo
+                ? "Confirmar encerramento administrativo"
+                : "Confirmar fechamento"
               : "Conferência do caixa"
         }
         onClose={() => {
@@ -233,12 +284,14 @@ export function ModalFecharCaixa({
                   <button
                     type="button"
                     className="updv-btn updv-btn-primary"
-                    disabled={pending || !conferencia}
-                    onClick={confirmar}
+                    disabled={pending || !conferencia || (administrativo && !senha)}
+                    onClick={administrativo ? encerrar : confirmar}
                   >
                     {pending
                       ? "Fechando..."
-                      : justificativa === null
+                      : administrativo
+                        ? "Encerrar caixa"
+                        : justificativa === null
                         ? "Confirmar fechamento"
                         : "Fechar mesmo assim"}
                   </button>
@@ -419,7 +472,46 @@ export function ModalFecharCaixa({
                 }
               />
 
-              {etapa === "resumo" ? (
+              {etapa === "resumo" && administrativo ? (
+                <form
+                  className="space-y-3 text-[13px]"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (senha && !pending) {
+                      encerrar();
+                    }
+                  }}
+                >
+                  <p className="text-zinc-600">
+                    Você está encerrando o caixa de {operadorNome || "outro operador"}.
+                    Seu nome, o motivo, os valores e a divergência ficam registrados.
+                    Nenhuma movimentação é alterada.
+                  </p>
+                  <label className="block font-medium text-zinc-800">
+                    Motivo
+                    <textarea
+                      className="updv-input mt-1 h-auto w-full py-2"
+                      rows={2}
+                      maxLength={500}
+                      value={motivo}
+                      onChange={(event) => setMotivo(event.target.value)}
+                      placeholder="Ex.: operador saiu sem fechar o caixa"
+                    />
+                  </label>
+                  <label className="block font-medium text-zinc-800">
+                    Sua senha de acesso
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      className="updv-input mt-1 w-full"
+                      value={senha}
+                      onChange={(event) => setSenha(event.target.value)}
+                    />
+                  </label>
+                </form>
+              ) : null}
+
+              {etapa === "resumo" && !administrativo ? (
                 <label className="block text-[13px]">
                   <span className="text-xs font-medium text-zinc-600">
                     Observação (opcional)

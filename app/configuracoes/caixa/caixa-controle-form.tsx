@@ -217,7 +217,7 @@ export function CaixaControleForm({
         </h2>
         <p className="mt-1 text-[13px] text-zinc-500">
           {porTerminal
-            ? "Cada computador tem o próprio caixa, e só quem abriu vende e recebe nele. O administrador pode intervir informando o motivo."
+            ? "Cada computador tem o próprio caixa, e só quem abriu vende e recebe nele. O administrador vê todos os caixas e pode encerrar um caixa abandonado, com senha e motivo, mas não movimenta o caixa de outro operador."
             : "A empresa usa um único caixa, compartilhado por todos os computadores e operadores."}
         </p>
         {erroTerminal ? (

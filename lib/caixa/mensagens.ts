@@ -25,7 +25,7 @@ export const MENSAGEM_REABRIR_ULTIMO_FECHADO =
 export const MENSAGEM_REABRIR_COM_ABERTO =
   "Já existe um caixa aberto para esta empresa.";
 
-export const MENSAGEM_MOTIVO_INTERVENCAO =
+export const MENSAGEM_MOTIVO_ADMINISTRATIVO =
   "Informe o motivo com pelo menos 8 caracteres.";
 
 export const MENSAGEM_CAIXA_TERMINAL_INDISPONIVEL =

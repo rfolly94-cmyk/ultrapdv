@@ -64,7 +64,6 @@ export default async function CaixaPage({ searchParams }: PageProps) {
       podeRevelarEsperadoCego,
       usuarioId: sessao.usuarioId,
       gestor,
-      caixaId: typeof params.caixa === "string" ? params.caixa : undefined,
     }),
     aba === "atual"
       ? Promise.resolve(null)

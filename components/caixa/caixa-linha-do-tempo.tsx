@@ -9,6 +9,7 @@ const ICONE = {
   fechamento: LockKeyhole,
   reabertura: RotateCcw,
   intervencao: ShieldAlert,
+  encerramento: ShieldAlert,
 } as const;
 
 const ROTULO = {
@@ -16,6 +17,7 @@ const ROTULO = {
   fechamento: "Fechamento",
   reabertura: "Reabertura",
   intervencao: "Intervenção",
+  encerramento: "Encerramento administrativo",
 } as const;
 
 const COR = {
@@ -23,9 +25,10 @@ const COR = {
   fechamento: "bg-zinc-100 text-zinc-700",
   reabertura: "bg-amber-50 text-amber-800",
   intervencao: "bg-rose-50 text-rose-700",
+  encerramento: "bg-rose-50 text-rose-700",
 } as const;
 
-/** Abertura, fechamentos, reaberturas e intervenções do administrador, em ordem. */
+/** Abertura, fechamentos, reaberturas e encerramentos administrativos, em ordem. */
 export function CaixaLinhaDoTempo(props: {
   aberto_em: string;
   usuario_abertura_nome: string | null;

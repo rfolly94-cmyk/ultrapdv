@@ -311,6 +311,7 @@ const ROTULO_EVENTO: Record<string, string> = {
   fechamento: "Fechado",
   reabertura: "Reaberto",
   intervencao: "Intervencao",
+  encerramento: "Encerrado pela administracao",
 };
 
 function blocoValores(

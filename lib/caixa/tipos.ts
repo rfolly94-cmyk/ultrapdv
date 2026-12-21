@@ -204,6 +204,8 @@ export type CaixaAbertoOutro = {
   terminalNome: string | null;
   abertoEm: string;
   nesteTerminal: boolean;
+  /** Aberto por quem consulta, em outro computador ou sem o computador identificado. */
+  proprio: boolean;
 };
 
 export type PainelCaixa = {
@@ -215,8 +217,6 @@ export type PainelCaixa = {
   caixaReabrirElegivelId: string | null;
   /** Cada terminal tem o próprio caixa, do operador que o abriu. */
   porTerminal: boolean;
-  /** `atual` é de outro operador e está sob intervenção de quem consulta. */
-  intervencao: boolean;
   outrosAbertos: CaixaAbertoOutro[];
   totalAbertos: number;
 };

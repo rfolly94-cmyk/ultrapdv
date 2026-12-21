@@ -13,6 +13,8 @@ import {
   intervaloHistoricoCaixa,
   lerFiltrosHistoricoCaixa,
   linhaDoTempoCaixa,
+  retratoEncerramento,
+  semValoresDoEncerramento,
   nomeArquivoConsolidadoCaixas,
   urlPdfConsolidadoCaixas,
   valoresResumoCaixa,
@@ -501,6 +503,45 @@ test("linha do tempo: abertura, fechamento, reabertura e intervenção em ordem"
   assert.equal(eventos[0].detalhe, "No Terminal 3");
   assert.match(String(eventos[2].detalhe), /Intervenção do administrador: Operador ausente/);
   assert.equal(eventos[3].detalhe, "Venda lançada depois");
+});
+
+test("linha do tempo: encerramento administrativo com o retrato gravado", () => {
+  const item = {
+    id: "e1",
+    tipo: "encerramento_administrativo" as const,
+    em: "2026-12-20T12:00:00Z",
+    porNome: "Rafael",
+    motivo: "Operador saiu sem fechar",
+    encerramento: retratoEncerramento({
+      operador_nome: "Lucas",
+      terminal_nome: "Terminal 3",
+      dinheiro_fisico_esperado: 77,
+      dinheiro_contado: 74,
+      diferenca: -3,
+    }),
+  };
+  const linha = (intervencoes: Array<typeof item>) =>
+    linhaDoTempoCaixa({
+      aberto_em: "2026-12-20T10:00:00Z",
+      usuario_abertura_nome: "Lucas",
+      terminal_nome: "Terminal 3",
+      ciclos_fechamento: [],
+      reaberturas: [],
+      intervencoes,
+    })[1];
+  const evento = linha([item]);
+  assert.equal(evento.tipo, "encerramento");
+  assert.equal(evento.porNome, "Rafael");
+  assert.equal(evento.diferenca, -3);
+  assert.match(
+    String(evento.detalhe),
+    /Operador saiu sem fechar · Operador do caixa: Lucas · Terminal: Terminal 3 · Esperado .*77,00, contado .*74,00/
+  );
+  // Fechamento cego com o caixa reaberto: sem valores.
+  const oculto = linha(semValoresDoEncerramento([item]) as Array<typeof item>);
+  assert.equal(oculto.diferenca, undefined);
+  assert.doesNotMatch(String(oculto.detalhe), /Esperado|77|74/);
+  assert.equal(retratoEncerramento(null), null);
 });
 
 // ---------------------------------------------------------------------------

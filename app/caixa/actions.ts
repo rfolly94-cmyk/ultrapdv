@@ -15,7 +15,7 @@ import {
 import { carregarDetalheCaixa, carregarFechamentoCego } from "@/lib/caixa/carregar";
 import { recusarSessaoCaixaSeControleDesativado } from "@/lib/caixa/controle-servidor";
 import {
-  validarMotivoIntervencao,
+  validarMotivoAdministrativo,
   validarMotivoReabertura,
 } from "@/lib/caixa/reabertura";
 import type { ConferenciaCaixa, MeioConferenciaCaixa } from "@/lib/caixa/tipos";
@@ -332,7 +332,7 @@ export async function confirmarFechamentoCaixa(input: {
   meios: Array<{ chave: string; valorInformado: string }>;
   observacao?: string;
   prova?: ProvaDoConector;
-  /** Só o administrador: fecha com transação pendente ou sem a consulta assinada. */
+  /** Só o administrador, no próprio caixa: fecha com transação pendente ou sem a consulta assinada. */
   justificativa?: string;
 }): Promise<
   | {
@@ -390,7 +390,7 @@ export async function confirmarFechamentoCaixa(input: {
     }
 
     if (gestor && input.justificativa !== undefined) {
-      const motivo = validarMotivoIntervencao(input.justificativa);
+      const motivo = validarMotivoAdministrativo(input.justificativa);
       if (!motivo.ok) {
         return { ok: false, erro: motivo.erro, exigeJustificativa: true };
       }
@@ -567,15 +567,13 @@ export async function reabrirCaixa(input: {
 }): Promise<ResultadoComProva> {
   try {
     const { supabase, usuarioId, empresaId } = await getContexto();
-    let gestor = false;
 
     try {
-      const sessao = await exigirOperacaoCaixa({
+      await exigirOperacaoCaixa({
         empresaId,
         acao: "reabrir",
         origem: "reabrirCaixa",
       });
-      gestor = temPermissao(sessao.permissoes, "configuracoes", "editar_empresa");
     } catch (error) {
       return resultadoNegacao(error);
     }
@@ -604,7 +602,7 @@ export async function reabrirCaixa(input: {
         { p_caixa_id: input.caixaId, p_motivo: motivo.motivo },
         desafio
       );
-    const tentativa = await executarComProva({
+    const { error, pedido } = await executarComProva({
       usuarioId,
       empresaId,
       finalidade: "reabrir",
@@ -612,28 +610,11 @@ export async function reabrirCaixa(input: {
       prova: input.prova,
       executar: reabrir,
     });
-    let error = tentativa.error;
-
-    // Reabrir o caixa de outra pessoa, ou em computador sem pareamento, é uma
-    // intervenção do administrador, com o mesmo motivo.
-    if (
-      gestor &&
-      error &&
-      (tentativa.semTerminal || /^Este caixa é de outro/.test(error.message))
-    ) {
-      const registro = await rpcServidor(usuarioId, "rpc_intervir_caixa", {
-        p_caixa_id: input.caixaId,
-        p_tipo: "intervencao",
-        p_motivo: motivo.motivo,
-      });
-      error = registro.error ?? (await reabrir()).error;
-    }
-
     if (error) {
       return {
         ok: false,
         erro: mensagemErroCaixa(error, "Não foi possível reabrir o caixa."),
-        pedido: tentativa.pedido,
+        pedido,
       };
     }
 
@@ -647,58 +628,6 @@ export async function reabrirCaixa(input: {
     return {
       ok: false,
       erro: mensagemErroCaixa(error, "Não foi possível reabrir o caixa."),
-    };
-  }
-}
-
-/** Permite ao administrador, por 30 minutos, operar o caixa de outra pessoa. */
-export async function intervirCaixa(input: {
-  caixaId: string;
-  motivo: string;
-}): Promise<Resultado> {
-  try {
-    const { usuarioId, empresaId } = await getContexto();
-
-    try {
-      await exigirOperacaoCaixa({
-        empresaId,
-        acao: "acessar",
-        origem: "intervirCaixa",
-      });
-      await exigirPermissao({
-        modulo: "configuracoes",
-        acao: "editar_empresa",
-      });
-    } catch (error) {
-      return resultadoNegacao(error);
-    }
-
-    if (!uuidCaixaValido(input.caixaId)) {
-      return { ok: false, erro: "Caixa inválido." };
-    }
-    const motivo = validarMotivoIntervencao(input.motivo);
-    if (!motivo.ok) {
-      return motivo;
-    }
-
-    const { error } = await rpcServidor(usuarioId, "rpc_intervir_caixa", {
-      p_caixa_id: input.caixaId,
-      p_tipo: "intervencao",
-      p_motivo: motivo.motivo,
-    });
-    if (error) {
-      return {
-        ok: false,
-        erro: mensagemErroCaixa(error, "Não foi possível registrar a intervenção."),
-      };
-    }
-
-    revalidatePath("/caixa");
-    return { ok: true };
-  } catch (error) {
-    return {
-      ok: false,
-      erro: mensagemErroCaixa(error, "Não foi possível registrar a intervenção."),
     };
   }
 }

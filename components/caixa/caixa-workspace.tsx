@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownToLine,
@@ -212,21 +211,9 @@ export function CaixaWorkspace({
           devolucoes={painel.devolucoesPendentes}
           podeRegistrar={
             podeMovimentarCaixa &&
-            !painel.intervencao &&
             (Boolean(atual) || !painel.controleAtivo)
           }
         />
-      ) : null}
-
-      {aba === "atual" && painel.intervencao && atual ? (
-        <PageAlert type="aviso" className="mx-0 mt-0">
-          Você está intervindo no caixa de{" "}
-          {atual.usuario_abertura_nome || "outro operador"}. As operações ficam
-          registradas no seu nome.{" "}
-          <Link href="/caixa" className="font-semibold underline">
-            Voltar ao meu caixa
-          </Link>
-        </PageAlert>
       ) : null}
 
       {aba === "atual" ? (
@@ -277,17 +264,15 @@ export function CaixaWorkspace({
                     </button>
                   </>
                 ) : null}
-                {painel.intervencao ? null : (
-                  <button
-                    type="button"
-                    className="updv-btn updv-btn-ghost"
-                    disabled={pendingGaveta}
-                    onClick={abrirGavetaManual}
-                  >
-                    <PanelBottomOpen className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-                    {pendingGaveta ? "Abrindo..." : "Abrir gaveta"}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="updv-btn updv-btn-ghost"
+                  disabled={pendingGaveta}
+                  onClick={abrirGavetaManual}
+                >
+                  <PanelBottomOpen className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                  {pendingGaveta ? "Abrindo..." : "Abrir gaveta"}
+                </button>
                 <button
                   type="button"
                   className="updv-btn updv-btn-ghost"
@@ -403,7 +388,7 @@ export function CaixaWorkspace({
       {aba === "atual" ? (
         <CaixaOutrosAbertos
           caixas={painel.outrosAbertos}
-          podeIntervir={podeConfigurar}
+          podeEncerrar={podeConfigurar && podeFechar}
         />
       ) : null}
       </div>
@@ -539,7 +524,9 @@ export function CaixaWorkspace({
             anterior.status === "fechado" &&
             anterior.id !== painel.caixaReabrirElegivelId ? (
               <PageAlert type="aviso" className="mx-0 mt-0">
-                Só é possível reabrir o último caixa fechado desta empresa.
+                {painel.porTerminal
+                  ? "Só quem abriu pode reabrir, e só o último caixa fechado deste terminal."
+                  : "Só é possível reabrir o último caixa fechado desta empresa."}
               </PageAlert>
             ) : null}
             {anterior.reaberto && anterior.reaberturas.length > 0 ? (

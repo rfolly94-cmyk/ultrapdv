@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { caixaDaOperacao } from "./por-terminal";
-import { validarMotivoIntervencao } from "./reabertura";
+import { validarMotivoAdministrativo } from "./reabertura";
 
 const fonte = (caminho: string) => readFileSync(caminho, "utf8");
 const SQL = fonte("supabase/migrations/20261221100000_caixa_por_terminal.sql");
@@ -54,9 +54,9 @@ test("fechar por terminal exige prova assinada com o TEF livre", () => {
   }
 });
 
-test("intervenção exige motivo", () => {
-  assert.equal(validarMotivoIntervencao("curto").ok, false);
-  assert.deepEqual(validarMotivoIntervencao("  operador ausente "), {
+test("ação administrativa exige motivo", () => {
+  assert.equal(validarMotivoAdministrativo("curto").ok, false);
+  assert.deepEqual(validarMotivoAdministrativo("  operador ausente "), {
     ok: true,
     motivo: "operador ausente",
   });
@@ -68,18 +68,60 @@ test("opção nasce desligada e os índices cobrem os dois modos", () => {
   assert.match(SQL, /ux_caixas_aberto_terminal[\s\S]*?\(empresa_id, terminal_id\)/);
 });
 
-test("intervenção e configuração exigem administrador antes do banco", () => {
-  const caixaActions = fonte("app/caixa/actions.ts");
-  const intervir = caixaActions.slice(
-    caixaActions.indexOf("export async function intervirCaixa"),
-    caixaActions.indexOf("export async function registrarDevolucaoVenda")
-  );
-  assert.ok(
-    intervir.indexOf('acao: "editar_empresa"') > 0 &&
-      intervir.indexOf('acao: "editar_empresa"') < intervir.indexOf("rpc_intervir_caixa")
-  );
-  assert.match(caixaActions, /if \(gestor && input\.justificativa !== undefined\)/);
+test("não há mais intervenção em caixa de outro operador", () => {
+  const actions = fonte("app/caixa/actions.ts");
+  assert.doesNotMatch(actions, /intervirCaixa|"intervencao"/);
+  assert.match(actions, /if \(gestor && input\.justificativa !== undefined\)/);
+  const reabrir = actions.slice(actions.indexOf("export async function reabrirCaixa"));
+  assert.doesNotMatch(reabrir, /rpc_intervir_caixa/);
+  assert.doesNotMatch(fonte("lib/caixa/carregar.ts"), /intervencaoVigente|const podeReabrir =[^;]*gestor/);
+});
 
+test("encerramento administrativo: administrador, motivo, senha e prova antes do banco", () => {
+  const actions = fonte("app/caixa/encerramento-actions.ts");
+  const encerrar = actions.slice(
+    actions.indexOf("export async function encerrarCaixaAdministrativo")
+  );
+  const ordem = [
+    "exigirAdministradorDoCaixa(",
+    "validarMotivoAdministrativo(",
+    "conferirSenha(sessao.usuarioId, input.senha)",
+    "executarComProva(",
+    '"rpc_encerrar_caixa_administrativo"',
+  ].map((trecho) => encerrar.indexOf(trecho));
+  assert.ok(ordem.every((posicao, i) => posicao > (ordem[i - 1] ?? 0)), String(ordem));
+  assert.match(encerrar, /finalidade: "fechar"/);
+  assert.match(actions, /modulo: "configuracoes",\s+acao: "editar_empresa"/);
+  assert.match(actions, /exigirOperacaoCaixa\(\{ empresaId: sessao\.empresaId, acao: "fechar"/);
+  // A senha não vai ao banco nem ao log.
+  assert.doesNotMatch(actions, /p_senha|console\./);
+});
+
+test("banco: encerramento sem janela de tempo nem dispensa de pendência", () => {
+  const sql = fonte("supabase/migrations/20261226100000_caixa_encerramento_administrativo.sql");
+  const funcao = (nome: string) => {
+    const inicio = sql.indexOf(`FUNCTION public.${nome}(`);
+    assert.ok(inicio > 0, nome);
+    return sql.slice(inicio, sql.indexOf("\n$$;", inicio));
+  };
+  for (const nome of ["caixa_exigir_operador_interno", "caixa_exigir_prova_operacao_interno"]) {
+    assert.doesNotMatch(funcao(nome), /caixa_tem_evento_recente_interno/);
+  }
+  const pendencia = funcao("caixa_exigir_sem_pendencia_interno");
+  assert.match(
+    pendencia,
+    /NOT v_encerrando AND v_caixa\.usuario_abertura_id = auth\.uid\(\)\s+AND public\.caixa_tem_evento_recente_interno/
+  );
+  assert.match(pendencia, /v_encerrando AND p\.status IN \('pendente', 'aguardando_confirmacao'\)/);
+  assert.match(funcao("srv_intervir_caixa"), /AND usuario_abertura_id = p_usuario_id/);
+  for (const nome of ["srv_iniciar_encerramento_caixa", "srv_encerrar_caixa_administrativo"]) {
+    assert.match(sql, new RegExp(`REVOKE ALL ON FUNCTION public\\.${nome}\\([^)]*\\) FROM PUBLIC, anon, authenticated`));
+    assert.match(sql, new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${nome}\\([^)]*\\) TO service_role;`));
+  }
+  assert.doesNotMatch(sql, /\b(UPDATE|DELETE FROM|TRUNCATE) public\./);
+});
+
+test("configuração do caixa exige administrador antes do banco", () => {
   const config = fonte("app/configuracoes/caixa/actions.ts");
   const definir = config.slice(
     config.indexOf("export async function definirCaixaPorTerminal"),

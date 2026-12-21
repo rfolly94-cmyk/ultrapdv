@@ -28,7 +28,11 @@ function Selos({ caixa }: { caixa: CaixaHistoricoItem }) {
         <StatusBadge status="cancelada">Divergência</StatusBadge>
       ) : null}
       {caixa.intervencoes.length > 0 ? (
-        <StatusBadge status="pendente">Intervenção</StatusBadge>
+        <StatusBadge status="pendente">
+          {caixa.intervencoes.some((item) => item.tipo === "encerramento_administrativo")
+            ? "Encerrado pela administração"
+            : "Com justificativa"}
+        </StatusBadge>
       ) : null}
     </div>
   );

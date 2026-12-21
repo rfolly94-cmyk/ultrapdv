@@ -1,3 +1,5 @@
+import { formatarMoeda } from "@/lib/relatorios/formatacao";
+
 import { montarHistoricoCiclos } from "./reabertura";
 import type {
   CaixaCicloFechamento,
@@ -263,13 +265,57 @@ export function atribuirFiadoAosCaixas(
 // Resumo e consolidado
 // ---------------------------------------------------------------------------
 
+/** Retrato gravado no encerramento administrativo. Valores nulos: ocultos. */
+export type RetratoEncerramento = {
+  operadorNome: string | null;
+  terminalNome: string | null;
+  esperado: number | null;
+  contado: number | null;
+  diferenca: number | null;
+};
+
 export type CaixaIntervencao = {
   id: string;
-  tipo: "intervencao" | "fechamento_excepcional";
+  tipo: "intervencao" | "fechamento_excepcional" | "encerramento_administrativo";
   em: string;
   porNome: string | null;
   motivo: string;
+  encerramento?: RetratoEncerramento | null;
 };
+
+export function retratoEncerramento(detalhes: unknown): RetratoEncerramento | null {
+  if (!detalhes || typeof detalhes !== "object") {
+    return null;
+  }
+  const bruto = detalhes as Record<string, unknown>;
+  const nome = (valor: unknown) => String(valor ?? "").trim() || null;
+  const valor = (item: unknown) =>
+    item == null || !Number.isFinite(Number(item)) ? null : Number(item);
+  return {
+    operadorNome: nome(bruto.operador_nome),
+    terminalNome: nome(bruto.terminal_nome),
+    esperado: valor(bruto.dinheiro_fisico_esperado),
+    contado: valor(bruto.dinheiro_contado),
+    diferenca: valor(bruto.diferenca),
+  };
+}
+
+/** Caixa reaberto com fechamento cego: o retrato não pode revelar o esperado. */
+export function semValoresDoEncerramento(intervencoes: CaixaIntervencao[]) {
+  return intervencoes.map((item) =>
+    item.encerramento
+      ? {
+          ...item,
+          encerramento: {
+            ...item.encerramento,
+            esperado: null,
+            contado: null,
+            diferenca: null,
+          },
+        }
+      : item
+  );
+}
 
 export type CaixaHistoricoItem = CaixaResumoAnterior & {
   por_terminal: boolean;
@@ -519,7 +565,7 @@ export function consolidarCaixas(caixas: CaixaHistoricoItem[]): ConsolidadoCaixa
 // ---------------------------------------------------------------------------
 
 export type EventoLinhaDoTempoCaixa = {
-  tipo: "abertura" | "fechamento" | "reabertura" | "intervencao";
+  tipo: "abertura" | "fechamento" | "reabertura" | "intervencao" | "encerramento";
   em: string;
   porNome: string | null;
   detalhe: string | null;
@@ -529,7 +575,23 @@ export type EventoLinhaDoTempoCaixa = {
 const ROTULO_INTERVENCAO: Record<CaixaIntervencao["tipo"], string> = {
   intervencao: "Intervenção do administrador",
   fechamento_excepcional: "Fechamento excepcional",
+  encerramento_administrativo: "Encerramento administrativo",
 };
+
+function detalheIntervencao(item: CaixaIntervencao) {
+  const partes = [`${ROTULO_INTERVENCAO[item.tipo]}: ${item.motivo}`];
+  const retrato = item.encerramento;
+  if (retrato) {
+    partes.push(`Operador do caixa: ${retrato.operadorNome ?? "—"}`);
+    partes.push(`Terminal: ${retrato.terminalNome ?? "—"}`);
+    if (retrato.esperado != null && retrato.contado != null) {
+      partes.push(
+        `Esperado ${formatarMoeda(retrato.esperado)}, contado ${formatarMoeda(retrato.contado)}`
+      );
+    }
+  }
+  return partes.join(" · ");
+}
 
 export function linhaDoTempoCaixa(input: {
   aberto_em: string;
@@ -570,10 +632,14 @@ export function linhaDoTempoCaixa(input: {
   }
   for (const intervencao of input.intervencoes) {
     eventos.push({
-      tipo: "intervencao",
+      tipo:
+        intervencao.tipo === "encerramento_administrativo" ? "encerramento" : "intervencao",
       em: intervencao.em,
       porNome: intervencao.porNome,
-      detalhe: `${ROTULO_INTERVENCAO[intervencao.tipo]}: ${intervencao.motivo}`,
+      detalhe: detalheIntervencao(intervencao),
+      ...(intervencao.encerramento?.diferenca != null
+        ? { diferenca: intervencao.encerramento.diferenca }
+        : {}),
     });
   }
   return eventos

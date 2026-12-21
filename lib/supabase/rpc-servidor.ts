@@ -16,6 +16,8 @@ export type RpcServidor =
   | "rpc_definir_caixa_por_terminal"
   | "rpc_definir_venda_somente_pareado"
   | "rpc_intervir_caixa"
+  | "rpc_iniciar_encerramento_caixa"
+  | "rpc_encerrar_caixa_administrativo"
   | "rpc_definir_abrir_gaveta_apos_venda_dinheiro"
   | "rpc_registrar_abertura_gaveta"
   | "rpc_finalizar_venda"
