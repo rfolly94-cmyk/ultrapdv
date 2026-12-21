@@ -27,6 +27,9 @@ const ASSINADA = fonte(
 const ENCERRAMENTO = fonte(
   "supabase/migrations/20261226100000_caixa_encerramento_administrativo.sql"
 );
+const USUARIOS = fonte(
+  "supabase/migrations/20261227100000_usuarios_protecao_caixa_aberto.sql"
+);
 const PROVA = fonte(
   "supabase/migrations/20261222100000_terminais_prova_assinada.sql"
 );
@@ -72,7 +75,7 @@ test("toda função restrita usada pelo código tem porta srv_ no banco", () => 
   assert.ok(nomes.length > 0);
   for (const nome of nomes) {
     assert.match(
-      M1 + TERMINAIS + POR_TERMINAL + PROVA + ASSINADA + ENCERRAMENTO,
+      M1 + TERMINAIS + POR_TERMINAL + PROVA + ASSINADA + ENCERRAMENTO + USUARIOS,
       new RegExp(`FUNCTION public\\.${nome.replace("rpc_", "srv_")}\\(\\s*p_usuario_id uuid`),
       nome
     );

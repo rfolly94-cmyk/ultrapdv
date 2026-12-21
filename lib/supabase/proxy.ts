@@ -55,6 +55,31 @@ function responderGate(
   return aplicarCookiesSessao(origem, NextResponse.redirect(url));
 }
 
+function encerrarLoginAntigo(request: NextRequest, pathname: string) {
+  let resposta: NextResponse;
+  if (ehRotaApi(pathname)) {
+    resposta = NextResponse.json(
+      {
+        ok: false,
+        erro: "Sua sessão foi encerrada. Entre de novo.",
+        codigo: "NAO_AUTENTICADO",
+      },
+      { status: 401 }
+    );
+  } else {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "";
+    resposta = NextResponse.redirect(url, { status: 303 });
+  }
+  for (const { name } of request.cookies.getAll()) {
+    if (name.includes("-auth-token")) {
+      resposta.cookies.set({ name, value: "", path: "/", maxAge: 0 });
+    }
+  }
+  return resposta;
+}
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -106,6 +131,17 @@ export async function updateSession(request: NextRequest) {
   const estado = usuarioId
     ? await carregarEstadoAcessoSessao(supabase, String(usuarioId))
     : classificarEstadoAcesso({});
+
+  // Sem vínculo visível: ou o login é novo, ou foi encerrado por troca de senha.
+  // Se o banco não responder, segue o gate comum, que já não dá acesso à empresa.
+  if (usuarioId && !estado.teveVinculo) {
+    const { data: encerrada } = bearer
+      ? { data: false }
+      : await supabase.rpc("sessao_encerrada");
+    if (encerrada === true) {
+      return encerrarLoginAntigo(request, pathname);
+    }
+  }
 
   // Parte junto com a assinatura. A decisão continua depois do gate da sessão.
   const permissoesDaSessao =

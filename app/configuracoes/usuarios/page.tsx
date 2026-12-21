@@ -201,6 +201,18 @@ UsuariosPage() {
       );
   }
 
+  const [{ data: caixasAbertos }, { data: terminais }] = await Promise.all([
+    admin
+      .from("caixas")
+      .select("numero, usuario_abertura_id, por_terminal, terminal_id")
+      .eq("empresa_id", empresaId)
+      .eq("status", "aberto"),
+    admin.from("terminais").select("id, nome").eq("empresa_id", empresaId),
+  ]);
+  const nomeTerminal = new Map(
+    (terminais ?? []).map((item) => [String(item.id), String(item.nome)])
+  );
+
   const porId =
     new Map(
       usuarios.map(
@@ -252,6 +264,16 @@ UsuariosPage() {
               String(
                 vinculo.created_at
               ),
+            caixasAbertos: (caixasAbertos ?? [])
+              .filter(
+                (caixa) =>
+                  String(caixa.usuario_abertura_id) === String(vinculo.usuario_id)
+              )
+              .map((caixa) => ({
+                numero: Number(caixa.numero),
+                terminal: nomeTerminal.get(String(caixa.terminal_id)) ?? null,
+                independente: caixa.por_terminal === true,
+              })),
           };
         }
       )

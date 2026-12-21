@@ -8,7 +8,7 @@ Plano aprovado em 19/12/2026. Cada fase só começa com autorização.
 | 2 | Terminais e identificação pelo Connector | Concluída. Migration `20261220100000` aplicada; código publicado; dois computadores pareados com TPM em produção |
 | 3 | Sessão de caixa por terminal e operador | Concluída e validada em produção em 20/12/2026 com dois computadores e dois operadores ao mesmo tempo. Opção ligada de novo na empresa de testes em 20/12/2026, 22:23 |
 | 4 | Conferência, resumo, filtros e impressão | Concluída. Publicada (`1b6f678`, permissões em `6aca47a`); migration `20261225100000` aplicada; testes funcionais aprovados em 20/12/2026 |
-| 5 | Testes simultâneos e implantação gradual | Planejamento proposto em 20/12/2026; aguarda aprovação |
+| 5 | Testes simultâneos e implantação gradual | 5.1 publicada e validada. 5.2 e 5.3 publicadas em 21/12/2026, com as migrations aplicadas; faltam os testes físicos (5.4 a 5.6) |
 
 ## Fase 1: como ficou
 
@@ -126,13 +126,13 @@ Decidido em 20/12/2026. No modo independente, o administrador pode ver, fiscaliz
 
 Cumprida pela etapa 5.1, abaixo. Até 20/12/2026 nenhuma intervenção foi registrada nem houve movimento de terceiro em caixa independente.
 
-Caminho indireto que continua: quem administra usuários pode redefinir a senha do operador e entrar como ele. A redefinição não gera registro (etapa 5.2). O caixa ainda exige o computador pareado em que foi aberto.
+Caminho indireto que continua: quem administra usuários pode redefinir a senha do operador e entrar como ele. A etapa 5.2 recusa a redefinição com o caixa independente aberto e registra as demais. O caixa ainda exige o computador pareado em que foi aberto.
 
 Não são interferência no caixa alheio: cancelar, editar ou estornar venda e registrar devolução (o dinheiro sai do caixa de quem faz a operação); substituir o computador de um terminal; o fechamento com justificativa do próprio caixa.
 
 ### Etapa 5.1: encerramento administrativo
 
-Implementada em 20/12/2026. Publicada em 20/12/2026: migration `20261226100000` aplicada antes do código. Falta conferir a tela com senha e Connector reais.
+Implementada em 20/12/2026. Publicada em 20/12/2026: migration `20261226100000` aplicada antes do código. Validada na tela com senha e Connector reais em 20/12/2026: caixas 17 e 18 do Terminal 3.
 
 - Só fecha o caixa independente aberto por outro operador. Não vende, não faz sangria nem suprimento e não reabre. Quem reabre é o operador que abriu, se tiver a permissão.
 - Exige `configuracoes.editar_empresa` e `caixa.fechar`, a senha de quem encerra e motivo de 8 a 500 caracteres. A senha é conferida no servidor e nunca vai ao banco.
@@ -148,22 +148,43 @@ Consequências: sem o Connector ou com o computador perdido, o encerramento admi
 
 Implantação: aplicar primeiro a migration e publicar o código em seguida. Com a migration e o código antigo, os botões de intervenção passam a mostrar recusa. Com o código novo e sem a migration, o encerramento avisa que não está disponível, mas o banco ainda aceitaria a intervenção.
 
-## Fase 5: planejamento proposto
+## Fase 5: situação
 
-Aguarda aprovação. Cada etapa com migration, commit, deploy ou instalador pede autorização própria. PayGo, motor TEF e motor fiscal ficam fora.
+Roteiros, liberação, reversão e manual: `docs/fase5-piloto-e-liberacao.md`. Auditoria do piloto, só leitura: `sql/fase5_auditoria_piloto.sql`.
 
-| Etapa | Conteúdo | Pronto quando |
-|---|---|---|
-| 5.1 | Retirar a intervenção (tela, servidor e banco) e criar o encerramento administrativo. **Publicada; falta conferir na tela** | Nenhum caminho do administrador lança em caixa alheio; tradicional sem mudança |
-| 5.2 | Fechar lacunas de operação: avisar ou impedir a desativação de usuário com caixa aberto; registrar redefinição de senha; definir o Mobile no modo independente | Cada caso tem regra, mensagem e teste |
-| 5.3 | Testes simultâneos em banco local: vários terminais vendendo, recebendo, cancelando, devolvendo, fechando e reabrindo ao mesmo tempo; repetição de envio; queda no meio | Soma dos caixas igual à soma dos movimentos; nenhuma duplicidade nem lançamento em caixa errado |
-| 5.4 | Connector 1.3.65: validação básica da homologação PayGo com o motor novo e publicação do instalador | Validação registrada; instalador publicado |
-| 5.5 | Piloto na empresa de testes, com conferência diária só de leitura | Fechamentos seguidos sem diferença sem explicação, nos dois terminais |
-| 5.6 | Liberação por empresa, uma de cada vez | Computadores pareados, caixas fechados, opção ligada, primeiro fechamento conferido |
+| Etapa | Situação em 21/12/2026 |
+|---|---|
+| 5.1 Encerramento administrativo | Publicada e validada na tela |
+| 5.2 Segurança dos usuários | Implementada e testada em banco local. Migration `20261227100000` aplicada em 21/12/2026; falta conferir a tela |
+| 5.3 Concorrência e segurança | Testada em banco local. Dois defeitos corrigidos na migration `20261228100000`, aplicada em 21/12/2026 |
+| 5.4 Connector e PayGo | Auditados; testes automáticos executados. Instalação limpa e PinPads: falta fazer |
+| 5.5 Piloto | Roteiro pronto; não executado |
+| 5.6 Liberação comercial | Critérios e manual prontos; critérios não atendidos |
 
-Volta atrás: fechar todos os caixas e desligar a opção. O histórico é preservado.
+### 5.2: segurança dos usuários
 
-Mobile hoje: a venda não entra em caixa nenhum, nos dois modos. O recebimento de fiado entra no caixa compartilhado no modo tradicional e, no independente, é recusado, porque o aplicativo não tem terminal (pela leitura do código; falta testar).
+- Desativar ou remover quem tem caixa aberto é recusado no banco, nos dois modos, com o número do caixa e o terminal.
+- Redefinir a senha de quem tem caixa independente aberto é recusado. No modo tradicional é permitido.
+- A redefinição exige a senha de quem administra, conferida no servidor. Só administrador redefine a senha de outro administrador, e só quem administra todas as empresas do usuário.
+- A redefinição encerra os logins anteriores: as sessões são apagadas e o banco recusa os tokens ainda válidos.
+- `usuarios_eventos` guarda responsável, usuário afetado, data e hora. Nunca guarda senha.
+- Abrir caixa é recusado durante uma redefinição em andamento, para as duas ações não se cruzarem.
+
+### 5.3: o que os testes trouxeram
+
+Simulação em banco local: 10 conexões, três terminais na mesma empresa e dois operadores de outra em modo tradicional, cada envio repetido. Não passou por navegador, provedor PIX, Geranet nem PinPad.
+
+- **Corrigido:** o reenvio atrasado de uma venda já editada lançava outra entrada no livro do caixa. Existia em produção até 21/12/2026; a consulta não achou venda afetada.
+- **Corrigido:** cancelar uma venda fiada e receber do mesmo cliente ao mesmo tempo podia travar uma das duas operações. A recusada não gravava nada.
+- A `20261219130000` já está aplicada. Exige a `20261219120000` e o código com `srv_*`, ambos em produção. Desfazê-la reabriria a gravação direta pelo navegador.
+
+### 5.4: pendência do Connector
+
+Com o computador muito carregado, o Windows pode recusar a troca do arquivo de identidade do terminal enquanto outro processo o lê (`IdentidadeComputador.Gravar`). O teste `ProvasSimultaneasNaoPerdemElos` falha às vezes por isso. A identificação falha e pode ser repetida; não há cobrança envolvida. A correção muda o motor, exige Connector novo e nova validação da homologação, por isso não foi feita.
+
+### Mobile
+
+Sem alteração. A venda não entra em caixa nenhum, nos dois modos. O recebimento de fiado entra no caixa compartilhado no modo tradicional e é recusado no independente, porque o aplicativo não tem terminal (pela leitura do código; falta testar).
 
 ## Validação em produção da Fase 3
 

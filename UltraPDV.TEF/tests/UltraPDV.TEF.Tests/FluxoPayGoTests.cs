@@ -59,6 +59,50 @@ public class FluxoPayGoTests : IDisposable
     }
 
     [Fact]
+    public void Pendencia_em_um_computador_nao_bloqueia_outro_da_mesma_empresa()
+    {
+        var falha = BibliotecaDeVenda();
+        falha.ProximaExecucao = CodigosPgWeb.PpComErr;
+        var parada = CriarMotor().Vender(Pedido(_empresaA, _terminalA, "venda-1", InformacaoPgWeb.Credito, 1), falha, null);
+        Assert.Equal("resultado_desconhecido", parada.Situacao);
+
+        var livre = BibliotecaDeVenda();
+        var segundo = CriarMotor().Vender(Pedido(_empresaA, _terminalB, "venda-2", InformacaoPgWeb.Credito, 1), livre, new CapturaFixa("1"));
+        Assert.Equal("aguardando_confirmacao", segundo.Situacao);
+
+        var repetida = CriarMotor().Vender(Pedido(_empresaA, _terminalA, "venda-3", InformacaoPgWeb.Credito, 1), BibliotecaDeVenda(), null);
+        Assert.Equal("pendencia_anterior", repetida.Situacao);
+
+        var journals = new RepositorioJournal(_raiz);
+        Assert.Equal("venda-1", Assert.Single(journals.Pendencias(_empresaA, _terminalA)).ChaveIdempotencia);
+        Assert.Equal("venda-2", Assert.Single(journals.Pendencias(_empresaA, _terminalB)).ChaveIdempotencia);
+    }
+
+    [Fact]
+    public void Tres_computadores_cobram_ao_mesmo_tempo_sem_trocar_referencias()
+    {
+        var terminais = Enumerable.Range(1, 3).Select(_ => Guid.NewGuid()).ToArray();
+        Parallel.For(0, 3, indice =>
+        {
+            var biblioteca = BibliotecaDeVenda();
+            biblioteca.Resultados[InformacaoPgWeb.NumeroRequisicao] = "req-igual";
+            biblioteca.Resultados[InformacaoPgWeb.ReferenciaExterna] = "nsu-" + indice;
+            var motor = CriarMotor();
+            var chave = "venda-" + indice;
+            Assert.Equal("aguardando_confirmacao", motor.Vender(Pedido(_empresaA, terminais[indice], chave, InformacaoPgWeb.Credito, 1), biblioteca, new CapturaFixa("1")).Situacao);
+            motor.Confirmar(new PedidoConfirmacao(Contexto(_empresaA, terminais[indice]), chave, ConfirmacaoPgWeb.Automatica), biblioteca);
+            Assert.Equal("nsu-" + indice, biblioteca.ReferenciaExternaConfirmada);
+        });
+
+        var journals = new RepositorioJournal(_raiz);
+        for (var indice = 0; indice < 3; indice++)
+        {
+            var journal = Assert.Single(journals.Listar(_empresaA, terminais[indice]));
+            Assert.Equal("nsu-" + indice, journal.ReferenciaExterna);
+        }
+    }
+
+    [Fact]
     public void Falha_de_comunicacao_nao_repete_a_cobranca()
     {
         var biblioteca = BibliotecaDeVenda();

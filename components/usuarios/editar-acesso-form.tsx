@@ -12,6 +12,7 @@ import { presetDoPerfil } from "@/lib/permissoes/presets";
 import type { OrigemPermissao, PermissoesEfetivas } from "@/lib/permissoes/tipos";
 import { MatrizPermissoes } from "@/components/usuarios/matriz-permissoes";
 import type { UsuarioWorkspaceItem } from "@/components/usuarios/usuarios-workspace";
+import { descreverCaixasAbertos } from "@/lib/usuarios/protecao-caixa";
 
 export function EditarAcessoForm({
   usuario,
@@ -97,6 +98,7 @@ export function EditarAcessoForm({
   }, [usuario.id]);
 
   const admin = perfil === "administrador";
+  const caixaAberto = descreverCaixasAbertos(usuario.caixasAbertos);
 
   return (
     <form
@@ -183,7 +185,7 @@ export function EditarAcessoForm({
         <input
           type="checkbox"
           checked={ativo}
-          disabled={ehProprio}
+          disabled={ehProprio || (usuario.ativo && caixaAberto !== "")}
           onChange={(event) => setAtivo(event.target.checked)}
           className="mt-1"
         />
@@ -192,7 +194,9 @@ export function EditarAcessoForm({
             Acesso ativo
           </span>
           <span className="mt-1 block text-xs text-zinc-500">
-            Desmarcar bloqueia o vínculo deste usuário com esta empresa sem apagar o histórico.
+            {caixaAberto
+              ? `Este usuário está com o ${caixaAberto} aberto. Feche o caixa antes de desativar.`
+              : "Desmarcar bloqueia o vínculo deste usuário com esta empresa sem apagar o histórico."}
           </span>
         </span>
       </label>

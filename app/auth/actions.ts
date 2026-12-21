@@ -14,6 +14,7 @@ import {
   MENSAGEM_RECUPERACAO_NEUTRA,
 } from "@/lib/auth/recuperacao";
 import { urlAbsolutaApp } from "@/lib/auth/url-app";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
 import { createClient } from "@/lib/supabase/server";
 
 function mensagemUrl(
@@ -176,6 +177,16 @@ export async function definirNovaSenha(formData: FormData) {
         "Não foi possível atualizar a senha. Solicite um novo link."
       )
     );
+  }
+
+  // Derruba também os outros aparelhos. A senha já mudou: falha aqui só fica registrada.
+  const { error: erroSessoes } = await rpcServidor(
+    userData.user.id,
+    "rpc_registrar_recuperacao_senha",
+    {}
+  );
+  if (erroSessoes) {
+    console.error("[auth] sessões anteriores não encerradas", erroSessoes.code);
   }
 
   jar.delete(COOKIE_RECUPERACAO_SENHA);

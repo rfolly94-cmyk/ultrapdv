@@ -24,6 +24,8 @@ import {
 } from "@/lib/permissoes/resolver";
 import { ultimoAdministradorFicariaIndefeso } from "@/lib/permissoes/ultimo-administrador";
 import { temPermissao } from "@/lib/permissoes/tem-permissao";
+import { rpcServidor } from "@/lib/supabase/rpc-servidor";
+import { recusaAcessoUsuario } from "@/lib/usuarios/protecao-caixa";
 
 function resposta(
   body: unknown,
@@ -410,6 +412,21 @@ export async function PATCH(
       }
     }
 
+    // Primeiro o acesso: o banco recusa quem está com caixa aberto, e nada muda.
+    const { error: acessoError } = await rpcServidor(
+      usuarioAtualId,
+      "rpc_definir_acesso_usuario",
+      { p_alvo_id: alvoId, p_perfil: perfil, p_ativo: ativo }
+    );
+
+    if (acessoError) {
+      const recusa = recusaAcessoUsuario(
+        acessoError,
+        "Não foi possível atualizar o acesso deste usuário."
+      );
+      return resposta({ ok: false, erro: recusa.erro }, recusa.status);
+    }
+
     const {
       error:
         usuarioUpdateError,
@@ -432,40 +449,6 @@ export async function PATCH(
           ok: false,
           erro:
             usuarioUpdateError.message,
-        },
-        500
-      );
-    }
-
-    const {
-      error:
-        vinculoUpdateError,
-    } =
-      await admin
-        .from(
-          "usuarios_empresas"
-        )
-        .update({
-          perfil,
-          ativo,
-        })
-        .eq(
-          "empresa_id",
-          empresaId
-        )
-        .eq(
-          "usuario_id",
-          alvoId
-        );
-
-    if (
-      vinculoUpdateError
-    ) {
-      return resposta(
-        {
-          ok: false,
-          erro:
-            vinculoUpdateError.message,
         },
         500
       );

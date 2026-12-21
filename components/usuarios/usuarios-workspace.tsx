@@ -14,6 +14,10 @@ import {
   PERFIS_USUARIO_LABEL,
   type PerfilUsuario,
 } from "@/lib/usuarios/perfis";
+import {
+  descreverCaixasAbertos,
+  type CaixaAbertoUsuario,
+} from "@/lib/usuarios/protecao-caixa";
 import { ConfiguracoesModuleTabs } from "@/components/configuracoes/configuracoes-module-tabs";
 import { EditarAcessoForm } from "@/components/usuarios/editar-acesso-form";
 import { DataTable, DataTableEmpty } from "@/components/ui/data-table";
@@ -29,6 +33,7 @@ export type UsuarioWorkspaceItem = {
   ativo: boolean;
   principal: boolean;
   createdAt: string;
+  caixasAbertos: CaixaAbertoUsuario[];
 };
 
 type Props = {
@@ -126,6 +131,14 @@ export function UsuariosWorkspace({
     } | null>(
       null
     );
+
+  // Só o caixa independente impede a troca de senha.
+  const bloqueioSenha =
+    modal?.tipo === "senha"
+      ? descreverCaixasAbertos(
+          modal.usuario.caixasAbertos.filter((caixa) => caixa.independente)
+        )
+      : "";
 
   const ativos =
     useMemo(
@@ -358,6 +371,9 @@ export function UsuariosWorkspace({
             body:
               JSON.stringify({
                 senha,
+                senha_administrador: String(
+                  formData.get("senha_administrador") ?? ""
+                ),
               }),
           }
         );
@@ -455,15 +471,19 @@ export function UsuariosWorkspace({
                         : undefined
                     }
                     editLabel="Editar acesso"
-                    items={[
-                      {
-                        label: "Redefinir senha",
-                        onClick: () => {
-                          setMensagem(null);
-                          setModal({ tipo: "senha", usuario });
-                        },
-                      },
-                    ]}
+                    items={
+                      podeEditar
+                        ? [
+                            {
+                              label: "Redefinir senha",
+                              onClick: () => {
+                                setMensagem(null);
+                                setModal({ tipo: "senha", usuario });
+                              },
+                            },
+                          ]
+                        : []
+                    }
                   />
                 </td>
                 <td className="font-medium">
@@ -476,6 +496,11 @@ export function UsuariosWorkspace({
                 <td>{rotuloPerfil(usuario.perfil)}</td>
                 <td>
                   <StatusBadge status={usuario.ativo ? "ativo" : "inativo"} />
+                  {usuario.caixasAbertos.length > 0 ? (
+                    <span className="ml-2 text-[11px] text-amber-700">
+                      {descreverCaixasAbertos(usuario.caixasAbertos)} aberto
+                    </span>
+                  ) : null}
                 </td>
                 <td>{dataCurta(usuario.createdAt)}</td>
               </tr>
@@ -609,6 +634,24 @@ export function UsuariosWorkspace({
               </p>
             </div>
 
+            {bloqueioSenha ? (
+              <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+                Este usuário está com o {bloqueioSenha} aberto. Feche o caixa
+                antes de redefinir a senha.
+              </p>
+            ) : (
+              <p className="text-[13px] text-zinc-600">
+                A redefinição encerra os acessos deste usuário em todos os
+                aparelhos e fica registrada com o seu nome.
+              </p>
+            )}
+
+            {mensagem?.tipo === "erro" ? (
+              <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">
+                {mensagem.texto}
+              </p>
+            ) : null}
+
             <Campo
               label="Nova senha"
               name="senha"
@@ -627,10 +670,19 @@ export function UsuariosWorkspace({
               autoComplete="new-password"
             />
 
+            <Campo
+              label="Sua senha de acesso"
+              name="senha_administrador"
+              type="password"
+              required
+              autoComplete="current-password"
+            />
+
             <BotoesModal
               processando={
                 processando
               }
+              bloqueado={Boolean(bloqueioSenha)}
               textoSalvar="Redefinir senha"
               onCancelar={() =>
                 setModal(
@@ -813,11 +865,13 @@ function PerfilSelect({
 
 function BotoesModal({
   processando,
+  bloqueado = false,
   textoSalvar,
   onCancelar,
 }: {
   processando:
     boolean;
+  bloqueado?: boolean;
   textoSalvar:
     string;
   onCancelar:
@@ -841,7 +895,7 @@ function BotoesModal({
       <button
         type="submit"
         disabled={
-          processando
+          processando || bloqueado
         }
         className="rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
       >
