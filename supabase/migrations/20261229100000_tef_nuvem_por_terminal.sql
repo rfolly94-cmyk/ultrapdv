@@ -572,6 +572,13 @@ BEGIN
   ELSIF p_comando IS DISTINCT FROM 'administrar' AND public.eh_admin_empresa(v_empresa) IS NOT TRUE THEN
     RAISE EXCEPTION 'Somente o administrador da empresa pode alterar o TEF.';
   END IF;
+  IF p_comando <> 'modo_local' THEN
+    -- Com a empresa no modo local, nenhuma ordem da nuvem sai, nem as sem valor.
+    PERFORM 1 FROM public.tef_motor_empresas WHERE empresa_id = v_empresa AND transporte = 'navegador' FOR SHARE;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('estado', 'tef_indisponivel');
+    END IF;
+  END IF;
   v_terminal := public.tef_terminal_da_chave_interno(v_empresa, p_chave_id, p_dispositivo_id);
   IF v_terminal.id IS NULL THEN
     RETURN jsonb_build_object('estado', 'terminal_indisponivel');

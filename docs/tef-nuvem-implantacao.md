@@ -193,9 +193,9 @@ Só com sua autorização na hora, **ambiente de homologação** e cartões de t
 | Problema | O que fazer |
 |---|---|
 | Uma empresa com problema no TEF | Resolver os pagamentos abertos e tocar em "Voltar ao modo local". No site, isso significa usar maquininha separada |
-| Site com defeito | Voltar as empresas ao modo local **primeiro**, depois republicar o deploy anterior. O código anterior convive com a migration, mas não mostra pagamentos sem venda |
+| Site com defeito | Voltar as empresas ao modo local **primeiro**. Ainda com o site novo, fazer uma operação TEF em cada computador que usou a nuvem: a primeira avisa que ele voltou ao modo local, e é preciso repeti-la. Sem isso, o computador continua recusando o TEF local. Só então republicar o deploy anterior. O código anterior convive com a migration, mas não mostra pagamentos sem venda |
 | Connector com defeito | Instalar a versão anterior por cima, com a empresa no modo local e sem pagamento aberto |
-| Banco | Não apagar tabelas nem colunas. Se preciso, criar uma migration que restaure a função anterior |
+| Banco | Normalmente não é preciso desfazer: o código anterior convive com a migration. Se ninguém usou a nuvem, `sql/reverter_tef_nuvem_por_terminal.sql` restaura a estrutura, com autorização e depois de voltar o site. Ele se recusa a rodar se houver cobrança, ordem ou empresa no modo nuvem; nesse caso, não apagar tabelas nem colunas |
 
 Se houver pagamento sem resultado, resolva **antes** de reverter. Com o computador perdido, o administrador confere no extrato da PayGo e usa "Marcar como resolvido": isso libera o caixa, com autor e motivo, e não registra nem estorna a venda.
 
