@@ -32,11 +32,11 @@ O código publicado hoje não usa as funções trocadas. Por isso ela pode ser a
 |---|---|---|
 | Vercel, produção | `ULTRAPDV_TEF_CHAVE_HOMOLOGACAO` | Chave privada de homologação |
 | Vercel, produção | `ULTRAPDV_TEF_CHAVE_PRODUCAO` | Chave privada de produção. Crie só depois da homologação |
-| Instalador | `UltraPDV.TEF/src/UltraPDV.TEF.Host/chaves-servidor.json` | Chaves públicas. Está vazio (`[]`) |
+| Instalador | `UltraPDV.TEF/src/UltraPDV.TEF.Host/chaves-servidor.json` | Chaves públicas. Só a de homologação, `b-B8UAqObwAtcri5nB1756SbAbd049pJKK61k1il9QI`, criada em 21/12/2026 |
 
 ### Criar a chave de homologação
 
-Rode na pasta do projeto, no seu computador. O arquivo fica fora do projeto e do OneDrive:
+**Já criada em 21/12/2026.** Não rode de novo, ou o instalador deixa de corresponder à chave da Vercel. Para referência, rode na pasta do projeto, no seu computador. O arquivo fica fora do projeto e do OneDrive:
 
 ```powershell
 node scripts/gerar-chave-tef.mjs homologacao "$env:USERPROFILE\tef-homologacao.txt"
@@ -71,19 +71,20 @@ Se o histórico da área de transferência (Windows + V) estiver ligado, limpe-o
 
 | Item | Situação |
 |---|---|
-| Arquivo | `print-agent/dist/UltraPDV-Conector-Setup-1.3.66.exe`, 65.085.773 bytes |
-| SHA256 | `0364CF8CE30CCF599271B66FA46F4FD26092406BFF554135D905CE55F9D12480` |
+| Arquivo | `print-agent/dist/UltraPDV-Conector-Setup-1.3.66.exe`, 65.118.751 bytes |
+| SHA256 | `36528D74361BC7919F7B9150BD355D906288DCB05686D06BF148ED6B3408C415` |
 | Versão | Igual em `version.json`, `package.json` e nos dois `.csproj` |
+| Ambiente | Aceita ordens da nuvem só de homologação |
 | Assinatura digital | Não tem. O Windows avisa editor desconhecido |
 | Instalado em algum computador | Não |
 
-**Este arquivo é um ensaio de montagem.** Ele não leva chave pública, portanto recusa cobranças pela nuvem. Depois de criar a chave, gere de novo. O ensaio é guardado na mesma pasta, com data e hora no nome; não o distribua.
+O arquivo com data e hora no nome (`1.3.66-20261221-072150`) é o ensaio sem chave: não o distribua. Para montar de novo:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File print-agent/installer/build.ps1
 ```
 
-Confira que o pacote levou a chave de homologação e anote o novo SHA256 na tabela:
+Confira que o pacote levou a chave de homologação e, se montou de novo, anote o SHA256 na tabela:
 
 ```powershell
 Get-Content print-agent/installer/staging/bin/tef/motor/chaves-servidor.json
@@ -116,8 +117,8 @@ Cada passo pede autorização própria. Só avance se o anterior estiver conferi
 | 2 | Cópia do banco e caixas fechados | Restauração possível | Não avançar |
 | 3 | Aplicar a migration `20261229100000` | Todas as empresas em `local`; caixas e vendas funcionam | A migration é uma transação: com erro, nada fica |
 | 4 | Publicar o código | Vender em dinheiro, abrir e fechar caixa | Republicar o deploy anterior |
-| 5 | Criar a chave de homologação e colocar na Vercel. Publicar de novo | A tela de TEF libera "Cobrar pela nuvem" | Remover a variável |
-| 6 | Gerar o Connector com a chave pública e instalar no Terminal 1 | Versão, pareamento e impressão | Instalar a versão anterior por cima |
+| 5 | Colocar a chave de homologação na Vercel. Publicar de novo | A tela de TEF libera "Cobrar pela nuvem" | Remover a variável |
+| 6 | Instalar o Connector 1.3.66 no Terminal 1 | Versão, pareamento e impressão | Instalar a versão anterior por cima |
 | 7 | Ambiente em homologação, cadastrar o ponto e mudar para "Pela nuvem" | Roteiro da seção 6 com um computador | "Voltar ao modo local" |
 | 8 | Instalar no Terminal 3 com o ponto dele | Roteiro completo com dois PinPads | Usar maquininha separada no Terminal 3; o modo é da empresa inteira |
 | 9 | Aprovação da homologação pela PayGo | Por escrito | Continuar em homologação |
@@ -210,6 +211,7 @@ Banco local descartável e maquininha simulada. Nenhuma cobrança real, nota fis
 | Motor TEF | 271 de 271. Os testes que abrem a biblioteca PayGo real não foram executados |
 | Connector | 134 de 134 |
 | Ensaio completo: 4 computadores, 2 empresas | 69 de 69 |
+| Motor do instalador 1.3.66 com a chave real: 11 ordens, das quais 10 adulteradas ou indevidas | 10 recusadas; a válida parou em computador não pareado, sem abrir a biblioteca |
 | Disputas simultâneas no banco | 54 de 54, mais 8 rodadas de cobrança contra fechamento |
 | Regras da migration | 57 de 57 |
 | Operação simultânea de caixas, estoque, fiado, financeiro e cancelamentos | 10.000 operações, 21 conferências corretas |
