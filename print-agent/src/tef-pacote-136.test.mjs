@@ -15,8 +15,8 @@ function ler(relativo) {
   return readFileSync(path.join(raizPacote, relativo), "utf8");
 }
 
-test("a versão 1.3.64 distribui a PGWebLib x64, o motor C# e não distribui o agente Pascal", () => {
-  assert.equal(versao, "1.3.64");
+test("a versão 1.3.65 distribui a PGWebLib x64, o motor C# e não distribui o agente Pascal", () => {
+  assert.equal(versao, "1.3.65");
   const pacote = JSON.parse(ler("tef-pacote.json"));
   const manifesto = JSON.parse(ler("version.json"));
   assert.equal(pacote.executavel, undefined);
@@ -31,6 +31,10 @@ test("a versão 1.3.64 distribui a PGWebLib x64, o motor C# e não distribui o a
   assert.doesNotMatch(build, /lazbuild/);
   assert.match(build, /PGWebLib\.dll/);
   assert.match(build, /UltraPDV\.TEF\.Host\.exe/);
+  assert.match(build, /--self-contained true/);
+  assert.doesNotMatch(build, /--self-contained false/);
+  assert.match(build, /hostfxr\.dll/);
+  assert.match(build, /includedFrameworks/);
   const hashDe = (relativo) =>
     createHash("sha256").update(readFileSync(path.join(raizPacote, relativo))).digest("hex").toUpperCase();
   for (const legado of [

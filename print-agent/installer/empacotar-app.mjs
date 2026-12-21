@@ -210,6 +210,30 @@ export function auditarInstaladorNsi(texto) {
   }
 }
 
+/**
+ * Roda o motor como o Connector o chama (stdin sem BOM), num ambiente sem o .NET da maquina.
+ * So o status: nao carrega a PGWebLib nem cobra.
+ */
+export function testarMotorSemDotnet(exe, executar = spawnSync) {
+  const raizSistema = process.env.SystemRoot || "C:\\Windows";
+  const resultado = executar(exe, [], {
+    input: '{"comando":"status"}\n',
+    env: {
+      SystemRoot: raizSistema,
+      PATH: path.join(raizSistema, "System32"),
+      DOTNET_ROOT: path.join(process.env.TEMP || raizSistema, "ultrapdv-sem-dotnet"),
+    },
+    encoding: "utf8",
+    timeout: 30000,
+    windowsHide: true,
+  });
+  const saida = String(resultado.stdout || "");
+  if (resultado.status !== 0 || !saida.includes("MOTOR_CSHARP_PRONTO")) {
+    throw new Error(`O motor nao respondeu sem o .NET da maquina: ${String(resultado.stderr || saida).trim().slice(0, 300)}`);
+  }
+  return saida.trim();
+}
+
 function usarCli() {
   const [comando, alvo] = process.argv.slice(2);
   if (comando === "--list") {
@@ -236,7 +260,16 @@ function usarCli() {
     }
     return;
   }
-  process.stderr.write("Uso: --list <src> | --verificar <app> | --auditar-nsi <nsi>\n");
+  if (comando === "--testar-motor") {
+    try {
+      testarMotorSemDotnet(alvo);
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : "Falha"}\n`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  process.stderr.write("Uso: --list <src> | --verificar <app> | --auditar-nsi <nsi> | --testar-motor <exe>\n");
   process.exitCode = 1;
 }
 

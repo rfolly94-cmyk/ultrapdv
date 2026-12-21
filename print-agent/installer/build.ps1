@@ -271,7 +271,8 @@ Copy-Item -LiteralPath $dllOrigem -Destination (Join-Path $staging "bin\tef\PGWe
 Write-Info "Publicando o motor C# compartilhado..."
 $motorProj = Join-Path $repo "UltraPDV.TEF\src\UltraPDV.TEF.Host\UltraPDV.TEF.Host.csproj"
 $motorDestino = Join-Path $staging "bin\tef\motor"
-& dotnet publish $motorProj -c Release -r win-x64 --self-contained false -o $motorDestino
+# O motor leva o proprio .NET 8 (x64): o cliente nao instala o .NET.
+& dotnet publish $motorProj -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -o $motorDestino
 if ($LASTEXITCODE -ne 0) {
   Write-Fail "A publicacao do motor C# falhou. O instalador nao foi gerado."
   exit 1
@@ -286,6 +287,24 @@ if (Test-Path -LiteralPath (Join-Path $motorDestino "PGWebLib.dll")) {
   exit 1
 }
 Get-ChildItem -LiteralPath $motorDestino -Recurse -Force -Filter *.pdb | Remove-Item -Force
+foreach ($nome in @("hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "clrjit.dll", "System.Private.CoreLib.dll", "System.Security.Cryptography.dll", "System.Text.Json.dll")) {
+  if (-not (Test-Path -LiteralPath (Join-Path $motorDestino $nome))) {
+    Write-Fail "O motor C# foi publicado sem o .NET embutido ($nome ausente)."
+    exit 1
+  }
+}
+$runtimeMotor = Get-Content -Raw (Join-Path $motorDestino "UltraPDV.TEF.Host.runtimeconfig.json") | ConvertFrom-Json
+if (-not $runtimeMotor.runtimeOptions.includedFrameworks -or $runtimeMotor.runtimeOptions.framework) {
+  Write-Fail "O motor C# ainda depende do .NET instalado no Windows."
+  exit 1
+}
+# Roda o motor como o Connector o chama, num ambiente sem o .NET da maquina. So o status.
+& $nodeExe (Join-Path $installerDir "empacotar-app.mjs") --testar-motor $motorExe
+if ($LASTEXITCODE -ne 0) {
+  Write-Fail "O motor C# publicado nao respondeu sem o .NET da maquina."
+  exit 1
+}
+Write-Info "Motor C# com .NET embutido: respondeu sem o .NET da maquina."
 $extrasTef = Get-ChildItem -LiteralPath (Join-Path $staging "bin\tef") -Force |
   Where-Object { $_.Name -ne "PGWebLib.dll" -and $_.Name -ne "motor" }
 if ($extrasTef) {

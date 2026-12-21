@@ -250,6 +250,8 @@ Section "Uninstall"
   Delete "$INSTDIR\tef-pacote.json"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\Uninstall.exe"
+  ; O motor so tem programa e .NET embutido. Journals, chaves e pareamento ficam em ProgramData.
+  RMDir /r "$INSTDIR\bin\tef\motor"
   RMDir "$INSTDIR\bin\tef"
   RMDir "$INSTDIR\bin"
   RMDir "$INSTDIR"

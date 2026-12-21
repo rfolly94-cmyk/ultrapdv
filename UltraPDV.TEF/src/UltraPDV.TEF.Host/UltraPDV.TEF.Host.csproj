@@ -6,10 +6,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>1.3.64</Version>
-    <AssemblyVersion>1.3.64.0</AssemblyVersion>
-    <FileVersion>1.3.64.0</FileVersion>
-    <InformationalVersion>1.3.64</InformationalVersion>
+    <Version>1.3.65</Version>
+    <AssemblyVersion>1.3.65.0</AssemblyVersion>
+    <FileVersion>1.3.65.0</FileVersion>
+    <InformationalVersion>1.3.65</InformationalVersion>
     <Product>UltraPDV Connector</Product>
   </PropertyGroup>
 
