@@ -1,6 +1,7 @@
 import { camposIpiDoGrupo } from "@/lib/fiscal/ipi";
 import type { GrupoFiscalGeranetFonte } from "@/lib/fiscal/geranet/montar-item";
 import type { OperacaoFiscal } from "@/lib/fiscal/geranet/montar-item";
+import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
 
 export const SNAPSHOT_TRIBUTARIO_ITEM_VERSAO = 1;
 
@@ -202,17 +203,23 @@ export function snapshotTributarioItemCompleto(valor: unknown) {
   }
   const ncm = texto(snap.ncm).replace(/\D/g, "");
   const cfop = snap.cfop_interno || snap.cfop;
+  // Venda de 2027 em diante não tem PIS/COFINS: os dois vazios é um snapshot completo.
+  const semPisCofins =
+    pisCofinsOmissivelNaData(texto(snap.congelado_em)) &&
+    !texto(snap.pis_cst) &&
+    !texto(snap.cofins_cst);
   return (
     ncm.length === 8 &&
     cfopValido(cfop) &&
     Boolean(texto(snap.origem_produto)) &&
     Boolean(texto(snap.icms_cst_csosn)) &&
-    /^\d{2}$/.test(texto(snap.pis_cst)) &&
-    /^\d{2}$/.test(texto(snap.cofins_cst)) &&
-    snap.pis_aliquota != null &&
-    snap.pis_aliquota !== "" &&
-    snap.cofins_aliquota != null &&
-    snap.cofins_aliquota !== ""
+    (semPisCofins ||
+      (/^\d{2}$/.test(texto(snap.pis_cst)) &&
+        /^\d{2}$/.test(texto(snap.cofins_cst)) &&
+        snap.pis_aliquota != null &&
+        snap.pis_aliquota !== "" &&
+        snap.cofins_aliquota != null &&
+        snap.cofins_aliquota !== ""))
   );
 }
 

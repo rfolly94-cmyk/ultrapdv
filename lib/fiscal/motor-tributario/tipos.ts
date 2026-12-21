@@ -18,6 +18,8 @@ export type ContextoOperacaoFiscal = {
   naturezaOperacaoId?: string | null;
   /** AAAA-MM-DD (data local da emissão). */
   dataEmissao: string;
+  /** Emissão da nota referenciada (devolução/complementar), quando conhecida. */
+  dataReferencia?: string | null;
   ambiente: "1" | "2";
   /** emit/tpRegimeIBSCBS (NT 2026.005), quando a empresa o define. */
   tpRegimeIbscbs?: string | null;

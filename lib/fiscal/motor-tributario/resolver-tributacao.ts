@@ -21,8 +21,10 @@ import type {
 } from "./tipos";
 import { CAMPOS_RESULTADO_MATRIZ } from "./tipos";
 import { calcularItem } from "./calculo/calcular-item";
-import { montarCamposReformaItem } from "@/lib/fiscal/reforma/campos-reforma-item";
-import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
+import { completarValoresReforma, montarCamposReformaItem } from "@/lib/fiscal/reforma/campos-reforma-item";
+import { avisoImpostoSeletivo } from "@/lib/fiscal/reforma/imposto-seletivo";
+import { pisCofinsExtintoNoDocumento, pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
+import { vigenciaIbscbsDoCrt } from "@/lib/fiscal/reforma/vigencias-ibscbs";
 
 /**
  * Motor tributário único (NF-e, NFC-e, devolução, operações).
@@ -122,6 +124,25 @@ function aplicarValores(
   return resultado as TributacaoResolvida;
 }
 
+/**
+ * Simples: entre 01/01/2027 e o início da obrigação, avisa o que ainda falta
+ * configurar para o grupo IBS/CBS. Não muda o documento atual.
+ */
+function avisoPreparoSimples(ctx: ContextoOperacaoFiscal, tributacao: TributacaoResolvida): string | null {
+  if (ctx.crt !== 1 && ctx.crt !== 2) return null;
+  const inicio = vigenciaIbscbsDoCrt(ctx.crt, undefined, ctx.modelo).inicio;
+  if (!inicio || ctx.dataEmissao < "2027-01-01" || ctx.dataEmissao >= inicio) return null;
+  const previa = montarCamposReformaItem({
+    crt: ctx.crt,
+    incluirIbscbs: true,
+    tpRegimeIbscbs: ctx.tpRegimeIbscbs,
+    config: tributacao,
+    dataEmissao: inicio,
+  });
+  if (previa.erros.length === 0) return null;
+  return `a partir de ${inicio.split("-").reverse().join("/")} o IBS/CBS é obrigatório para o Simples e falta configurar: ${previa.erros.join(" ")}`;
+}
+
 function resolverItem(
   ctx: ContextoOperacaoFiscal,
   item: ItemOperacaoFiscal,
@@ -162,6 +183,17 @@ function resolverItem(
   erros.push(...selecao.conflitos.map((c) => `${rotulo}: ${c}`));
 
   const tributacao = aplicarValores({ ...EXTRAS_VAZIOS, ...item.base }, selecao.valores);
+
+  // Documento de 2027 em diante sai sem PIS/COFINS, mesmo que o cadastro ou o
+  // snapshot da venda ainda os traga. O snapshot gravado não é alterado: a
+  // mudança vale só para a tributação resolvida deste documento.
+  const semPisCofins = pisCofinsExtintoNoDocumento(ctx);
+  if (semPisCofins) {
+    tributacao.pis_cst = null;
+    tributacao.pis_aliquota = null;
+    tributacao.cofins_cst = null;
+    tributacao.cofins_aliquota = null;
+  }
 
   let cfop = texto(selecao.valores.cfop);
   if (!cfop && operacao !== "exterior") {
@@ -206,6 +238,7 @@ function resolverItem(
 
   // ---- Reforma (Fase 4): vigência por regime/modelo; campos IBS/CBS ou gTribSN
   let reforma: ResultadoItemTributacao["reforma"] = null;
+  let modalidadeReforma: ReturnType<typeof montarCamposReformaItem>["modalidade"] = "omitido";
   try {
     const politica = resolverPoliticaIbscbs({
       codigoRegimeTributario: ctx.crt,
@@ -219,11 +252,26 @@ function resolverItem(
       incluirIbscbs: politica.incluirIbscbs,
       tpRegimeIbscbs: ctx.tpRegimeIbscbs,
       config: tributacao,
+      dataEmissao: ctx.dataEmissao,
+      finalidade: ctx.finalidade,
+      dataReferencia: ctx.dataReferencia,
     });
+    avisos.push(...r.avisos.map((a) => `${rotulo}: ${a}`));
+    if (r.erros.length === 0 && r.aliquotas) {
+      // A decisão fiscal registra a alíquota realmente usada nesta data.
+      tributacao.aliquota_ibs_uf = r.aliquotas.ibs_uf;
+      tributacao.aliquota_ibs_municipio = r.aliquotas.ibs_municipio;
+      tributacao.aliquota_cbs = r.aliquotas.cbs;
+    }
+    const avisoPreparo = politica.incluirIbscbs ? null : avisoPreparoSimples(ctx, tributacao);
+    if (avisoPreparo) avisos.push(`${rotulo}: ${avisoPreparo}`);
+    const avisoIs = avisoImpostoSeletivo({ ncm: tributacao.ncm, data: ctx.dataEmissao, crt: ctx.crt });
+    if (avisoIs) avisos.push(`${rotulo}: ${avisoIs}`);
     if (r.erros.length > 0) {
       erros.push(...r.erros.map((e) => `${rotulo}: ${politica.incluirIbscbs && /CST IBS\/CBS|cClassTrib/.test(e) ? "IBS/CBS obrigatório nesta data. " : ""}${e}`));
     }
     reforma = r.campos;
+    modalidadeReforma = r.modalidade;
   } catch (error) {
     erros.push(`${rotulo}: ${error instanceof Error ? error.message : "Vigência do IBS/CBS inválida."}`);
   }
@@ -243,11 +291,16 @@ function resolverItem(
     seguro: item.seguro,
     outro: item.outro,
     ipiDestacado,
+    pisCofinsOmissivel: pisCofinsOmissivelNaData(ctx.dataEmissao),
     tributacao,
   });
   for (const e of calculo.erros) {
     const msg = `${rotulo}: ${e}`;
     if (!erros.includes(msg)) erros.push(msg);
+  }
+
+  if (calculo.ok && reforma) {
+    reforma = completarValoresReforma({ campos: reforma, modalidade: modalidadeReforma }, calculo);
   }
 
   const beneficio = texto(tributacao.icms_codigo_beneficio);

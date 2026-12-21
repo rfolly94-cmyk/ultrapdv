@@ -6,6 +6,7 @@ import {
   excluirGrupoFiscal,
 } from "../actions";
 
+import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
 import { createClient } from "@/lib/supabase/server";
 import { GrupoFiscalForm } from "./grupo-fiscal-form";
 import { ProdutosModuleTabs } from "@/components/produtos/produtos-module-tabs";
@@ -185,6 +186,8 @@ export default async function GruposFiscaisPage({
       )
     : null;
 
+  const pisCofinsOpcional = pisCofinsOmissivelNaData(new Date());
+
   const mostrarFormulario = Boolean(
     grupoEdicao || params.novo || params.erro
   );
@@ -229,6 +232,7 @@ export default async function GruposFiscaisPage({
             tipoIcms={tipoIcms}
             cstsIbscbs={cstsIbscbs ?? []}
             classificacoesIbscbs={classificacoesIbscbs ?? []}
+            pisCofinsOpcional={pisCofinsOpcional}
           />
 
           <div className="mt-4 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] text-emerald-800">
@@ -259,8 +263,7 @@ export default async function GruposFiscaisPage({
             const fiscalConfigurado =
               !!grupo.cfop_interno &&
               !!grupo.icms_cst_csosn &&
-              !!grupo.pis_cst &&
-              !!grupo.cofins_cst &&
+              (pisCofinsOpcional || (!!grupo.pis_cst && !!grupo.cofins_cst)) &&
               !!grupo.cst_ibscbs &&
               !!grupo.classificacao_ibscbs;
 

@@ -1,3 +1,4 @@
+import { diaFiscal } from "@/lib/fiscal/reforma/data-fiscal";
 import {
   alertaVigenciaPendente,
   vigenciaAtiva,
@@ -24,6 +25,7 @@ export type PoliticaIbscbs = {
   modo:
     | "normal"
     | "nao_obrigatorio_simples_2026"
+    | "mei_dispensado"
     | "homologacao_forcada";
 
   motivo: string;
@@ -33,7 +35,7 @@ export type PoliticaIbscbs = {
 };
 
 /**
- * Início do IBS/CBS para CRT 1/2/4, lido da tabela de vigências
+ * Início do IBS/CBS para CRT 1/2, lido da tabela de vigências
  * (`lib/fiscal/reforma/vigencias-ibscbs.ts`). Mantido como export
  * por compatibilidade; a fonte de verdade é a tabela, por regime.
  */
@@ -43,61 +45,21 @@ export const INICIO_IBSCBS_SIMPLES_NFE: string | null =
 function somenteData(
   valor: Date | string
 ) {
-  if (valor instanceof Date) {
-    if (
-      Number.isNaN(
-        valor.getTime()
-      )
-    ) {
-      throw new Error(
-        "Data de emissão inválida."
-      );
-    }
-
-    return valor
-      .toISOString()
-      .slice(0, 10);
-  }
-
-  const texto = String(
-    valor ?? ""
-  ).trim();
-
-  if (!texto) {
+  if (!(valor instanceof Date) && !String(valor ?? "").trim()) {
     throw new Error(
       "Data de emissão não informada."
     );
   }
 
-  // Aceita:
-  // 2026-08-11
-  // 2026-08-11T23:09:00-03:00
-  // 2026-08-12T02:09:00.000Z
-  const match = texto.match(
-    /^(\d{4}-\d{2}-\d{2})/
-  );
+  const dia = diaFiscal(valor);
 
-  if (match?.[1]) {
-    return match[1];
-  }
-
-  // Fallback para qualquer string de data
-  // que o JavaScript consiga interpretar.
-  const convertida = new Date(texto);
-
-  if (
-    Number.isNaN(
-      convertida.getTime()
-    )
-  ) {
+  if (!dia) {
     throw new Error(
       "Data de emissão inválida."
     );
   }
 
-  return convertida
-    .toISOString()
-    .slice(0, 10);
+  return dia;
 }
 
 export function resolverPoliticaIbscbs({
@@ -132,6 +94,18 @@ export function resolverPoliticaIbscbs({
     modelo
   );
   const alerta = alertaVigenciaPendente(vigencia, data);
+
+  // NT 2026.005, item 2.3: o MEI não informa o grupo, em nenhuma data ou ambiente.
+  if (vigencia.grauConfirmacao === "nao_se_aplica") {
+    return {
+      codigoRegimeTributario,
+      usaCsosnIcms,
+      incluirIbscbs: false,
+      modo: "mei_dispensado",
+      motivo: vigencia.descricao,
+      alerta: null,
+    };
+  }
 
   if (!vigenciaAtiva(vigencia, data)) {
     if (

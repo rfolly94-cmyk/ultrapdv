@@ -228,7 +228,7 @@ export function interpretarRetConsSitNFe(soap: string): RetornoConsSitNFe | null
 
   const infProt = elemento(retorno, "infProt") ?? "";
   const procEvento = elemento(retorno, "procEventoNFe") ?? "";
-  const cStat = somenteDigitos(tag(retorno, "cStat")).slice(0, 3) || null;
+  const cStat = somenteDigitos(tag(retorno, "cStat")).slice(0, 4) || null;
   const nProtInf = somenteDigitos(tag(infProt, "nProt"));
   const nProtEvento = somenteDigitos(tag(procEvento, "nProt"));
   const nProt =
@@ -244,7 +244,7 @@ export function interpretarRetConsSitNFe(soap: string): RetornoConsSitNFe | null
     nProt,
     dhRecbto: tag(infProt, "dhRecbto"),
     digVal: tag(infProt, "digVal"),
-    cStatProtocolo: somenteDigitos(tag(infProt, "cStat")).slice(0, 3) || null,
+    cStatProtocolo: somenteDigitos(tag(infProt, "cStat")).slice(0, 4) || null,
     xMotivoProtocolo: tag(infProt, "xMotivo"),
     protNFe: elemento(retorno, "protNFe"),
   };

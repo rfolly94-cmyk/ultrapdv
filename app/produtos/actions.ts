@@ -22,6 +22,7 @@ import {
 import {
   avaliarStatusFiscalProduto,
 } from "@/lib/fiscal/status-fiscal-produto";
+import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
 import {
   MENSAGEM_FISCAL_NAO_GRAVADO,
   lerDadosFiscaisProduto,
@@ -2328,7 +2329,12 @@ async function montarDadosFiscaisGrupo(
     );
   }
 
+  // Documentos a partir de 2027 não levam PIS/COFINS: o CST vira opcional,
+  // mas o que for informado continua precisando ser válido.
+  const pisCofinsOpcional = pisCofinsOmissivelNaData(new Date());
+
   if (
+    !(pisCofinsOpcional && !pisCst) &&
     !existeCodigo(
       CST_PIS_COFINS,
       pisCst
@@ -2340,6 +2346,7 @@ async function montarDadosFiscaisGrupo(
   }
 
   if (
+    !(pisCofinsOpcional && !cofinsCst) &&
     !existeCodigo(
       CST_PIS_COFINS,
       cofinsCst

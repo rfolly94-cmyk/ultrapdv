@@ -1097,7 +1097,7 @@ export async function POST(
         false,
 
       dataEmissao:
-        new Date().toISOString(),
+        dataLocalDaEmissao(dataHoraFiscal),
 
       operacao,
       quantidade,

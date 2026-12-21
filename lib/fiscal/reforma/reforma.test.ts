@@ -31,7 +31,7 @@ test("regime normal (CRT 3): alíquotas regulares, Geranet calcula (ibscbsManual
   assert.equal(r.campos.aliquotaCbs, "0.9000");
   assert.equal(r.campos.ibscbsManual, "0");
   assert.equal(r.campos.gTribSN, undefined);
-  // Alíquota ausente não vira 0: é erro.
+  // Sem data do documento, alíquota ausente não vira 0: é erro.
   const sem = montarCamposReformaItem({ crt: 3, incluirIbscbs: true, config: { ...REGULAR, aliquota_cbs: null } });
   assert.match(sem.erros.join(" "), /Alíquota CBS não configurada/);
   // Reduções
@@ -39,7 +39,7 @@ test("regime normal (CRT 3): alíquotas regulares, Geranet calcula (ibscbsManual
   assert.equal(red.campos.percentualReducaoCbs, "60.00");
 });
 
-test("Simples sem regime regular: gTribSN com alíquotas efetivas e cAtivSN; CRT 2 só CBS", () => {
+test("Simples sem regime regular: gTribSN com alíquotas efetivas e cAtivSN; CRT 2 tem IBS regular, CBS zerada e gTribSN só com CBS", () => {
   const sn = montarCamposReformaItem({
     crt: 1,
     incluirIbscbs: true,
@@ -54,8 +54,14 @@ test("Simples sem regime regular: gTribSN com alíquotas efetivas e cAtivSN; CRT
     crt: 2,
     incluirIbscbs: true,
     config: { cst_ibscbs: "000", classificacao_ibscbs: "000001", c_ativ_sn: "02", cbs_sn_aliquota: "1.2" },
+    dataEmissao: "2027-03-01",
   });
+  assert.deepEqual(sub.erros, []);
+  assert.equal(sub.modalidade, "misto");
   assert.deepEqual(sub.campos.gTribSN, { gCBSSN: { pCBSSN: "1.2000" } });
+  assert.equal(sub.campos.aliquotaIbsUf, "0.0500");
+  assert.equal(sub.campos.aliquotaIbsMun, "0.0500");
+  assert.equal(sub.campos.aliquotaCbs, "0.0000");
 
   const semAtiv = montarCamposReformaItem({ crt: 1, incluirIbscbs: true, config: { ...REGULAR, ibs_sn_aliquota: 1, cbs_sn_aliquota: 1 } });
   assert.match(semAtiv.erros.join(" "), /cAtivSN/);
@@ -76,8 +82,10 @@ test("tpRegimeIBSCBS validado contra o CRT", () => {
   assert.match(String(validarTpRegimeIbscbs(3, "9")), /inválido/);
 });
 
-test("MEI, Imposto Seletivo, diferimento e crédito presumido: bloqueio explícito, nunca omissão silenciosa", () => {
-  assert.match(montarCamposReformaItem({ crt: 4, incluirIbscbs: true, config: REGULAR }).erros.join(" "), /MEI/);
+test("MEI não informa o grupo (NT 2026.005); Imposto Seletivo, diferimento e crédito presumido bloqueiam", () => {
+  assert.deepEqual(montarCamposReformaItem({ crt: 4, incluirIbscbs: true, config: REGULAR }), {
+    campos: {}, erros: [], avisos: [], modalidade: "omitido",
+  });
   // IS bloqueia mesmo antes da vigência do IBS/CBS
   const is = montarCamposReformaItem({ crt: 3, incluirIbscbs: false, config: { imposto_seletivo_aplicavel: true } });
   assert.match(is.erros.join(" "), /Imposto Seletivo.*não documenta o grupo IS/);

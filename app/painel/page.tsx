@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import { DashboardAlertList } from "@/components/dashboard/dashboard-alert-list";
+import { PendenciasReformaAviso } from "@/components/fiscal/pendencias-reforma-aviso";
 import {
   DashboardBarChart,
   DashboardPaymentBars,
@@ -22,7 +23,9 @@ import { PageShell } from "@/components/layout/page-shell";
 import { MENSAGEM_PAGAMENTOS_OCULTOS_CEGO } from "@/lib/caixa/cego-pagamentos";
 import { carregarDashboard } from "@/lib/dashboard/carregar-dashboard";
 import { periodoValido } from "@/lib/dashboard/periodo";
-import { temAcessoModulo } from "@/lib/permissoes/tem-permissao";
+import { carregarPendenciasReforma } from "@/lib/fiscal/reforma/pendencias-reforma-servidor";
+import { temAcessoModulo, temPermissao } from "@/lib/permissoes/tem-permissao";
+import { createClient } from "@/lib/supabase/server";
 import { obterDiagnosticoSessao } from "@/lib/permissoes/sessao";
 
 export const dynamic = "force-dynamic";
@@ -63,7 +66,14 @@ export default async function PainelPage({ searchParams }: PageProps) {
 
   const params = await searchParams;
   const periodo = periodoValido(params.periodo);
-  const dados = await carregarDashboard(periodo);
+  const sessao = diagnostico.sessao;
+  // Só quem configura o fiscal recebe o aviso da Reforma. Ele não bloqueia nada.
+  const [dados, pendenciasReforma] = await Promise.all([
+    carregarDashboard(periodo),
+    temPermissao(sessao.permissoes, "fiscal", "configurar_fiscal")
+      ? createClient().then((supabase) => carregarPendenciasReforma(supabase, sessao.empresaId))
+      : Promise.resolve(null),
+  ]);
 
   if ("redirect" in dados) {
     redirect(dados.redirect);
@@ -80,6 +90,8 @@ export default async function PainelPage({ searchParams }: PageProps) {
       }
     >
       <div className="space-y-6 px-4 py-4">
+        <PendenciasReformaAviso resultado={pendenciasReforma} resumido />
+
         <div className="grid gap-6 xl:grid-cols-12">
           <div className="grid gap-6 sm:grid-cols-2 xl:col-span-7">
             <DashboardMetricCard

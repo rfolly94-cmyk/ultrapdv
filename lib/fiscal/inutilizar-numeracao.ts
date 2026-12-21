@@ -16,12 +16,14 @@ import {
   montarPayloadInutilizacaoGeranet,
   podeIniciarInutilizacao,
   resumoPayloadInutilizacao,
+  ufDispensaInutilizacao,
   validarJustificativaInutilizacao,
 } from "@/lib/fiscal/geranet/classificar-inutilizacao";
 import type {
   EmissaoParaInutilizacao,
   EventoInutilizacao,
 } from "@/lib/fiscal/geranet/classificar-inutilizacao";
+import { diaFiscal } from "@/lib/fiscal/reforma/data-fiscal";
 import type { SegredosFiscaisGeranet } from "@/lib/fiscal/geranet/montar-payload-nfce";
 import { obterSegredosFiscaisEmissao } from "@/lib/fiscal/geranet/credencial-plataforma";
 
@@ -130,6 +132,16 @@ export async function inutilizarNumeracaoFiscal({
   const uf = texto(fiscal.uf).toUpperCase();
   if (!/^[A-Z]{2}$/.test(uf)) {
     erroInutilizacao("UF fiscal do emitente inválida.");
+  }
+
+  if (
+    texto(emissao.status) !== "inutilizada" &&
+    eventoExistente?.status !== "sucesso" &&
+    ufDispensaInutilizacao(uf, diaFiscal(new Date()) ?? "")
+  ) {
+    erroInutilizacao(
+      `A SEFAZ de ${uf} não recebe mais inutilização de numeração desde 11/11/2026 (NT 2023.002). Guarde o registro do motivo e confirme o procedimento com a contabilidade.`
+    );
   }
 
   const inicio = podeIniciarInutilizacao(

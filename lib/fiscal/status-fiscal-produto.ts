@@ -1,4 +1,5 @@
 import { avaliarSuporteIcms } from "@/lib/fiscal/motor/suporte-icms";
+import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
 
 export type GrupoFiscalResumo = {
   id: string;
@@ -43,7 +44,8 @@ export function ncmValido(
 }
 
 export function grupoFiscalMinimoParaEmissao(
-  grupo: GrupoFiscalResumo | null | undefined
+  grupo: GrupoFiscalResumo | null | undefined,
+  hoje: Date | string = new Date()
 ) {
   if (!grupo || !grupo.ativo) {
     return false;
@@ -52,16 +54,18 @@ export function grupoFiscalMinimoParaEmissao(
   return Boolean(
     grupo.cfop_interno &&
       grupo.icms_cst_csosn &&
-      grupo.pis_cst &&
-      grupo.cofins_cst
+      (pisCofinsOmissivelNaData(hoje) || (grupo.pis_cst && grupo.cofins_cst))
   );
 }
 
 export function avaliarStatusFiscalProduto(input: {
   ncm: string | null | undefined;
   grupo: GrupoFiscalResumo | null | undefined;
+  hoje?: Date | string;
 }): StatusFiscalProduto {
   const motivos: string[] = [];
+  // A partir de 2027 a nota não leva PIS/COFINS: o CST deixa de ser exigido.
+  const exigePisCofins = !pisCofinsOmissivelNaData(input.hoje ?? new Date());
   const ncmDigitos = somenteDigitos(input.ncm);
 
   if (!ncmValido(input.ncm)) {
@@ -92,11 +96,11 @@ export function avaliarStatusFiscalProduto(input: {
       }
     }
 
-    if (!input.grupo.pis_cst) {
+    if (exigePisCofins && !input.grupo.pis_cst) {
       motivos.push("PIS não configurado");
     }
 
-    if (!input.grupo.cofins_cst) {
+    if (exigePisCofins && !input.grupo.cofins_cst) {
       motivos.push("COFINS não configurado");
     }
   }

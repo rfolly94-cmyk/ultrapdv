@@ -1,6 +1,7 @@
 import { resolverEstadoOperacionalDeEmissaoPersistida } from "@/lib/fiscal/estado-operacional-fiscal";
 import {
   cstatNormalizado,
+  ehCstatValido,
   ehDuplicidadeChaveAcesso,
 } from "@/lib/fiscal/geranet/cstat";
 
@@ -65,7 +66,7 @@ const ERRO_TECNICO =
   /nfeconsulta4|nfeautorizacao4|nferetautorizacao|host not found|getaddrinfo|enotfound|eai_again|network subsystem|timeout|etimedout|econnreset|econnrefused|socket|connection reset|connection refused|erro interno:\s*-2|http\s*50[0-4]|erro http:\s*50[0-4]|network is unreachable|subsystem is unusable|bad gateway|service unavailable|gateway timeout/i;
 
 const REJEICAO_FISCAL_MENSAGEM =
-  /rejei[cç][aã]o(?:\s+\d{3})?\s*:/i;
+  /rejei[cç][aã]o(?:\s+(?:1\d{3}|\d{3}))?\s*:/i;
 
 export function textoEmissao(valor: unknown) {
   return String(valor ?? "").trim();
@@ -84,7 +85,7 @@ export function ehRejeicaoFiscalReal(
 
   const codigo = cstatFiscal(evidencia.cstat, evidencia.mensagem);
 
-  if (!codigo || !/^\d{3}$/.test(codigo)) {
+  if (!ehCstatValido(codigo)) {
     return false;
   }
 
@@ -193,7 +194,7 @@ export function evidenciaSemTransmissaoRemota(
   }
 
   const codigo = cstatFiscal(evidencia.cstat);
-  if (codigo && /^\d{3}$/.test(codigo)) {
+  if (ehCstatValido(codigo)) {
     return false;
   }
 

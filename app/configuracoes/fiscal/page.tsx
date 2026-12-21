@@ -6,6 +6,8 @@ import {
 } from "./actions";
 
 import { PageAlert } from "@/components/ui/page-alert";
+import { PendenciasReformaAviso } from "@/components/fiscal/pendencias-reforma-aviso";
+import { carregarPendenciasReforma } from "@/lib/fiscal/reforma/pendencias-reforma-servidor";
 import { BaseFiscalStatusCard } from "@/components/fiscal/base-fiscal-status-card";
 import { registroPertenceAEmpresaAtiva } from "@/lib/empresa/assert-registro-empresa-ativa";
 import { opcoesFusoHorarioFiscal } from "@/lib/fiscal/fuso-horario-empresa";
@@ -120,8 +122,14 @@ export default async function FiscalPage({
     );
   }
 
+  const pendenciasReforma = fiscal
+    ? await carregarPendenciasReforma(supabase, vinculo.empresa_id)
+    : null;
+
   return (
     <div className="updv-config">
+        <PendenciasReformaAviso resultado={pendenciasReforma} />
+
         {params.erro ? (
           <PageAlert type="erro" className="mb-4">
             {params.erro}

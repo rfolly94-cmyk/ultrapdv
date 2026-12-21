@@ -21,11 +21,22 @@ import {
 } from "@/lib/fiscal/motor-tributario/calculo/calcular-item";
 import { camposGeranetDoCalculo } from "@/lib/fiscal/motor-tributario/calculo/campos-geranet";
 import {
+  completarValoresReforma,
   montarCamposReformaItem,
   type CamposReformaItem,
   type ConfiguracaoReformaItem,
 } from "@/lib/fiscal/reforma/campos-reforma-item";
-import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
+import {
+  pisCofinsExtintoNoDocumento,
+  pisCofinsOmissivelNaData,
+} from "@/lib/fiscal/reforma/pis-cofins-2027";
+import {
+  dec,
+  fixo,
+  mul,
+  soma,
+  sub,
+} from "@/lib/fiscal/motor-tributario/calculo/decimal";
 
 export type OperacaoFiscal =
   | "interna"
@@ -160,6 +171,10 @@ export type MontarItemGeranetInput = {
   destinatarioContribuinte?: boolean;
   /** emit/tpRegimeIBSCBS da empresa (NT 2026.005), quando aplicável. */
   tpRegimeIbscbs?: string | null;
+  /** finNFe. Padrão "1". Devolução (4) e complementar (2) seguem a nota referenciada. */
+  finalidade?: string | null;
+  /** Emissão da nota referenciada, quando conhecida. */
+  dataReferencia?: string | null;
 };
 
 type CamposIbscbsGeranet = {
@@ -275,14 +290,16 @@ export function calcularTotaisItemGeranet(input: {
   seguro?: number;
   outro?: number;
 }): TotaisItemGeranet {
-  const valorBrutoItem =
-    input.quantidade * input.valorUnitario;
+  // Decimal exato: em ponto flutuante, 1,005 × 100 dá 100,49999… e muda o centavo.
+  const bruto = mul(dec(input.quantidade), dec(input.valorUnitario));
+  const valorBrutoItem = Number(fixo(bruto, 10));
   const desconto = input.desconto ?? 0;
   const frete = input.frete ?? 0;
   const seguro = input.seguro ?? 0;
   const outro = input.outro ?? 0;
-  const valorLiquidoFiscal =
-    valorBrutoItem - desconto + frete + seguro + outro;
+  const valorLiquidoFiscal = Number(
+    fixo(sub(soma(bruto, dec(frete), dec(seguro), dec(outro)), dec(desconto)), 10)
+  );
 
   return {
     valorBrutoItem,
@@ -590,18 +607,19 @@ export function montarItemGeranet(
 
   // A partir de 2027 o CST vazio omite o grupo (contrato Geranet).
   const pisCofinsOmissivel = pisCofinsOmissivelNaData(input.dataEmissao);
-  const pisCst = pisCofinsOmissivel && !String(input.grupo.pisCst ?? "").trim()
+  const semPisCofins = pisCofinsExtintoNoDocumento(input);
+  const pisCst = semPisCofins || (pisCofinsOmissivel && !String(input.grupo.pisCst ?? "").trim())
     ? ""
     : obrigatorio(input.grupo.pisCst, "CST PIS");
 
-  const cofinsCst = pisCofinsOmissivel && !String(input.grupo.cofinsCst ?? "").trim()
+  const cofinsCst = semPisCofins || (pisCofinsOmissivel && !String(input.grupo.cofinsCst ?? "").trim())
     ? ""
     : obrigatorio(input.grupo.cofinsCst, "CST COFINS");
 
   const motor = input.grupo.tributacaoMotor ?? {};
 
-  // IBS/CBS, gTribSN e cAtivSN: a Geranet calcula valores a partir das
-  // alíquotas; aqui só códigos e alíquotas configurados (sem zero genérico).
+  // IBS/CBS, gTribSN e cAtivSN: códigos, alíquotas da data do documento, base
+  // e vItem. A Geranet calcula os valores a partir deles.
   const reforma = montarCamposReformaItem({
     crt: input.codigoRegimeTributario,
     incluirIbscbs: politicaIbscbs.incluirIbscbs,
@@ -618,13 +636,14 @@ export function montarItemGeranet(
       ibscbs_manual: input.grupo.ibscbsManual,
       ...motor,
     },
+    dataEmissao: input.dataEmissao,
+    finalidade: input.finalidade,
+    dataReferencia: input.dataReferencia,
   });
 
   if (reforma.erros.length > 0) {
     throw new Error(reforma.erros.join(" "));
   }
-
-  const camposIbscbs = reforma.campos;
 
   const camposIpi = resolverIpiGeranet({
     modelo: input.modelo,
@@ -659,10 +678,10 @@ export function montarItemGeranet(
     tributacao: {
       ...motor,
       icms_cst_csosn: input.grupo.icmsCstCsosn,
-      pis_cst: input.grupo.pisCst,
-      pis_aliquota: input.grupo.pisAliquota,
-      cofins_cst: input.grupo.cofinsCst,
-      cofins_aliquota: input.grupo.cofinsAliquota,
+      pis_cst: semPisCofins ? null : input.grupo.pisCst,
+      pis_aliquota: semPisCofins ? null : input.grupo.pisAliquota,
+      cofins_cst: semPisCofins ? null : input.grupo.cofinsCst,
+      cofins_aliquota: semPisCofins ? null : input.grupo.cofinsAliquota,
       ipi_cst: input.grupo.ipiCst,
       ipi_aliquota: input.grupo.ipiAliquota,
     },
@@ -673,6 +692,7 @@ export function montarItemGeranet(
   }
 
   const camposCalculados = camposGeranetDoCalculo(calculo);
+  const camposIbscbs = completarValoresReforma(reforma, calculo);
   const codigoBeneficio = String(motor.icms_codigo_beneficio ?? "").trim();
   const informacaoAdicionalRegra = String(motor.informacao_adicional ?? "").trim();
 
@@ -713,7 +733,7 @@ export function montarItemGeranet(
     // pede o cálculo automático da Geranet sobre valorTotal − desconto.
     // O UltraPDV não calcula percentual IBPT nem envia valor numérico.
     valorTotal:
-      valorBrutoItem.toFixed(2),
+      fixo(calculo.vProd, 2),
 
     vTotTrib: VTOTTRIB_CALCULO_AUTOMATICO_GERANET,
 

@@ -88,6 +88,8 @@ type ClassTrib = {
 };
 
 type Props = {
+  /** Documentos de 2027 em diante não levam PIS/COFINS. */
+  pisCofinsOpcional?: boolean;
   grupo?: Grupo | null;
   action: (
     formData: FormData
@@ -165,6 +167,7 @@ export function GrupoFiscalForm({
   tipoIcms,
   cstsIbscbs,
   classificacoesIbscbs,
+  pisCofinsOpcional = false,
 }: Props) {
   const [ipiAplicavel, setIpiAplicavel] =
     useState(Boolean(grupo?.ipi_aplicavel));
@@ -343,7 +346,7 @@ export function GrupoFiscalForm({
         name="pis_cst"
         opcoes={CST_PIS_COFINS}
         defaultValue={grupo?.pis_cst}
-        required
+        required={!pisCofinsOpcional}
       />
 
       <CampoPercentual
@@ -363,7 +366,7 @@ export function GrupoFiscalForm({
         defaultValue={
           grupo?.cofins_cst
         }
-        required
+        required={!pisCofinsOpcional}
       />
 
       <CampoPercentual

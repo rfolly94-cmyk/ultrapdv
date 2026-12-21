@@ -105,15 +105,14 @@ test("vigências IBS/CBS: conflito e ausência são detectados, nunca resolvidos
   assert.throws(() => vigenciaIbscbsDoCrt(3, []), /não configurada/);
 });
 
-test("vigências IBS/CBS: Simples/MEI sem norma oficial cadastrada não ativam por data; só alertam a partir de 2027", () => {
-  // Fase 4: a data de 01/03/2027 não foi confirmada em norma oficial, então não ativa nada.
-  assert.equal(INICIO_IBSCBS_SIMPLES_NFE, null);
+test("vigências IBS/CBS: Simples (CRT 1 e 2) começa em 01/03/2027 (Ato Conjunto RFB/CGIBS 7/2026); MEI nunca informa", () => {
+  assert.equal(INICIO_IBSCBS_SIMPLES_NFE, "2027-03-01");
   for (const crt of [1, 2, 4] as const) {
     for (const modelo of ["55", "65"] as const) {
-      for (const data of ["2026-12-31", "2027-01-04", "2027-03-01", "2028-01-01"]) {
+      for (const data of ["2026-12-31", "2027-01-04", "2027-02-28", "2027-03-01", "2028-01-01"]) {
         const politica = resolverPoliticaIbscbs({ codigoRegimeTributario: crt, dataEmissao: data, ambiente: "1", modelo });
-        assert.equal(politica.incluirIbscbs, false, `CRT ${crt} ${modelo} ${data}`);
-        assert.equal(Boolean(politica.alerta), data >= "2027-01-01", `alerta CRT ${crt} ${data}`);
+        assert.equal(politica.incluirIbscbs, crt !== 4 && data >= "2027-03-01", `CRT ${crt} ${modelo} ${data}`);
+        assert.ok(!politica.alerta, `alerta CRT ${crt} ${data}`);
       }
     }
   }
@@ -124,7 +123,9 @@ test("vigências IBS/CBS: Simples/MEI sem norma oficial cadastrada não ativam p
   assert.deepEqual(validarTabelaVigenciasIbscbs(oficial), []);
   assert.equal(vigenciaIbscbsDoCrt(1, oficial).inicio, "2027-05-01");
   // Linha pendente não pode carregar data de ativação.
-  const invalida = VIGENCIAS_IBSCBS.map((v) => (v.id === "ibscbs-simples-nacional-nfe-nfce" ? { ...v, inicio: "2027-03-01" } : v));
+  const invalida = VIGENCIAS_IBSCBS.map((v) =>
+    v.id === "ibscbs-simples-nacional-nfe-nfce" ? { ...v, grauConfirmacao: "pendente_norma_oficial" as const } : v
+  );
   assert.match(validarTabelaVigenciasIbscbs(invalida).join(";"), /não oficial com data de ativação/);
 });
 

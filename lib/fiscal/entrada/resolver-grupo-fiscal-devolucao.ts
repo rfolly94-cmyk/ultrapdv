@@ -1,7 +1,7 @@
 import { registroPertenceAEmpresaAtiva } from "@/lib/empresa/assert-registro-empresa-ativa";
 
 export const COLUNAS_GRUPO_FISCAL_DEVOLUCAO =
-  "id, empresa_id, nome, icms_cst_csosn, cst_ibscbs, classificacao_ibscbs, aliquota_ibs_uf, aliquota_ibs_municipio, aliquota_cbs";
+  "id, empresa_id, nome, icms_cst_csosn, cst_ibscbs, classificacao_ibscbs, aliquota_ibs_uf, aliquota_ibs_municipio, aliquota_cbs, percentual_reducao_ibs_uf, percentual_reducao_ibs_municipio, percentual_reducao_cbs";
 
 export type GrupoFiscalDevolucao = {
   id: string;
@@ -13,6 +13,9 @@ export type GrupoFiscalDevolucao = {
   aliquota_ibs_uf?: number | string | null;
   aliquota_ibs_municipio?: number | string | null;
   aliquota_cbs?: number | string | null;
+  percentual_reducao_ibs_uf?: number | string | null;
+  percentual_reducao_ibs_municipio?: number | string | null;
+  percentual_reducao_cbs?: number | string | null;
 };
 
 function texto(valor: unknown) {

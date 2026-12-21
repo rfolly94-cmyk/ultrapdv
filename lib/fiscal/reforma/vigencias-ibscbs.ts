@@ -8,6 +8,7 @@
  * Regra de segurança: só uma linha com grau "oficial" (texto normativo
  * oficial lido) ativa o grupo automaticamente. Linha "pendente_norma_oficial"
  * não ativa nada: gera alerta para que a data seja confirmada e cadastrada.
+ * Linha "nao_se_aplica" registra dispensa oficial (MEI).
  * Nenhuma alíquota vem daqui; valores continuam na configuração da empresa.
  */
 
@@ -18,7 +19,9 @@ export type GrauConfirmacaoFonte =
   /** Texto normativo oficial lido e conferido. Ativa automaticamente. */
   | "oficial"
   /** Obrigação conhecida, mas a data exata não foi conferida em norma oficial. Não ativa. */
-  | "pendente_norma_oficial";
+  | "pendente_norma_oficial"
+  /** Norma oficial dispensa o regime de informar o grupo. Nunca ativa nem alerta. */
+  | "nao_se_aplica";
 
 export type VigenciaIbscbs = {
   id: string;
@@ -48,16 +51,22 @@ export const VIGENCIAS_IBSCBS: readonly VigenciaIbscbs[] = [
   {
     id: "ibscbs-simples-nacional-nfe-nfce",
     descricao:
-      "Simples Nacional, excesso de sublimite e MEI (CRT 1, 2 e 4): IBS/CBS na NF-e e na NFC-e a partir de 2027.",
-    crts: [1, 2, 4],
+      "Simples Nacional e excesso de sublimite (CRT 1 e 2): IBS/CBS na NF-e e na NFC-e a partir de 01/03/2027.",
+    crts: [1, 2],
+    modelos: ["55", "65"],
+    inicio: "2027-03-01",
+    fonte:
+      "Ato Conjunto RFB/CGIBS nº 7/2026 (DOU de 13/11/2026), art. 1º, que deu nova redação ao § 1º, II, do art. 1º do Ato Conjunto RFB/CGIBS nº 4/2026; preenchimento conforme a NT 2026.005 v1.01, item 2.3.",
+    grauConfirmacao: "oficial",
+  },
+  {
+    id: "ibscbs-mei-nfe-nfce",
+    descricao: "MEI (CRT 4): não informa o grupo IBSCBS.",
+    crts: [4],
     modelos: ["55", "65"],
     inicio: null,
-    referenciaAlerta: "2027-01-01",
-    fonte:
-      "Oficial: LC 214/2025, art. 348, e NT 2025.002-RTC v1.61 (p. 8: tributação do Simples, MEI e monofásico “somente a partir de 2027”, regras em NT futura). " +
-      "A data de 01/03/2027 (Ato Conjunto RFB/CGIBS nº 7/2026) só foi vista em fontes secundárias; o texto oficial e a NT 2026.005 não puderam ser lidos (DOU indisponível, portal da NF-e com erro de certificado). " +
-      "Cadastrar a data aqui, com grau “oficial”, somente após ler a norma.",
-    grauConfirmacao: "pendente_norma_oficial",
+    fonte: "NT 2026.005 v1.01, item 2.3: o MEI (CRT = 4) não deve informar o grupo IBSCBS.",
+    grauConfirmacao: "nao_se_aplica",
   },
 ];
 

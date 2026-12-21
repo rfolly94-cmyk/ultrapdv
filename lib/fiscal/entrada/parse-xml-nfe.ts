@@ -154,13 +154,14 @@ export function parseXmlNfeEntrada(xmlBruto: string): NfeEntradaXml {
         NCM: texto(tag(prod, "NCM")),
         CEST: texto(tag(prod, "CEST")),
         CFOP: texto(tag(prod, "CFOP")),
+        ...(tag(prod, "cAtivSN") ? { cAtivSN: texto(tag(prod, "cAtivSN")) } : {}),
         uCom: texto(tag(prod, "uCom")),
         qCom: texto(tag(prod, "qCom")),
         vUnCom: texto(tag(prod, "vUnCom")),
         vProd: texto(tag(prod, "vProd")),
         vDesc: texto(tag(prod, "vDesc")),
         vFrete: texto(tag(prod, "vFrete")),
-        imposto: imposto ? { xml: imposto.slice(0, 4000) } : null,
+        imposto: imposto ? { xml: imposto.slice(0, 20000) } : null,
       },
     };
   });
@@ -277,8 +278,63 @@ export type TributosOriginaisNfe = {
   ipiCst: string;
   ipiAliquota: number;
   ipiEnquadramento: string;
+  valorPis: number;
+  valorCofins: number;
+  /** Grupo IBSCBS da nota original; null quando ela não o tinha. */
+  ibscbs: IbscbsOriginalNfe | null;
   pendencias: string[];
 };
+
+export type IbscbsOriginalNfe = {
+  cst: string;
+  cClassTrib: string;
+  cAtivSN: string;
+  /** vBC do item inteiro (quantidade original); null sem gIBSCBS. */
+  base: string | null;
+  ibsUf: string | null;
+  ibsMunicipio: string | null;
+  cbs: string | null;
+  reducaoIbsUf: string | null;
+  reducaoIbsMunicipio: string | null;
+  reducaoCbs: string | null;
+  simplesIbs: { aliquota: string; valor: string } | null;
+  simplesCbs: { aliquota: string; valor: string } | null;
+  /** Grupos que a devolução ainda não sabe espelhar. */
+  gruposNaoSuportados: string[];
+};
+
+/** Lê o grupo IBSCBS do item, para a devolução espelhar (NT 2026.005, item 2.4). */
+export function parseIbscbsOriginal(impostoXml: string): IbscbsOriginalNfe | null {
+  const grupo = tag(impostoXml, "IBSCBS");
+  if (!grupo) return null;
+  const valor = (xml: string, nome: string) => texto(tag(xml, nome)) || null;
+  const uf = tag(grupo, "gIBSUF");
+  const mun = tag(grupo, "gIBSMun");
+  const cbs = tag(grupo, "gCBS");
+  const sn = tag(impostoXml, "gTribSN");
+  const simples = (nome: string, p: string, v: string) => {
+    const g = tag(sn, nome);
+    const aliquota = valor(g, p);
+    return aliquota === null ? null : { aliquota, valor: valor(g, v) ?? "0" };
+  };
+  return {
+    cst: somenteDigitos(tag(grupo, "CST")),
+    cClassTrib: somenteDigitos(tag(grupo, "cClassTrib")),
+    cAtivSN: somenteDigitos(tag(impostoXml, "cAtivSN")),
+    base: valor(tag(grupo, "gIBSCBS"), "vBC"),
+    ibsUf: valor(uf, "pIBSUF"),
+    ibsMunicipio: valor(mun, "pIBSMun"),
+    cbs: valor(cbs, "pCBS"),
+    reducaoIbsUf: valor(uf, "pRedAliq"),
+    reducaoIbsMunicipio: valor(mun, "pRedAliq"),
+    reducaoCbs: valor(cbs, "pRedAliq"),
+    simplesIbs: simples("gIBSSN", "pIBSSN", "vIBSSN"),
+    simplesCbs: simples("gCBSSN", "pCBSSN", "vCBSSN"),
+    gruposNaoSuportados: ["gIBSCBSMono", "gTransfCred", "gDif", "gTribRegular", "gTribCompraGov", "gCredPresOper"].filter(
+      (nome) => tag(grupo, nome) !== ""
+    ),
+  };
+}
 
 function primeiro(xml: string, nomes: string[]) {
   for (const nome of nomes) {
@@ -304,12 +360,17 @@ function detectarGrupoIcms(icmsXml: string) {
 }
 
 export function parseTributosOriginaisNfe(
-  impostoXml: string | null | undefined
+  impostoXml: string | null | undefined,
+  /** Nota original de 2027 em diante não tem PIS/COFINS: a falta não é pendência. */
+  opcoes?: { pisCofinsOmissivel?: boolean }
 ): TributosOriginaisNfe {
   const xml = texto(impostoXml);
   const icms = tag(xml, "ICMS") || xml;
-  const pis = tag(xml, "PIS") || xml;
-  const cofins = tag(xml, "COFINS") || xml;
+  // Com o grupo ICMS presente, o XML é o imposto completo: sem a tag PIS, o CST
+  // que apareceria na busca geral é o do ICMS, nunca o do PIS.
+  const impostoCompleto = tag(xml, "ICMS") !== "";
+  const pis = tag(xml, "PIS") || (impostoCompleto ? "" : xml);
+  const cofins = tag(xml, "COFINS") || (impostoCompleto ? "" : xml);
   const ipi = tag(xml, "IPI");
   const tipoGrupoIcms = detectarGrupoIcms(icms);
 
@@ -330,10 +391,11 @@ export function parseTributosOriginaisNfe(
   if (!csosnOriginal && !cstOriginal) {
     pendencias.push("CST ou CSOSN de ICMS ausente no XML original.");
   }
-  if (!/^\d{2}$/.test(pisCst)) {
+  const semPisCofins = Boolean(opcoes?.pisCofinsOmissivel) && !pisCst && !cofinsCst;
+  if (!semPisCofins && !/^\d{2}$/.test(pisCst)) {
     pendencias.push("CST de PIS ausente no XML original.");
   }
-  if (!/^\d{2}$/.test(cofinsCst)) {
+  if (!semPisCofins && !/^\d{2}$/.test(cofinsCst)) {
     pendencias.push("CST de COFINS ausente no XML original.");
   }
 
@@ -358,6 +420,9 @@ export function parseTributosOriginaisNfe(
     ipiCst,
     ipiAliquota: numero(primeiro(ipi, ["pIPI"])),
     ipiEnquadramento,
+    valorPis: numero(primeiro(pis, ["vPIS"])),
+    valorCofins: numero(primeiro(cofins, ["vCOFINS"])),
+    ibscbs: parseIbscbsOriginal(xml),
     pendencias,
   };
 }

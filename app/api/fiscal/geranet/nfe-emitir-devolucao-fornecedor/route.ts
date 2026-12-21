@@ -481,7 +481,7 @@ export async function POST(request: NextRequest) {
       ),
       codigoRegimeTributario: crt,
       ambiente,
-      dataEmissao: new Date(),
+      dataEmissao: formatarDataHoraGeranet(new Date(), String(fiscal?.fuso_horario ?? "").trim() || "America/Sao_Paulo"),
       gruposIbs: Object.fromEntries(
         (grupos ?? []).map((grupo) => [
           String(grupo.id),
@@ -491,6 +491,9 @@ export async function POST(request: NextRequest) {
             aliquotaIbsUf: grupo.aliquota_ibs_uf,
             aliquotaIbsMunicipio: grupo.aliquota_ibs_municipio,
             aliquotaCbs: grupo.aliquota_cbs,
+            percentualReducaoIbsUf: grupo.percentual_reducao_ibs_uf,
+            percentualReducaoIbsMunicipio: grupo.percentual_reducao_ibs_municipio,
+            percentualReducaoCbs: grupo.percentual_reducao_cbs,
           },
         ])
       ),
@@ -563,7 +566,7 @@ export async function POST(request: NextRequest) {
           Number(original?.quantidade_xml ?? 0),
         codigoRegimeTributario: crt,
         ambiente,
-        dataEmissao: new Date(),
+        dataEmissao: formatarDataHoraGeranet(new Date(), String(fiscal?.fuso_horario ?? "").trim() || "America/Sao_Paulo"),
         ibs: grupo
           ? {
               cstIbscbs: grupo.cst_ibscbs,
@@ -571,6 +574,9 @@ export async function POST(request: NextRequest) {
               aliquotaIbsUf: grupo.aliquota_ibs_uf,
               aliquotaIbsMunicipio: grupo.aliquota_ibs_municipio,
               aliquotaCbs: grupo.aliquota_cbs,
+              percentualReducaoIbsUf: grupo.percentual_reducao_ibs_uf,
+              percentualReducaoIbsMunicipio: grupo.percentual_reducao_ibs_municipio,
+              percentualReducaoCbs: grupo.percentual_reducao_cbs,
             }
           : null,
         documentoFiscalReferenciado: (() => {

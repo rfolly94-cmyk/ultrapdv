@@ -1679,8 +1679,7 @@ export async function POST(
           forcarIbscbsHomologacao:
             false,
           dataEmissao:
-            new Date()
-              .toISOString(),
+            dataLocalDaEmissao(dataHoraFiscal),
           operacao,
           quantidade:
             numero(

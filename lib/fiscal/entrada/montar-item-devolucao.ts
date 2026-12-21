@@ -15,6 +15,24 @@ import {
   type CodigoRegimeTributario,
 } from "@/lib/fiscal/geranet/resolver-politica-ibscbs";
 import type { ItemGeranet } from "@/lib/fiscal/geranet/montar-item";
+import {
+  dec,
+  div,
+  fixo,
+  max,
+  mul,
+  percentual,
+  soma,
+  sub,
+  ZERO,
+  type Decimal,
+} from "@/lib/fiscal/motor-tributario/calculo/decimal";
+import { dataDaChaveAcesso } from "@/lib/fiscal/reforma/aliquotas-ibscbs";
+import { CST_COM_GRUPO_IBSCBS } from "@/lib/fiscal/reforma/base-ibscbs";
+import { montarCamposReformaItem, type CamposReformaItem } from "@/lib/fiscal/reforma/campos-reforma-item";
+import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
+
+import type { IbscbsOriginalNfe } from "./parse-xml-nfe";
 
 export type PendenciaItemDevolucao = {
   itemId: string;
@@ -36,6 +54,57 @@ function decimal(valor: unknown, casas: number) {
     return (0).toFixed(casas);
   }
   return n.toFixed(casas);
+}
+
+/**
+ * IBS/CBS da devolução = espelho do item da nota referenciada (NT 2026.005,
+ * item 2.4): mesmos códigos e alíquotas, com base e valores proporcionais à
+ * quantidade devolvida.
+ */
+export function espelharIbscbsOriginal(
+  original: IbscbsOriginalNfe,
+  fator: Decimal
+): { campos: CamposReformaItem; pendencias: string[] } {
+  const pendencias: string[] = [];
+  if (!/^\d{3}$/.test(original.cst) || !/^\d{6}$/.test(original.cClassTrib)) {
+    pendencias.push("O grupo IBS/CBS da nota original está sem CST ou cClassTrib válidos.");
+  }
+  if (original.gruposNaoSuportados.length > 0) {
+    pendencias.push(
+      `A nota original tem IBS/CBS com ${original.gruposNaoSuportados.join(", ")}, que o UltraPDV ainda não reproduz na devolução. Emita esta devolução com apoio da contabilidade.`
+    );
+  }
+  if (pendencias.length > 0) return { campos: {}, pendencias };
+
+  const proporcional = (valor: string) => fixo(mul(dec(valor), fator), 2);
+  const aliquota = (valor: string | null) => fixo(dec(valor), 4);
+  const reducao = (valor: string | null) => fixo(dec(valor), 2);
+  const campos: CamposReformaItem = {
+    cstIbscbs: original.cst,
+    cClassTribIbscbs: original.cClassTrib,
+    ...(/^\d{2}$/.test(original.cAtivSN) ? { cAtivSN: original.cAtivSN } : {}),
+  };
+  if (CST_COM_GRUPO_IBSCBS.has(original.cst) && original.base !== null) {
+    Object.assign(campos, {
+      baseCalculoIbscbs: proporcional(original.base),
+      aliquotaIbsUf: aliquota(original.ibsUf),
+      percentualReducaoIbsUf: reducao(original.reducaoIbsUf),
+      aliquotaIbsMun: aliquota(original.ibsMunicipio),
+      percentualReducaoIbsMun: reducao(original.reducaoIbsMunicipio),
+      aliquotaCbs: aliquota(original.cbs),
+      percentualReducaoCbs: reducao(original.reducaoCbs),
+      ibscbsManual: "0",
+    });
+  }
+  if (original.simplesCbs) {
+    campos.gTribSN = {
+      ...(original.simplesIbs
+        ? { gIBSSN: { pIBSSN: aliquota(original.simplesIbs.aliquota), vIBSSN: proporcional(original.simplesIbs.valor) } }
+        : {}),
+      gCBSSN: { pCBSSN: aliquota(original.simplesCbs.aliquota), vCBSSN: proporcional(original.simplesCbs.valor) },
+    };
+  }
+  return { campos, pendencias };
 }
 
 export function montarItemDevolucaoFornecedor(params: {
@@ -66,17 +135,26 @@ export function montarItemDevolucaoFornecedor(params: {
     aliquotaIbsUf?: number | string | null;
     aliquotaIbsMunicipio?: number | string | null;
     aliquotaCbs?: number | string | null;
+    percentualReducaoIbsUf?: number | string | null;
+    percentualReducaoIbsMunicipio?: number | string | null;
+    percentualReducaoCbs?: number | string | null;
   } | null;
   documentoFiscalReferenciado?: {
     chaveAcesso: string;
     numeroItem: number;
   } | null;
+  /** Chave da nota original, para datar as alíquotas; padrão: a do documento referenciado. */
+  chaveReferencia?: string | null;
 }): {
   item?: ItemGeranet;
   pendencias: string[];
 } {
+  const dataReferencia = dataDaChaveAcesso(
+    params.documentoFiscalReferenciado?.chaveAcesso || params.chaveReferencia
+  );
   const tributos = parseTributosOriginaisNfe(
-    impostoXmlDoSnapshot(params.dadosFiscaisOriginal)
+    impostoXmlDoSnapshot(params.dadosFiscaisOriginal),
+    { pisCofinsOmissivel: pisCofinsOmissivelNaData(dataReferencia) }
   );
   const pendencias = [...tributos.pendencias];
   const ncm = somenteDigitos(params.ncm);
@@ -175,9 +253,9 @@ export function montarItemDevolucaoFornecedor(params: {
     origemProduto: icms.ok ? icms.origem : "0",
     ...camposIcms,
     pisCst: tributos.pisCst,
-    pisAliquota: decimal(tributos.pisAliquota, 4),
+    pisAliquota: tributos.pisCst ? decimal(tributos.pisAliquota, 4) : "",
     cofinsCst: tributos.cofinsCst,
-    cofinsAliquota: decimal(tributos.cofinsAliquota, 4),
+    cofinsAliquota: tributos.cofinsCst ? decimal(tributos.cofinsAliquota, 4) : "",
     federaisRetido: "nao",
     aliquotaInss: "0.0000",
     aliquotaIrrf: "0.0000",
@@ -185,26 +263,70 @@ export function montarItemDevolucaoFornecedor(params: {
   };
 
   if (politica.incluirIbscbs) {
-    const cst = texto(params.ibs?.cstIbscbs);
-    const classe = texto(params.ibs?.classificacaoIbscbs);
-    if (!cst || !classe) {
-      return {
-        pendencias: [
-          "IBS/CBS obrigatório nesta emissão, mas o grupo fiscal do produto não possui CST/classificação.",
-        ],
+    const valorOperacao = max(
+      ZERO,
+      sub(mul(dec(quantidade), dec(valorUnitario)), dec(params.desconto ?? 0))
+    );
+    const fator = quantidadeOriginal > 0 ? div(dec(quantidade), dec(quantidadeOriginal)) : dec(1);
+    let campos: CamposReformaItem | null = null;
+
+    if (tributos.ibscbs) {
+      // cAtivSN fica no grupo prod do XML (I17d), fora do imposto.
+      const cAtivProduto = (params.dadosFiscaisOriginal as { cAtivSN?: unknown } | null)?.cAtivSN;
+      const espelho = espelharIbscbsOriginal(
+        { ...tributos.ibscbs, cAtivSN: tributos.ibscbs.cAtivSN || somenteDigitos(cAtivProduto) },
+        fator
+      );
+      if (espelho.pendencias.length > 0) return { pendencias: espelho.pendencias };
+      campos = espelho.campos;
+    } else if (params.codigoRegimeTributario === 3) {
+      // Nota original sem o grupo (ex.: fornecedor do Simples antes de março/2027):
+      // usa o grupo fiscal do produto, com as alíquotas da data da nota original.
+      const cst = texto(params.ibs?.cstIbscbs);
+      const classe = texto(params.ibs?.classificacaoIbscbs);
+      if (!cst || !classe) {
+        return {
+          pendencias: [
+            "IBS/CBS obrigatório nesta emissão, mas o grupo fiscal do produto não possui CST/classificação.",
+          ],
+        };
+      }
+      const reforma = montarCamposReformaItem({
+        crt: 3,
+        incluirIbscbs: true,
+        config: {
+          cst_ibscbs: cst,
+          classificacao_ibscbs: classe,
+          aliquota_ibs_uf: params.ibs?.aliquotaIbsUf ?? null,
+          aliquota_ibs_municipio: params.ibs?.aliquotaIbsMunicipio ?? null,
+          aliquota_cbs: params.ibs?.aliquotaCbs ?? null,
+          percentual_reducao_ibs_uf: params.ibs?.percentualReducaoIbsUf ?? null,
+          percentual_reducao_ibs_municipio: params.ibs?.percentualReducaoIbsMunicipio ?? null,
+          percentual_reducao_cbs: params.ibs?.percentualReducaoCbs ?? null,
+        },
+        dataEmissao: params.dataEmissao,
+        finalidade: "4",
+        dataReferencia,
+      });
+      if (reforma.erros.length > 0) return { pendencias: reforma.erros };
+      const fora = mul(
+        soma(dec(tributos.valorIcms), dec(tributos.valorFcp), dec(tributos.valorPis), dec(tributos.valorCofins)),
+        fator
+      );
+      campos = {
+        ...reforma.campos,
+        ...(CST_COM_GRUPO_IBSCBS.has(cst)
+          ? { baseCalculoIbscbs: fixo(max(ZERO, sub(valorOperacao, fora)), 2) }
+          : {}),
       };
     }
-    Object.assign(item, {
-      cstIbscbs: cst,
-      cClassTribIbscbs: classe,
-      aliquotaIbsUf: decimal(params.ibs?.aliquotaIbsUf, 4),
-      percentualReducaoIbsUf: "0.00",
-      percentualReducaoIbsMun: "0.00",
-      aliquotaIbsMun: decimal(params.ibs?.aliquotaIbsMunicipio, 4),
-      percentualReducaoCbs: "0.00",
-      aliquotaCbs: decimal(params.ibs?.aliquotaCbs, 4),
-      ibscbsManual: "0",
-    });
+    // Simples devolvendo nota sem o grupo: não há o que espelhar.
+    if (campos) {
+      const ipi = tributos.ipiCst && tributos.ipiAliquota > 0
+        ? percentual(valorOperacao, dec(tributos.ipiAliquota))
+        : ZERO;
+      Object.assign(item, campos, { valorTotalItemFiscal: fixo(soma(valorOperacao, ipi), 2) });
+    }
   }
 
   if (tributos.ipiCst) {

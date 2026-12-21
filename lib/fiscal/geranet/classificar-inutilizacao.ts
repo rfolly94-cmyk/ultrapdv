@@ -391,3 +391,14 @@ export function resumoPayloadInutilizacao(
     ufEmitente: payload.ufEmitente,
   };
 }
+
+/**
+ * UFs que eliminaram o serviço de inutilização (NT 2023.002 v1.02, item 2.5;
+ * Ajustes SINIEF 38/2026 e 40/2026), em produção desde 11/11/2026.
+ */
+const UFS_SEM_INUTILIZACAO = new Set(["AC", "BA", "SP"]);
+export const FIM_INUTILIZACAO_UFS = "2026-11-11";
+
+export function ufDispensaInutilizacao(uf: string, data: string) {
+  return UFS_SEM_INUTILIZACAO.has(uf.trim().toUpperCase()) && data >= FIM_INUTILIZACAO_UFS;
+}

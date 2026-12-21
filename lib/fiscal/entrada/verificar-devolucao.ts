@@ -232,6 +232,7 @@ export function verificarDevolucaoFornecedor(params: {
       ibs: item.grupoFiscalId
         ? params.gruposIbs?.[item.grupoFiscalId]
         : null,
+      chaveReferencia: params.chaveOrigem,
     });
 
     for (const mensagem of montado.pendencias) {

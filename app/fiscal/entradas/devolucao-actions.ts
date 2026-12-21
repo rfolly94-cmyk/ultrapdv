@@ -39,6 +39,7 @@ import {
 import { MENSAGEM_DEVOLUCAO_OUTRO_FORNECEDOR, montarDocumentosReferenciados } from "@/lib/fiscal/nfe55/documentos-referenciados";
 import type { NaturezaOperacaoFiscal } from "@/lib/fiscal/operacoes/catalogo";
 import { lerCodigoRegimeTributario } from "@/lib/fiscal/geranet/resolver-icms-geranet";
+import { formatarDataHoraGeranet } from "@/lib/fiscal/geranet/data-hora";
 import {
   normalizarDadosTransporteVenda,
 } from "@/lib/fiscal/transporte/dados-transporte-venda";
@@ -456,7 +457,7 @@ export async function verificarDevolucaoFornecedorAction(input: {
           .eq("empresa_id", empresaId),
         supabase
           .from("empresas_fiscal")
-          .select("empresa_id, uf, codigo_regime_tributario, ambiente")
+          .select("empresa_id, uf, codigo_regime_tributario, ambiente, fuso_horario")
           .eq("empresa_id", empresaId)
           .maybeSingle(),
         supabase
@@ -652,7 +653,7 @@ export async function verificarDevolucaoFornecedorAction(input: {
         fiscal?.codigo_regime_tributario
       ),
       ambiente: Number(fiscal?.ambiente) === 1 ? "1" : "2",
-      dataEmissao: new Date(),
+      dataEmissao: formatarDataHoraGeranet(new Date(), String(fiscal?.fuso_horario ?? "").trim() || "America/Sao_Paulo"),
       gruposIbs: Object.fromEntries(
         (grupos ?? []).map((grupo) => [
           String(grupo.id),
@@ -662,6 +663,9 @@ export async function verificarDevolucaoFornecedorAction(input: {
             aliquotaIbsUf: grupo.aliquota_ibs_uf,
             aliquotaIbsMunicipio: grupo.aliquota_ibs_municipio,
             aliquotaCbs: grupo.aliquota_cbs,
+            percentualReducaoIbsUf: grupo.percentual_reducao_ibs_uf,
+            percentualReducaoIbsMunicipio: grupo.percentual_reducao_ibs_municipio,
+            percentualReducaoCbs: grupo.percentual_reducao_cbs,
           },
         ])
       ),
@@ -689,7 +693,7 @@ export async function verificarDevolucaoFornecedorAction(input: {
           fiscal?.codigo_regime_tributario
         ),
         ambiente: Number(fiscal?.ambiente) === 1 ? "1" : "2",
-        dataEmissao: new Date(),
+        dataEmissao: formatarDataHoraGeranet(new Date(), String(fiscal?.fuso_horario ?? "").trim() || "America/Sao_Paulo"),
         tributosOriginais: tributos,
         regraIcmsDevolucao: resolvido?.icmsSnapshot,
         icmsCstCsosnGrupo: grupo?.icms_cst_csosn,

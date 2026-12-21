@@ -1945,8 +1945,7 @@ export async function prepararNfeVenda(input: {
           forcarIbscbsHomologacao:
             false,
           dataEmissao:
-            (input.agora ?? new Date())
-              .toISOString(),
+            dataLocalDaEmissao(dataHoraFiscal),
           operacao,
           quantidade:
             numero(
