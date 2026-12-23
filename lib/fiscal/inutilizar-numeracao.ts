@@ -137,7 +137,7 @@ export async function inutilizarNumeracaoFiscal({
   if (
     texto(emissao.status) !== "inutilizada" &&
     eventoExistente?.status !== "sucesso" &&
-    ufDispensaInutilizacao(uf, diaFiscal(new Date()) ?? "")
+    ufDispensaInutilizacao(uf, diaFiscal(new Date(), texto(fiscal.fuso_horario)) ?? "")
   ) {
     erroInutilizacao(
       `A SEFAZ de ${uf} não recebe mais inutilização de numeração desde 11/11/2026 (NT 2023.002). Guarde o registro do motivo e confirme o procedimento com a contabilidade.`

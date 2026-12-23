@@ -22,6 +22,8 @@ import {
 import {
   avaliarStatusFiscalProduto,
 } from "@/lib/fiscal/status-fiscal-produto";
+import { carregarFusoHorarioFiscal } from "@/lib/fiscal/fuso-horario-empresa";
+import { carregarHojeFiscalEmpresa } from "@/lib/fiscal/reforma/hoje-fiscal-empresa";
 import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
 import {
   MENSAGEM_FISCAL_NAO_GRAVADO,
@@ -560,6 +562,7 @@ async function persistirDadosFiscaisProduto({
   const status = avaliarStatusFiscalProduto({
     ncm: dadosFiscais.ncm,
     grupo: grupoResumo,
+    hoje: await carregarHojeFiscalEmpresa(supabase, empresaId),
   });
 
   const { error: erroProduto } = await supabase
@@ -2303,7 +2306,7 @@ async function montarDadosFiscaisGrupo(
   const { data: fiscalEmpresa } =
     await supabase
       .from("empresas_fiscal")
-      .select("codigo_regime_tributario")
+      .select("empresa_id, codigo_regime_tributario, fuso_horario")
       .eq("empresa_id", empresaId)
       .maybeSingle();
 
@@ -2331,7 +2334,10 @@ async function montarDadosFiscaisGrupo(
 
   // Documentos a partir de 2027 não levam PIS/COFINS: o CST vira opcional,
   // mas o que for informado continua precisando ser válido.
-  const pisCofinsOpcional = pisCofinsOmissivelNaData(new Date());
+  const pisCofinsOpcional = pisCofinsOmissivelNaData(
+    new Date(),
+    carregarFusoHorarioFiscal(fiscalEmpresa, empresaId)
+  );
 
   if (
     !(pisCofinsOpcional && !pisCst) &&

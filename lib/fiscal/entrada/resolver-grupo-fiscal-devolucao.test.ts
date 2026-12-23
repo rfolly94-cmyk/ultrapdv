@@ -149,6 +149,7 @@ test("empresa B não usa o grupo Produtos da empresa A", () => {
 
 test("mensagem não usa o fallback grupo fiscal quando o produto tem grupo Produtos", () => {
   const montado = montarItemDevolucaoFornecedor({
+    chaveReferencia: "35240111222333000155550010000012341000012345",
     descricao: "PECAS PARA CELULAR",
     codigo: "5208",
     unidade: "UN",

@@ -196,7 +196,8 @@ export function lerSnapshotTributarioItem(
   };
 }
 
-export function snapshotTributarioItemCompleto(valor: unknown) {
+/** `fusoHorario`: fuso da empresa, para o dia em que o snapshot (UTC) foi congelado. */
+export function snapshotTributarioItemCompleto(valor: unknown, fusoHorario?: string | null) {
   const snap = lerSnapshotTributarioItem(valor);
   if (!snap || snap.versao < 1) {
     return false;
@@ -205,7 +206,7 @@ export function snapshotTributarioItemCompleto(valor: unknown) {
   const cfop = snap.cfop_interno || snap.cfop;
   // Venda de 2027 em diante não tem PIS/COFINS: os dois vazios é um snapshot completo.
   const semPisCofins =
-    pisCofinsOmissivelNaData(texto(snap.congelado_em)) &&
+    pisCofinsOmissivelNaData(texto(snap.congelado_em), fusoHorario) &&
     !texto(snap.pis_cst) &&
     !texto(snap.cofins_cst);
   return (

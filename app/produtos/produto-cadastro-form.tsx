@@ -76,6 +76,8 @@ type ProdutoCadastroFormProps = {
   podeInformarEstoqueInicial?: boolean;
   produto?: ProdutoFormularioValores;
   clonando?: boolean;
+  /** Dia fiscal (AAAA-MM-DD) no fuso da empresa, calculado no servidor. */
+  hojeFiscal?: string;
 };
 
 type ProdutoFormCamposProps = {
@@ -85,6 +87,7 @@ type ProdutoFormCamposProps = {
   produto?: ProdutoFormularioValores;
   mostrarEstoqueInicial?: boolean;
   podeInformarEstoqueInicial?: boolean;
+  hojeFiscal?: string;
 };
 
 function precoTexto(
@@ -109,6 +112,7 @@ export function ProdutoCadastroForm({
   podeInformarEstoqueInicial = false,
   produto,
   clonando = false,
+  hojeFiscal,
 }: ProdutoCadastroFormProps) {
   return (
     <section className="mt-8 rounded-2xl border border-zinc-200 bg-white p-6">
@@ -136,6 +140,7 @@ export function ProdutoCadastroForm({
           podeInformarEstoqueInicial={
             podeInformarEstoqueInicial
           }
+          hojeFiscal={hojeFiscal}
         />
 
         <div className="md:col-span-3">
@@ -158,6 +163,7 @@ export function ProdutoFormCampos({
   produto,
   mostrarEstoqueInicial = false,
   podeInformarEstoqueInicial = false,
+  hojeFiscal,
 }: ProdutoFormCamposProps) {
   const unidadeInicial =
     produto?.unidade_medida || UNIDADE_MEDIDA_PADRAO;
@@ -213,6 +219,7 @@ export function ProdutoFormCampos({
   const status = avaliarStatusFiscalProduto({
     ncm,
     grupo: grupoSelecionado,
+    hoje: hojeFiscal,
   });
 
   return (

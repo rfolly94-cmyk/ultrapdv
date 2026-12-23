@@ -157,6 +157,11 @@ export function montarItemDevolucaoFornecedor(params: {
     { pisCofinsOmissivel: pisCofinsOmissivelNaData(dataReferencia) }
   );
   const pendencias = [...tributos.pendencias];
+  if (!dataReferencia) {
+    // A devolução segue a data e a tributação da nota original (PIS/COFINS
+    // de 2026 x 2027, alíquotas de IBS/CBS): sem a chave não há como datar.
+    pendencias.push("Chave de acesso da nota original ausente ou inválida: a devolução precisa dela para seguir a tributação da nota original.");
+  }
   const ncm = somenteDigitos(params.ncm);
   const cfop = somenteDigitos(params.cfop);
   const quantidade = Number(params.quantidade);

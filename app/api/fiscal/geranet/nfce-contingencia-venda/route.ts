@@ -1551,7 +1551,8 @@ export async function POST(
 
       const snapshotCompleto =
         snapshotTributarioItemCompleto(
-          itemVenda.snapshot_fiscal
+          itemVenda.snapshot_fiscal,
+          fuso
         );
 
       const bloqueioAvulso =

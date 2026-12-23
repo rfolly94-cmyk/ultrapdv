@@ -45,7 +45,8 @@ export function ncmValido(
 
 export function grupoFiscalMinimoParaEmissao(
   grupo: GrupoFiscalResumo | null | undefined,
-  hoje: Date | string = new Date()
+  hoje: Date | string = new Date(),
+  fusoHorario?: string | null
 ) {
   if (!grupo || !grupo.ativo) {
     return false;
@@ -54,18 +55,20 @@ export function grupoFiscalMinimoParaEmissao(
   return Boolean(
     grupo.cfop_interno &&
       grupo.icms_cst_csosn &&
-      (pisCofinsOmissivelNaData(hoje) || (grupo.pis_cst && grupo.cofins_cst))
+      (pisCofinsOmissivelNaData(hoje, fusoHorario) || (grupo.pis_cst && grupo.cofins_cst))
   );
 }
 
 export function avaliarStatusFiscalProduto(input: {
   ncm: string | null | undefined;
   grupo: GrupoFiscalResumo | null | undefined;
+  /** Dia fiscal (AAAA-MM-DD) ou instante; com instante, use `fusoHorario`. */
   hoje?: Date | string;
+  fusoHorario?: string | null;
 }): StatusFiscalProduto {
   const motivos: string[] = [];
   // A partir de 2027 a nota não leva PIS/COFINS: o CST deixa de ser exigido.
-  const exigePisCofins = !pisCofinsOmissivelNaData(input.hoje ?? new Date());
+  const exigePisCofins = !pisCofinsOmissivelNaData(input.hoje ?? new Date(), input.fusoHorario);
   const ncmDigitos = somenteDigitos(input.ncm);
 
   if (!ncmValido(input.ncm)) {

@@ -28,14 +28,18 @@ As fontes foram conferidas no Portal Nacional da NF-e, no DOU e na Receita Feder
   - MEI: sem o grupo.
 - **Rejeições de quatro dígitos:** cStat 1xxx é reconhecido. Número desconhecido segue ambíguo e não libera reenvio.
 - **Imposto Seletivo:** tabela oficial (IT 2026.004) e cálculo prontos, sem transmissão. Item marcado como sujeito ao IS bloqueia a emissão.
-- **Data fiscal:** a vigência usa a data local da emissão, não a UTC.
+- **Data fiscal:** a vigência usa a data local da emissão, não a UTC. Quando a data vem como instante (tela de grupos fiscais, status do produto, snapshot, inutilização), usa o fuso da empresa (`empresas_fiscal.fuso_horario`).
+- **Devolução e complementar:** seguem a data e a tributação da nota original. Sem a chave da nota original, a montagem do item é recusada. A NF-e de operação só sai como NF-e normal; devolução de venda e NF-e complementar ainda não são emitidas pelo sistema.
 
 ## 3. Avisos ao administrador
 
 Os avisos aparecem na **configuração fiscal** e no **painel inicial**. No painel, só para quem tem a permissão "Configurar fiscal".
 
 - **Como detecta:** roda a mesma pré-validação da NFC-e na data de vigência do regime da empresa. Mostra o que passaria a falhar ali e não falhava na véspera. Usa a matriz e o grupo fiscal reais da empresa.
+- **Um cartão por regime:** todos os problemas da vigência ficam listados no mesmo cartão.
+- **Produtos sem configuração fiscal:** um cartão separado conta os produtos ativos sem grupo fiscal, sem NCM válido ou com grupo inativo/incompleto. Usa o mesmo critério do selo "Fiscal pendente" e leva à lista de produtos já filtrada (`/produtos?filtro=fiscal_pendente`). Nada é preenchido automaticamente.
 - **Gravidade:**
+  - "Configuração pendente": cadastro que já impede a nota hoje.
   - "Prazo": antes da vigência.
   - "Recusando notas": a vigência já começou.
   - "Informativo": mudança automática ou ponto a conferir.

@@ -69,6 +69,7 @@ import type { NaturezaOperacaoFiscal } from "@/lib/fiscal/operacoes/catalogo";
 import { MENSAGEM_TRANSFERENCIA_DESTINO_INELEGIVEL } from "@/lib/fiscal/operacoes/catalogo";
 import { destinoTransferenciaElegivel } from "@/lib/fiscal/operacoes/elegibilidade-transferencia";
 import { escolherNaturezaParaTipoOperacao } from "@/lib/fiscal/operacoes/resolver-natureza";
+import { identidadeSugeridaParaTipo } from "@/lib/fiscal/operacoes/coerencia-natureza-cfop";
 import {
   normalizarRegrasCfopDaEmpresaAtiva,
   resolverCfopEfetivo,
@@ -234,6 +235,15 @@ export async function prepararNfeOperacao(input: {
       texto(operacao.fin_nfe) ||
       naturezaEscolhida.natureza.fin_nfe,
   };
+  // Venda, bonificação e transferência saem como NF-e normal (finNFe 1).
+  // Devolução e complementar exigem a nota original referenciada (data e
+  // tributação dela) e não são emitidas por este fluxo.
+  const finalidadeEsperada = identidadeSugeridaParaTipo(tipo)?.finNfe ?? "1";
+  if ((texto(naturezaCongelada.fin_nfe) || "1") !== finalidadeEsperada) {
+    return falha(
+      "Esta operação só emite NF-e normal. Devolução e NF-e complementar exigem a nota original referenciada e não são emitidas por esta tela."
+    );
+  }
 
   let destinatario: PreparadaParaPayloadNfeOperacao["destinatario"] | null = null;
 

@@ -60,6 +60,7 @@ test("A. XML com CST e sem CSOSN não acusa ausência de CSOSN", () => {
   assert.equal(tributos.origem, "0");
 
   const montado = montarItemDevolucaoFornecedor({
+    chaveReferencia: "35240111222333000155550010000012341000012345",
     descricao: "PECAS PARA CELULAR",
     codigo: "1",
     unidade: "UN",
@@ -200,6 +201,7 @@ test("H. devolução parcial usa quantidade × unitário, não o total original"
   }
 
   const montado = montarItemDevolucaoFornecedor({
+    chaveReferencia: "35240111222333000155550010000012341000012345",
     descricao: "PECAS",
     codigo: "1",
     unidade: "UN",
@@ -346,6 +348,7 @@ test("A. Simples + grupo Produtos CSOSN 500 + XML CST 60 resolve 500 do grupo", 
   }
 
   const montado = montarItemDevolucaoFornecedor({
+    chaveReferencia: "35240111222333000155550010000012341000012345",
     descricao: "PECAS PARA CELULAR",
     codigo: "1",
     unidade: "UN",

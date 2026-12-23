@@ -1742,7 +1742,8 @@ export async function prepararNfeVenda(input: {
 
       const snapshotCompleto =
         snapshotTributarioItemCompleto(
-          itemVenda.snapshot_fiscal
+          itemVenda.snapshot_fiscal,
+          fusoHorario
         );
 
       const bloqueioAvulso =

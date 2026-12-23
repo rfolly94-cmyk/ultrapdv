@@ -25,6 +25,8 @@ type Props = {
   cest: string | null;
   origemProduto: string | null;
   grupos: GrupoFiscalResumo[];
+  /** Dia fiscal (AAAA-MM-DD) no fuso da empresa. */
+  hojeFiscal?: string;
 };
 
 function percentual(
@@ -54,6 +56,7 @@ export function ProdutoFiscalForm({
   cest,
   origemProduto,
   grupos,
+  hojeFiscal,
 }: Props) {
   const [grupoId, setGrupoId] = useState(
     grupoFiscalId ?? ""
@@ -73,6 +76,7 @@ export function ProdutoFiscalForm({
   const status = avaliarStatusFiscalProduto({
     ncm: ncmAtual,
     grupo: grupoSelecionado,
+    hoje: hojeFiscal,
   });
 
   const gruposSelect = grupos.filter(

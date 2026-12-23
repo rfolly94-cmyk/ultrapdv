@@ -48,7 +48,7 @@ export type ProdutoListagem = ProdutoFormularioValores & {
   fiscal_motivo: string | null;
 };
 
-type FiltroStatus = "todos" | "ativos" | "inativos";
+export type FiltroStatus = "todos" | "ativos" | "inativos" | "fiscal_pendente";
 
 type Props = {
   produtos: ProdutoListagem[];
@@ -56,6 +56,10 @@ type Props = {
   marcas: ItemRelacionado[];
   gruposFiscais: GrupoFiscalResumo[];
   podeCriar?: boolean;
+  /** Dia fiscal (AAAA-MM-DD) no fuso da empresa. */
+  hojeFiscal?: string;
+  /** Filtro aberto pelo link do aviso fiscal (?filtro=fiscal_pendente). */
+  filtroInicial?: FiltroStatus;
 };
 
 function normalizar(valor: string) {
@@ -86,11 +90,13 @@ export function ProdutosWorkspace({
   marcas,
   gruposFiscais,
   podeCriar = false,
+  hojeFiscal,
+  filtroInicial = "todos",
 }: Props) {
   const router = useRouter();
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] =
-    useState<FiltroStatus>("todos");
+    useState<FiltroStatus>(filtroInicial);
   const [selecionados, setSelecionados] = useState<string[]>([]);
   const [produtoEdicao, setProdutoEdicao] =
     useState<ProdutoListagem | null>(null);
@@ -110,6 +116,10 @@ export function ProdutosWorkspace({
       }
 
       if (filtro === "inativos" && produto.ativo) {
+        return false;
+      }
+
+      if (filtro === "fiscal_pendente" && (produto.fiscal_ok || !produto.ativo)) {
         return false;
       }
 
@@ -232,11 +242,12 @@ export function ProdutosWorkspace({
             onChange={(event) =>
               setFiltro(event.target.value as FiltroStatus)
             }
-            className="updv-select w-[140px]"
+            className="updv-select w-[160px]"
           >
             <option value="todos">Todos</option>
             <option value="ativos">Ativos</option>
             <option value="inativos">Inativos</option>
+            <option value="fiscal_pendente">Fiscal pendente</option>
           </select>
         }
         actions={
@@ -439,6 +450,7 @@ export function ProdutosWorkspace({
               marcas={marcas}
               gruposFiscais={gruposFiscais}
               produto={produtoEdicao}
+              hojeFiscal={hojeFiscal}
             />
           </form>
         )}

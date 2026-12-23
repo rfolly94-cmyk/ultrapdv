@@ -30,6 +30,7 @@ import {
   pisCofinsExtintoNoDocumento,
   pisCofinsOmissivelNaData,
 } from "@/lib/fiscal/reforma/pis-cofins-2027";
+import { diaFiscal } from "@/lib/fiscal/reforma/data-fiscal";
 import {
   dec,
   fixo,
@@ -604,6 +605,18 @@ export function montarItemGeranet(
     codigoRegimeTributario: input.codigoRegimeTributario,
     codigoIcms: input.grupo.icmsCstCsosn,
   });
+
+  // Devolução (4) e complementar (2) seguem a data e a tributação da nota
+  // original: sem essa data não há como saber se PIS/COFINS e IBS/CBS são os
+  // de 2026 ou os de 2027. Não emite com dado presumido.
+  if (
+    (input.finalidade === "2" || input.finalidade === "4") &&
+    !diaFiscal(input.dataReferencia)
+  ) {
+    throw new Error(
+      "Devolução ou NF-e complementar sem a data da nota original. Informe a chave de acesso da nota referenciada: a tributação segue a da nota original."
+    );
+  }
 
   // A partir de 2027 o CST vazio omite o grupo (contrato Geranet).
   const pisCofinsOmissivel = pisCofinsOmissivelNaData(input.dataEmissao);

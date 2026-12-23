@@ -6,6 +6,7 @@ import {
   excluirGrupoFiscal,
 } from "../actions";
 
+import { carregarFusoHorarioFiscal } from "@/lib/fiscal/fuso-horario-empresa";
 import { pisCofinsOmissivelNaData } from "@/lib/fiscal/reforma/pis-cofins-2027";
 import { createClient } from "@/lib/supabase/server";
 import { GrupoFiscalForm } from "./grupo-fiscal-form";
@@ -67,7 +68,7 @@ export default async function GruposFiscaisPage({
     error: fiscalEmpresaError,
   } = await supabase
     .from("empresas_fiscal")
-    .select("codigo_regime_tributario")
+    .select("empresa_id, codigo_regime_tributario, fuso_horario")
     .eq("empresa_id", vinculo.empresa_id)
     .maybeSingle();
 
@@ -186,7 +187,10 @@ export default async function GruposFiscaisPage({
       )
     : null;
 
-  const pisCofinsOpcional = pisCofinsOmissivelNaData(new Date());
+  const pisCofinsOpcional = pisCofinsOmissivelNaData(
+    new Date(),
+    carregarFusoHorarioFiscal(fiscalEmpresa, vinculo.empresa_id)
+  );
 
   const mostrarFormulario = Boolean(
     grupoEdicao || params.novo || params.erro

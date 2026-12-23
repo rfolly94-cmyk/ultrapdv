@@ -15,8 +15,12 @@ import { diaFiscal } from "./data-fiscal";
 
 export const PIS_COFINS_OMISSIVEL_DESDE = "2027-01-01";
 
-export function pisCofinsOmissivelNaData(dataEmissao: Date | string | null | undefined) {
-  const d = diaFiscal(dataEmissao);
+/** `fusoHorario`: fuso da empresa, usado quando a data vem como instante (Date ou UTC). */
+export function pisCofinsOmissivelNaData(
+  dataEmissao: Date | string | null | undefined,
+  fusoHorario?: string | null
+) {
+  const d = diaFiscal(dataEmissao, fusoHorario);
   return d !== null && d >= PIS_COFINS_OMISSIVEL_DESDE;
 }
 

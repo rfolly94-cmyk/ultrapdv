@@ -14,12 +14,15 @@ import { obterPermissoesSessao } from "@/lib/permissoes/sessao";
 import { temPermissao } from "@/lib/permissoes/tem-permissao";
 import { planoPermiteRecursoEmpresa } from "@/lib/plataforma/entitlements/exigir-recurso";
 import { tabelaBalancaIndisponivel } from "@/lib/balancas/schema";
+import { carregarFusoHorarioFiscal } from "@/lib/fiscal/fuso-horario-empresa";
+import { hojeFiscal as hojeFiscalNoFuso } from "@/lib/fiscal/reforma/data-fiscal";
 
 type PageProps = {
   searchParams: Promise<{
     erro?: string;
     sucesso?: string;
     fiscal?: string;
+    filtro?: string;
     novo?: string;
     clonar?: string;
   }>;
@@ -179,6 +182,16 @@ export default async function ProdutosPage({
     throw new Error(balancaError.message);
   }
 
+  // Vigência fiscal (ex.: CST de PIS/COFINS opcional em 2027) pelo fuso da empresa.
+  const { data: fiscalEmpresa } = await supabase
+    .from("empresas_fiscal")
+    .select("empresa_id, fuso_horario")
+    .eq("empresa_id", vinculo.empresa_id)
+    .maybeSingle();
+  const hojeFiscal = hojeFiscalNoFuso(
+    carregarFusoHorarioFiscal(fiscalEmpresa, vinculo.empresa_id)
+  );
+
   const grupos = gruposFiscais ?? [];
   const gruposAtivos = grupos.filter((grupo) => grupo.ativo);
   const gruposPorId = new Map(
@@ -241,6 +254,7 @@ export default async function ProdutosPage({
     const status = avaliarStatusFiscalProduto({
       ncm: fiscalProduto?.ncm,
       grupo,
+      hoje: hojeFiscal,
     });
 
     return {
@@ -338,6 +352,7 @@ export default async function ProdutosPage({
             podeInformarEstoqueInicial={podeInformarEstoqueInicial}
             produto={valoresClone}
             clonando={Boolean(valoresClone)}
+            hojeFiscal={hojeFiscal}
           />
           <a href="/produtos" className="updv-btn updv-btn-ghost mt-3">
             Cancelar
@@ -353,6 +368,8 @@ export default async function ProdutosPage({
           gruposFiscais={grupos}
           podeCriar={podeCriar}
           produtos={produtosListagem}
+          hojeFiscal={hojeFiscal}
+          filtroInicial={params.filtro === "fiscal_pendente" ? "fiscal_pendente" : "todos"}
         />
 
         {produtoFiscal && (
@@ -364,6 +381,7 @@ export default async function ProdutosPage({
             cest={fiscal?.cest ?? null}
             origemProduto={fiscal?.origem_produto ?? null}
             grupos={grupos}
+            hojeFiscal={hojeFiscal}
           />
         )}
       </div>

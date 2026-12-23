@@ -594,6 +594,8 @@ export async function POST(request: NextRequest) {
             ? { chaveAcesso: chave.replace(/\D/g, ""), numeroItem }
             : null;
         })(),
+        // Data da nota original (tributação de 2026 x 2027) mesmo sem o número do item.
+        chaveReferencia: String(devolucao.chave_documento_origem ?? ""),
       });
       if (!montado.item) {
         return erro(
