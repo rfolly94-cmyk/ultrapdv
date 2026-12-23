@@ -102,6 +102,12 @@ export const MENSAGEM_NATUREZA_TRANSFERENCIA_AUSENTE =
 export const MENSAGEM_NATUREZA_TRANSFERENCIA_INVALIDA =
   "A natureza selecionada não pertence à empresa ativa, não está ativa ou não é uma operação de transferência.";
 
+export const MENSAGEM_NATUREZA_DEVOLUCAO_VENDA_AUSENTE =
+  "Não há natureza de devolução de venda cadastrada nesta empresa. Cadastre em Configurações → Fiscal → Naturezas de operação, com tipo Devolução de venda, entrada (0) e finalidade 4, e as regras de CFOP por grupo fiscal. O CFOP não é cadastrado automaticamente.";
+export const MENSAGEM_NATUREZA_COMPLEMENTAR_AUSENTE =
+  "Não há natureza de NF-e complementar cadastrada nesta empresa. Cadastre em Configurações → Fiscal → Naturezas de operação, com tipo NF-e complementar e finalidade 2.";
+export const MENSAGEM_NATUREZA_DOCUMENTO_PROPRIO_INVALIDA =
+  "A natureza selecionada não pertence à empresa ativa, não está ativa ou não corresponde a esta operação.";
 export const MENSAGEM_TRANSFERENCIA_DESTINO_INELEGIVEL =
   "Não foi possível confirmar que o estabelecimento de destino é elegível para transferência.";
 

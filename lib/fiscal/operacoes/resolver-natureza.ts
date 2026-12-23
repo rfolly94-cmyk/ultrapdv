@@ -8,8 +8,11 @@ import {
   MENSAGEM_IDENTIDADE_FISCAL_AUSENTE,
   MENSAGEM_NATUREZA_BONIFICACAO_AUSENTE,
   MENSAGEM_NATUREZA_BONIFICACAO_INVALIDA,
+  MENSAGEM_NATUREZA_COMPLEMENTAR_AUSENTE,
   MENSAGEM_NATUREZA_DEVOLUCAO_FORNECEDOR_AUSENTE,
   MENSAGEM_NATUREZA_DEVOLUCAO_FORNECEDOR_INVALIDA,
+  MENSAGEM_NATUREZA_DEVOLUCAO_VENDA_AUSENTE,
+  MENSAGEM_NATUREZA_DOCUMENTO_PROPRIO_INVALIDA,
   MENSAGEM_NATUREZA_TRANSFERENCIA_AUSENTE,
   MENSAGEM_NATUREZA_TRANSFERENCIA_INVALIDA,
   MENSAGEM_NATUREZA_VENDA_AUSENTE,
@@ -223,7 +226,7 @@ export function escolherNaturezaParaDevolucaoFornecedor(params: {
 
 export function escolherNaturezaParaTipoOperacao(params: {
   empresaIdAtiva: string;
-  tipoOperacaoInterno: "venda" | "bonificacao" | "transferencia";
+  tipoOperacaoInterno: "venda" | "bonificacao" | "transferencia" | "devolucao_venda" | "complementar";
   naturezaId?: string | null;
   naturezas: NaturezaOperacaoFiscal[];
 }) {
@@ -232,13 +235,19 @@ export function escolherNaturezaParaTipoOperacao(params: {
       ? MENSAGEM_NATUREZA_VENDA_AUSENTE
       : params.tipoOperacaoInterno === "bonificacao"
         ? MENSAGEM_NATUREZA_BONIFICACAO_AUSENTE
-        : MENSAGEM_NATUREZA_TRANSFERENCIA_AUSENTE;
+        : params.tipoOperacaoInterno === "devolucao_venda"
+          ? MENSAGEM_NATUREZA_DEVOLUCAO_VENDA_AUSENTE
+          : params.tipoOperacaoInterno === "complementar"
+            ? MENSAGEM_NATUREZA_COMPLEMENTAR_AUSENTE
+            : MENSAGEM_NATUREZA_TRANSFERENCIA_AUSENTE;
   const invalida =
     params.tipoOperacaoInterno === "venda"
       ? MENSAGEM_NATUREZA_VENDA_INVALIDA
       : params.tipoOperacaoInterno === "bonificacao"
         ? MENSAGEM_NATUREZA_BONIFICACAO_INVALIDA
-        : MENSAGEM_NATUREZA_TRANSFERENCIA_INVALIDA;
+        : params.tipoOperacaoInterno === "devolucao_venda" || params.tipoOperacaoInterno === "complementar"
+          ? MENSAGEM_NATUREZA_DOCUMENTO_PROPRIO_INVALIDA
+          : MENSAGEM_NATUREZA_TRANSFERENCIA_INVALIDA;
   const escolhidaId = String(params.naturezaId ?? "").trim();
   const daEmpresa = params.naturezas.filter(
     (natureza) =>

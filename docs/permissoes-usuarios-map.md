@@ -99,7 +99,7 @@ Há **57** ações. Granularidade já é empresarial (não por campo de formulá
 |---|---|---|
 | `inicio` | (ausente) | acessar |
 | `pdv` | `pdv` | acessar, finalizar_venda, aplicar_desconto, usar_fiado, cancelar_venda |
-| `vendas` | `vendas` | acessar, criar, editar, cancelar |
+| `vendas` | `vendas` | acessar, criar, editar, cancelar, devolver |
 | `clientes` | `clientes` + parte de `carteira` | acessar, criar, editar, excluir, acessar_carteira, receber_carteira |
 | `produtos` | `produtos` | acessar, criar, editar, excluir, importar |
 | `estoque` | `estoque` | acessar, movimentar, ajustar, importar_estoque |
@@ -163,6 +163,7 @@ Arquitetura futura recomendada (já é esta): preset do perfil + override por v�
 | ver esperado no caixa aberto com fechamento cego | `configuracoes.editar_empresa` (sem permissão nova; operador com só `caixa.fechar` não vê) |
 | `editarVendaPdv` | `vendas.editar` |
 | `POST /api/vendas/[id]/cancelar` | `vendas.cancelar` |
+| `GET/POST /api/vendas/[id]/devolucao` | `vendas.devolver` (+ `caixa.movimentar` ao entregar dinheiro) |
 | `cadastrarProduto` / editar / excluir | `produtos.*` |
 | `movimentarEstoque` | `estoque.movimentar` ou `ajustar` |
 | carteira receber/estornar | `clientes.receber_carteira` |

@@ -21,7 +21,10 @@ import {
 import { totaisNotaDoSnapshot } from "@/lib/fiscal/nfe55/totais-nota";
 import { lerEnderecoEntregaDoSnapshot } from "@/lib/fiscal/nfe55/endereco-entrega";
 import { lerAutorizadosXmlDoSnapshot } from "@/lib/fiscal/nfe55/autorizados-xml";
-import { bloqueioCancelamentoOperacaoFiscal } from "@/lib/fiscal/operacoes/status-operacao";
+import {
+  bloqueioCancelamentoOperacaoFiscal,
+  statusOperacaoAposAutorizacao,
+} from "@/lib/fiscal/operacoes/status-operacao";
 import {
   lerSnapshotDestinatarioFiscal,
   normalizarIndicadorIeDestinatario,
@@ -362,6 +365,7 @@ export async function carregarFormularioNfeEmissao({
       operacao.tipo_operacao_interno !== "venda" &&
       emissao.status === "autorizada" &&
       !operacao.saida_estoque_processada_at &&
+      operacao.status !== statusOperacaoAposAutorizacao(operacao.tipo_operacao_interno) &&
       operacao.status !== "aguardando_saida" &&
       operacao.status !== "em_transito" &&
       operacao.status !== "concluida"
@@ -369,10 +373,10 @@ export async function carregarFormularioNfeEmissao({
       const admin = createAdminClient();
       await admin
         .from("fiscal_operacoes")
-        .update({ status: "aguardando_saida" })
+        .update({ status: statusOperacaoAposAutorizacao(operacao.tipo_operacao_interno) })
         .eq("id", operacao.id)
         .eq("empresa_id", empresaId);
-      operacao.status = "aguardando_saida";
+      operacao.status = statusOperacaoAposAutorizacao(operacao.tipo_operacao_interno);
     }
     if (
       operacao.tipo_operacao_interno === "venda" &&

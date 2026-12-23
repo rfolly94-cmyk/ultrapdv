@@ -29,7 +29,9 @@ As fontes foram conferidas no Portal Nacional da NF-e, no DOU e na Receita Feder
 - **Rejeições de quatro dígitos:** cStat 1xxx é reconhecido. Número desconhecido segue ambíguo e não libera reenvio.
 - **Imposto Seletivo:** tabela oficial (IT 2026.004) e cálculo prontos, sem transmissão. Item marcado como sujeito ao IS bloqueia a emissão.
 - **Data fiscal:** a vigência usa a data local da emissão, não a UTC. Quando a data vem como instante (tela de grupos fiscais, status do produto, snapshot, inutilização), usa o fuso da empresa (`empresas_fiscal.fuso_horario`).
-- **Devolução e complementar:** seguem a data e a tributação da nota original. Sem a chave da nota original, a montagem do item é recusada. A NF-e de operação só sai como NF-e normal; devolução de venda e NF-e complementar ainda não são emitidas pelo sistema.
+- **Devolução e complementar:** seguem a data e a tributação da nota original. Sem a chave da nota original, a montagem do item é recusada. Desde 23/12/2026 (local), a NF-e de devolução de venda (entrada, finNFe 4) e a NF-e complementar (finNFe 2) são geradas a partir da nota autorizada, espelhando o XML dela; não movimentam estoque nem financeiro. A complementar cobre acréscimo por erro de preço ou de quantidade (Ato Conjunto RFB/CGIBS 12/2026, art. 5º, I), só sobre NF-e normal autorizada, e há no máximo uma em preparação ou em trânsito por nota.
+- **Conferência do XML:** depois da emissão e da reconciliação, o XML autorizado passa por `validar-xml-ibscbs` e o resultado fica em `fiscal_emissoes.conferencia_xml_ibscbs` (migration `20261230110000`). É só registro: não muda status nem reenvia.
+- **Configuração por empresa, regime, UF e vigência:** é a matriz tributária (`crt`, `uf_destino`, `vigencia_inicio`/`vigencia_fim`), por empresa.
 
 ## 3. Avisos ao administrador
 
@@ -58,6 +60,10 @@ Arquivos: `lib/fiscal/reforma/pendencias-reforma.ts`, `pendencias-reforma-servid
 | NT 2026.008: contradição sobre o que compõe o `vProd` (seção 5) | Mantido o cálculo atual |
 | Redação do art. 12 da LC 214/2025 após a LC 227/2026 | Base calculada pela redação conferida |
 | IBS a partir de 2029 | Fica vazio na tabela, sem valor presumido |
+| NT 2026.011 v1.00 (Eventos RTC, 07/12/2026) | Eventos novos ainda não implementados |
+| NT 2025.002 v1.60, etapas de 22/03/2027 e 26/04/2027 | Campos novos dessas etapas a revisar antes das datas |
+
+Conferência em 23/12/2026 na listagem do Portal SVRS: NT 2025.002 v1.61 (09/12/2026), NT 2026.005 v1.01 (02/12/2026), NT 2026.008 v1.02 (02/12/2026) e pacote de schemas 010i v1.02 (07/12/2026). A NT 2026.013 não consta nessa listagem. A tabela oficial da CBS não pôde ser lida (o portal falhou); fontes secundárias citam 10,4% para 2027, valor que não foi usado.
 
 ## 5. Dependências da GeraNet
 
@@ -67,7 +73,11 @@ Arquivos: `lib/fiscal/reforma/pendencias-reforma.ts`, `pendencias-reforma-servid
 | Imposto Seletivo | Campos do grupo IS na API | Bloqueado na emissão; só aviso |
 | CRT 2 com IBS regular e `gTribSN` | Se aceita os dois grupos no mesmo item, com os valores do Simples calculados pelo UltraPDV | Enviado conforme a NT 2026.005 |
 | `baseCalculoIbscbs` e `valorTotalItemFiscal` | Se respeita a base enviada em vez do valor bruto | Sempre enviados |
-| Totais da nota (IBS/CBS/IS) | Se fecham com os valores por item | Validador local de XML pronto, ainda não ligado à emissão |
+| Totais da nota (IBS/CBS/IS) | Se fecham com os valores por item | Conferidos no XML autorizado após emissão e reconciliação (só aviso) |
+| Referência a NFC-e (modelo 65) em `notaFiscalReferencia` | Se a API aceita chave de NFC-e na NF-e de devolução | Enviada; sem confirmação |
+| NF-e complementar de quantidade (finNFe 2 com qCom diferente da nota original) | Se a API aceita a quantidade complementar com o mesmo CFOP | Enviada; sem confirmação |
+| Complemento só de imposto (Ato Conjunto RFB/CGIBS 12/2026, art. 5º, II) | Se a API aceita item com vProd zero e ICMS/IBS/CBS informados | Não implementado: depende da API e da contabilidade |
+| `documentoFiscalReferenciado` por item na finNFe 4 de entrada | Se a API gera `refNFe`/item corretamente para devolução de venda | Enviado como na devolução ao fornecedor |
 | Rejeições de quatro dígitos | Formato do cStat na resposta | Lido com 3 ou 4 dígitos |
 | Supressão de PIS/COFINS | Contrato: CST vazio em 2027 suprime o grupo | Já usado |
 

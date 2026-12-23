@@ -270,5 +270,12 @@ test("preparar operação entrega cfop interno e interestadual do grupo ao resol
 test("preview da operação não depende de vendaId", () => {
   assert.match(preview, /operacaoId/);
   assert.doesNotMatch(preview, /vendaId/);
-  assert.match(preparar, /tipo !== "bonificacao" && tipo !== "transferencia" && tipo !== "venda"/);
+  assert.match(
+    preparar,
+    /tipo !== "bonificacao" &&\s*tipo !== "transferencia" &&\s*tipo !== "venda" &&\s*tipo !== "devolucao_venda" &&\s*tipo !== "complementar"/
+  );
+  // A nota de origem é só lida: nada de insert/update em fiscal_emissoes.
+  const notaOrigem = fonte("lib/fiscal/nfe55/nota-origem-autorizada.ts");
+  assert.match(notaOrigem, /\.select\(/);
+  assert.doesNotMatch(notaOrigem, /\.(insert|update|upsert|delete)\(/);
 });

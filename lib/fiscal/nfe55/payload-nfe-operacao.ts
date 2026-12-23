@@ -79,6 +79,10 @@ export type PreparadaParaPayloadNfeOperacao = {
   faturaGeranet: FaturaNfeGeranet | null;
   troco: number;
   csrt: string | null | undefined;
+  /** Devolução e complementar: chave da nota original (nfe.notaFiscalReferencia). */
+  notaFiscalReferencia?: string | null;
+  /** Textos gerados pelo sistema para infCpl (ex.: a nota referenciada). */
+  textosAutomaticos?: string[];
 };
 
 export function montarPayloadNfeOperacaoPreparada(input: {
@@ -180,8 +184,9 @@ export function montarPayloadNfeOperacaoPreparada(input: {
           coluna: p.operacao.informacao_adicional_fisco as string | null,
         }),
       }),
+      notaFiscalReferencia: p.notaFiscalReferencia ?? null,
       informacaoComplementar: montarInformacaoComplementarNfe({
-        textosAutomaticos: [],
+        textosAutomaticos: p.textosAutomaticos ?? [],
         padraoEmpresa: p.fiscal.informacao_complementar_padrao as string | null,
         textoUsuario: textoUsuarioInfCplNfe({
           snapshot: p.operacao.snapshot_fiscal,

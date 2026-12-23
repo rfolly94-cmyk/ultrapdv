@@ -20,7 +20,7 @@ export type ModuloPermissao = (typeof MODULOS_PERMISSAO)[number];
 
 export const ACOES_POR_MODULO = {
   inicio: ["acessar"],
-  vendas: ["acessar", "criar", "editar", "cancelar"],
+  vendas: ["acessar", "criar", "editar", "cancelar", "devolver"],
   pdv: [
     "acessar",
     "finalizar_venda",
@@ -107,6 +107,7 @@ export const ACAO_LABEL: Record<string, string> = {
   editar: "Editar",
   excluir: "Excluir",
   cancelar: "Cancelar",
+  devolver: "Devolver",
   finalizar_venda: "Finalizar venda",
   aplicar_desconto: "Desconto",
   usar_fiado: "Fiado",

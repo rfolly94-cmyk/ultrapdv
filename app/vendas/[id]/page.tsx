@@ -9,6 +9,12 @@ import { createClient } from "@/lib/supabase/server";
 import { TefCancelamentoDaVenda } from "@/components/pdv/tef-reimprimir-cancelamento";
 import { situacaoTefDasVendas } from "@/lib/pdv/tef/comprovante-cancelamento-servidor";
 import { CancelarVendaComercial } from "@/components/vendas/cancelar-venda-comercial";
+import { DevolverItensVenda } from "@/components/vendas/devolver-itens-venda";
+import { GerarNfeDevolucaoButton } from "@/components/vendas/gerar-nfe-devolucao-button";
+import { GerarNfeComplementar } from "@/components/fiscal/nfe55/gerar-nfe-complementar";
+import { ConferenciaXmlIbscbsAviso } from "@/components/fiscal/conferencia-xml-ibscbs";
+import { lerConferenciaXmlIbscbs } from "@/lib/fiscal/reforma/conferir-xml-emissao";
+import { SITUACAO_FISCAL_DEVOLUCAO_LABEL } from "@/lib/vendas/devolucao";
 import { TransporteVendaForm } from "@/components/vendas/transporte-venda-form";
 import { ReservaFiscalPendente } from "@/components/vendas/reserva-fiscal-pendente";
 import { EmitirNfceContingenciaButton } from "@/components/vendas/emitir-nfce-contingencia-button";
@@ -914,6 +920,30 @@ export default async function VendaDetalhePage({
     emissoesFiscais ?? []
   );
 
+  // Devoluções de mercadoria (histórico e auditoria). Com devolução registrada,
+  // a venda não é mais editada nem cancelada: o banco também bloqueia.
+  const { data: devolucoesMercadoria } = await supabase
+    .from("vendas_devolucoes_mercadoria")
+    .select(
+      "id, created_at, motivo, destino_restituicao, valor_total, valor_abatido_carteira, valor_credito, valor_restituicao, situacao_fiscal, fiscal_operacao_id, modelo_documento_origem, vendas_devolucoes_mercadoria_itens(id, produto_nome, unidade_medida, quantidade, valor_total)"
+    )
+    .eq("empresa_id", vinculo.empresa_id)
+    .eq("venda_id", venda.id)
+    .order("created_at", { ascending: true });
+  const possuiDevolucao = (devolucoesMercadoria ?? []).length > 0;
+
+  // Conferência do XML de IBS/CBS (consulta à parte: sem a coluna, a página segue).
+  const emissaoAutorizadaId = (emissoesFiscais ?? []).find((emissao) => emissao.status === "autorizada")?.id ?? null;
+  const conferenciaXml = emissaoAutorizadaId
+    ? await supabase
+        .from("fiscal_emissoes")
+        .select("conferencia_xml_ibscbs")
+        .eq("empresa_id", vinculo.empresa_id)
+        .eq("id", emissaoAutorizadaId)
+        .maybeSingle()
+        .then(({ data, error }) => (error ? null : lerConferenciaXmlIbscbs(data?.conferencia_xml_ibscbs)))
+    : null;
+
   const possuiFiscalTransporteBloqueante = vendaPossuiTransporteFiscalBloqueante(
     emissoesFiscais ?? []
   );
@@ -1056,9 +1086,11 @@ export default async function VendaDetalhePage({
         {venda.status === "finalizada" && (
           <div className="flex flex-col gap-3 rounded-md border border-zinc-200 bg-white px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
             <p className="text-[13px] text-zinc-500">
-              {possuiFiscalBloqueante
-                ? "Existe documento fiscal autorizado ou em estado fiscal sensível. Cancele/reconcilie o documento fiscal antes de editar ou cancelar a venda comercial."
-                : "Edite os dados comerciais permitidos ou cancele a venda com estorno transacional de estoque, pagamentos e Carteira."}
+              {possuiDevolucao
+                ? "Esta venda tem devolução registrada: não pode mais ser editada nem cancelada. Novas devoluções continuam possíveis para o saldo restante."
+                : possuiFiscalBloqueante
+                  ? "Existe documento fiscal autorizado ou em estado fiscal sensível. Cancele/reconcilie o documento fiscal antes de editar ou cancelar a venda comercial. A devolução de itens continua disponível."
+                  : "Edite os dados comerciais permitidos, devolva itens ou cancele a venda com estorno transacional de estoque, pagamentos e Carteira."}
             </p>
 
             <div className="flex shrink-0 flex-wrap gap-2">
@@ -1078,11 +1110,15 @@ export default async function VendaDetalhePage({
                 Visualizar recibo
               </a>
 
-              {possuiFiscalBloqueante ? (
+              {possuiFiscalBloqueante || possuiDevolucao ? (
                 <button
                   type="button"
                   disabled
-                  title="Cancele ou reconcilie o documento fiscal antes de editar."
+                  title={
+                    possuiDevolucao
+                      ? "Venda com devolução registrada não pode ser editada."
+                      : "Cancele ou reconcilie o documento fiscal antes de editar."
+                  }
                   className="updv-btn updv-btn-ghost opacity-50"
                 >
                   {rotaEdicao.label}
@@ -1096,11 +1132,17 @@ export default async function VendaDetalhePage({
                 </Link>
               )}
 
-              {possuiFiscalBloqueante ? (
+              <DevolverItensVenda vendaId={venda.id} numero={venda.numero} />
+
+              {possuiFiscalBloqueante || possuiDevolucao ? (
                 <button
                   type="button"
                   disabled
-                  title="Cancele ou reconcilie o documento fiscal antes de cancelar a venda."
+                  title={
+                    possuiDevolucao
+                      ? "Venda com devolução registrada não pode ser cancelada."
+                      : "Cancele ou reconcilie o documento fiscal antes de cancelar a venda."
+                  }
                   className="updv-btn updv-btn-ghost opacity-50"
                 >
                   Cancelar venda
@@ -1449,6 +1491,12 @@ export default async function VendaDetalhePage({
           />
         )}
 
+        <ConferenciaXmlIbscbsAviso conferencia={conferenciaXml} />
+
+        {emissaoFiscalPrincipal?.status === "autorizada" && emissaoFiscalPrincipal.modelo === "55" && (
+          <GerarNfeComplementar emissaoId={emissaoFiscalPrincipal.id} />
+        )}
+
         <EmissaoFiscalHistorico
           emissoes={(emissoesFiscais ?? []).map((emissao) => {
             const consolidado =
@@ -1547,6 +1595,82 @@ export default async function VendaDetalhePage({
             </table>
           </div>
         </div>
+
+        {possuiDevolucao && (
+          <div className="overflow-hidden rounded-md border border-zinc-200 bg-white">
+            <div className="flex h-9 items-center border-b border-zinc-200 px-3">
+              <h2 className="text-[13px] font-semibold text-zinc-800">Devoluções</h2>
+            </div>
+            <ul className="divide-y divide-zinc-100">
+              {(devolucoesMercadoria ?? []).map((devolucao) => {
+                const itensDevolvidos = (devolucao.vendas_devolucoes_mercadoria_itens ?? []) as Array<{
+                  id: string;
+                  produto_nome: string | null;
+                  unidade_medida: string | null;
+                  quantidade: number;
+                  valor_total: number;
+                }>;
+                return (
+                  <li key={devolucao.id} className="space-y-2 px-3 py-3 text-[13px]">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-medium text-zinc-950">
+                          {formatarData(devolucao.created_at)} · {moeda.format(Number(devolucao.valor_total ?? 0))}
+                        </p>
+                        <p className="text-zinc-600">Motivo: {devolucao.motivo}</p>
+                        <p className="text-zinc-600">
+                          {[
+                            Number(devolucao.valor_abatido_carteira) > 0 &&
+                              `${moeda.format(Number(devolucao.valor_abatido_carteira))} abatidos do fiado`,
+                            Number(devolucao.valor_credito) > 0 &&
+                              `${moeda.format(Number(devolucao.valor_credito))} em crédito`,
+                            Number(devolucao.valor_restituicao) > 0 &&
+                              `${moeda.format(Number(devolucao.valor_restituicao))} para restituir (ver Caixa)`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "Sem valor a restituir"}
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        <StatusBadge
+                          status={
+                            devolucao.situacao_fiscal === "emitida"
+                              ? "emitida"
+                              : devolucao.situacao_fiscal === "em_emissao"
+                                ? "processando"
+                                : devolucao.situacao_fiscal === "pendente"
+                                  ? "aguardando_reconciliacao"
+                                  : "inativo"
+                          }
+                        >
+                          {SITUACAO_FISCAL_DEVOLUCAO_LABEL[String(devolucao.situacao_fiscal)] ?? String(devolucao.situacao_fiscal)}
+                        </StatusBadge>
+                        {devolucao.situacao_fiscal === "pendente" && (
+                          <GerarNfeDevolucaoButton devolucaoId={devolucao.id} />
+                        )}
+                        {devolucao.fiscal_operacao_id &&
+                          (devolucao.situacao_fiscal === "em_emissao" || devolucao.situacao_fiscal === "emitida") && (
+                            <Link href={`/fiscal/nfe/${devolucao.fiscal_operacao_id}/editar`} className="updv-btn updv-btn-ghost">
+                              Abrir NF-e de devolução
+                            </Link>
+                          )}
+                      </div>
+                    </div>
+                    <ul className="text-zinc-700">
+                      {itensDevolvidos.map((item) => (
+                        <li key={item.id}>
+                          {Number(item.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}{" "}
+                          {item.unidade_medida ?? ""} × {item.produto_nome ?? "Item"} ·{" "}
+                          {moeda.format(Number(item.valor_total ?? 0))}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
 
         <div className="grid gap-3 lg:grid-cols-[1fr_360px]">
           <div className="rounded-md border border-zinc-200 bg-white">

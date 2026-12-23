@@ -8,6 +8,7 @@ import {
 import { ehDuplicidadeChaveAcesso } from "@/lib/fiscal/geranet/cstat";
 import { montarDiagnosticoRespostaGeranet } from "@/lib/fiscal/geranet/cliente-geranet";
 import { hexDocumentoFiscalPersistivel } from "@/lib/fiscal/documento-fiscal";
+import { registrarConferenciaXmlEmissao } from "@/lib/fiscal/reforma/conferir-xml-emissao";
 import { resolverEstadoOperacionalDeEmissaoPersistida } from "@/lib/fiscal/estado-operacional-fiscal";
 
 export const COLUNAS_EMISSAO_TENTATIVA_CABECALHO = `
@@ -532,7 +533,7 @@ export async function registrarRespostaTentativaFiscal({
       erroTransporte,
     })
   );
-  const { error } = await admin
+  const { data: tentativaAtualizada, error } = await admin
     .from("fiscal_emissao_tentativas")
     .update({
       http_status: httpStatus ?? null,
@@ -549,10 +550,23 @@ export async function registrarRespostaTentativaFiscal({
     })
     .eq("id", id)
     .eq("empresa_id", empresaId)
-    .is("finalizada_at", null);
+    .is("finalizada_at", null)
+    .select("emissao_id");
 
   if (error) {
     console.error("Falha ao registrar resposta da tentativa fiscal:", error.message);
+    return;
+  }
+
+  // Conferência do XML devolvido (IBS/CBS). Só lê e grava o resultado; não
+  // altera o status nem provoca reenvio.
+  if (xmlHex) {
+    await registrarConferenciaXmlEmissao({
+      admin,
+      empresaId,
+      emissaoId: (tentativaAtualizada ?? [])[0]?.emissao_id as string | undefined,
+      xml: xmlHex,
+    });
   }
 }
 

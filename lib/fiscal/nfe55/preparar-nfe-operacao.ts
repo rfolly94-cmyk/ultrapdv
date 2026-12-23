@@ -80,6 +80,15 @@ import {
   transporteConflitaComFrete9,
 } from "@/lib/fiscal/transporte/dados-transporte-venda";
 import { carregarTransporteNfe55 } from "@/lib/fiscal/transporte/resolver-transporte-nfe";
+import { lerNotaOrigemAutorizada } from "@/lib/fiscal/nfe55/nota-origem-autorizada";
+import {
+  lerOrigemItemNotaPropria,
+  montarItemComplementar,
+  quantidadeComplementarDoSnapshot,
+  montarItemDevolucaoVenda,
+  resultadoEspelhado,
+  textoReferenciaNotaOriginal,
+} from "@/lib/fiscal/nfe55/devolucao-venda";
 
 
 export type ModoPreparacaoNfeOperacao = "preview" | "emissao";
@@ -129,7 +138,8 @@ export async function prepararNfeOperacao(input: {
       vinculo_transferencia_id, destino_gerenciado_no_ultra,
       tp_nf, fin_nfe, natureza_descricao, saida_estoque_processada_at,
       snapshot_fiscal, dados_transporte, informacao_complementar_usuario,
-      informacao_adicional_fisco, emissao_fiscal_id, venda_id
+      informacao_adicional_fisco, emissao_fiscal_id, venda_id,
+      devolucao_mercadoria_id, emissao_origem_id, chave_documento_origem
     `
     )
     .eq("id", operacaoId)
@@ -140,8 +150,35 @@ export async function prepararNfeOperacao(input: {
     return falha("Operação não encontrada nesta empresa.", 404);
   }
   const tipo = String(operacao.tipo_operacao_interno);
-  if (tipo !== "bonificacao" && tipo !== "transferencia" && tipo !== "venda") {
+  if (
+    tipo !== "bonificacao" &&
+    tipo !== "transferencia" &&
+    tipo !== "venda" &&
+    tipo !== "devolucao_venda" &&
+    tipo !== "complementar"
+  ) {
     return falha("Tipo de operação não implementado nesta emissão.");
+  }
+  // Devolução de venda e complementar espelham a nota original autorizada da própria empresa.
+  const documentoProprio = tipo === "devolucao_venda" || tipo === "complementar";
+  const chaveOrigem = somenteDigitos(operacao.chave_documento_origem);
+  let modeloOrigem = "55";
+  if (documentoProprio) {
+    if (chaveOrigem.length !== 44 || !operacao.emissao_origem_id) {
+      return falha("Esta NF-e precisa da nota original autorizada (chave de acesso de 44 dígitos).");
+    }
+    const notaOrigem = await lerNotaOrigemAutorizada(supabase, {
+      empresaId,
+      emissaoId: String(operacao.emissao_origem_id),
+      chaveAcesso: chaveOrigem,
+    });
+    if (!notaOrigem.ok) {
+      return falha("A nota original não está autorizada nesta empresa. Uma nota cancelada não pode ser devolvida nem complementada.");
+    }
+    modeloOrigem = notaOrigem.modelo;
+    if (tipo === "complementar" && modeloOrigem !== "55") {
+      return falha("NF-e complementar só referencia NF-e modelo 55.");
+    }
   }
 
   const [
@@ -157,7 +194,7 @@ export async function prepararNfeOperacao(input: {
     supabase
       .from("fiscal_operacoes_itens")
       .select(
-        "id, empresa_id, produto_id, quantidade, valor_unitario, grupo_fiscal_id, cfop_resolvido, snapshot_fiscal"
+        "id, empresa_id, produto_id, quantidade, valor_unitario, valor_total, grupo_fiscal_id, cfop_resolvido, snapshot_fiscal"
       )
       .eq("empresa_id", empresaId)
       .eq("operacao_id", operacaoId)
@@ -235,19 +272,25 @@ export async function prepararNfeOperacao(input: {
       texto(operacao.fin_nfe) ||
       naturezaEscolhida.natureza.fin_nfe,
   };
-  // Venda, bonificação e transferência saem como NF-e normal (finNFe 1).
-  // Devolução e complementar exigem a nota original referenciada (data e
-  // tributação dela) e não são emitidas por este fluxo.
-  const finalidadeEsperada = identidadeSugeridaParaTipo(tipo)?.finNfe ?? "1";
+  // Venda, bonificação e transferência: NF-e normal (finNFe 1). Devolução de
+  // venda: entrada com finNFe 4. Complementar: finNFe 2. As duas últimas só com
+  // a nota original referenciada (data e tributação dela).
+  const identidadeEsperada = identidadeSugeridaParaTipo(tipo);
+  const finalidadeEsperada = identidadeEsperada?.finNfe ?? "1";
   if ((texto(naturezaCongelada.fin_nfe) || "1") !== finalidadeEsperada) {
     return falha(
-      "Esta operação só emite NF-e normal. Devolução e NF-e complementar exigem a nota original referenciada e não são emitidas por esta tela."
+      documentoProprio
+        ? `A natureza desta operação precisa ter a finalidade ${finalidadeEsperada}.`
+        : "Esta operação só emite NF-e normal. Devolução e NF-e complementar exigem a nota original referenciada e não são emitidas por esta tela."
     );
+  }
+  if (tipo === "devolucao_venda" && texto(naturezaCongelada.tp_nf) !== "0") {
+    return falha("A NF-e de devolução de venda é de entrada (tpNF 0). Revise a natureza de operação.");
   }
 
   let destinatario: PreparadaParaPayloadNfeOperacao["destinatario"] | null = null;
 
-  if (tipo === "bonificacao" || tipo === "venda") {
+  if (tipo === "bonificacao" || tipo === "venda" || documentoProprio) {
     if (operacao.destinatario_tipo !== "cliente" || !operacao.destinatario_id) {
       return falha("Selecione um destinatário da empresa ativa.");
     }
@@ -569,6 +612,78 @@ export async function prepararNfeOperacao(input: {
     if (!produto || !registroPertenceAEmpresaAtiva(produto, empresaId)) {
       return falha("Há produto de outra empresa nesta operação.");
     }
+    if (documentoProprio) {
+      const origemItem = lerOrigemItemNotaPropria(item.snapshot_fiscal);
+      if (!origemItem || origemItem.chaveAcesso !== chaveOrigem) {
+        return falha(`O item ${produto.nome} não está ligado à nota original desta operação.`);
+      }
+      let cfopItem = origemItem.cfop;
+      const grupoItem = grupoPorId.get(String(produto.grupo_fiscal_id ?? item.grupo_fiscal_id));
+      const ibsGrupo =
+        grupoItem && registroPertenceAEmpresaAtiva(grupoItem, empresaId)
+          ? {
+              cstIbscbs: grupoItem.cst_ibscbs,
+              classificacaoIbscbs: grupoItem.classificacao_ibscbs,
+              aliquotaIbsUf: grupoItem.aliquota_ibs_uf,
+              aliquotaIbsMunicipio: grupoItem.aliquota_ibs_municipio,
+              aliquotaCbs: grupoItem.aliquota_cbs,
+              percentualReducaoIbsUf: grupoItem.percentual_reducao_ibs_uf,
+              percentualReducaoIbsMunicipio: grupoItem.percentual_reducao_ibs_municipio,
+              percentualReducaoCbs: grupoItem.percentual_reducao_cbs,
+            }
+          : null;
+      if (tipo === "devolucao_venda") {
+        const grupoDev = grupoItem;
+        if (!grupoDev || !registroPertenceAEmpresaAtiva(grupoDev, empresaId)) {
+          return falha(`${produto.nome} está sem grupo fiscal: a regra de CFOP da devolução depende dele.`);
+        }
+        const cfopDev = resolverCfopEfetivo({
+          tipoOperacaoInterno: tipo,
+          tipoDestino,
+          naturezaId: naturezaCongelada.id,
+          grupoFiscalId: grupoDev.id,
+          empresaIdAtiva: empresaId,
+          naturezaPadrao: naturezaCongelada.padrao,
+          naturezaDescricao: naturezaCongelada.descricao,
+          grupoFiscal: { nome: grupoDev.nome, cfopInterno: grupoDev.cfop_interno, cfopInterestadual: grupoDev.cfop_interestadual },
+          regras,
+          tpNf: naturezaCongelada.tp_nf,
+          finNfe: naturezaCongelada.fin_nfe,
+        });
+        if (!cfopDev.ok) {
+          return falha(cfopDev.mensagem);
+        }
+        cfopItem = cfopDev.cfop;
+      }
+      const espelhado =
+        tipo === "devolucao_venda"
+          ? montarItemDevolucaoVenda({
+              origem: origemItem,
+              cfop: cfopItem,
+              quantidadeDevolvida: Number(item.quantidade),
+              produtoCodigo: String(produto.codigo ?? origemItem.codigo),
+              codigoRegimeTributario: crt,
+              ambiente,
+              dataEmissao: contextoMotor.dataEmissao,
+              ibs: ibsGrupo,
+            })
+          : montarItemComplementar({
+              origem: origemItem,
+              valorComplementar: Number(item.valor_total),
+              quantidadeComplementar: quantidadeComplementarDoSnapshot(item.snapshot_fiscal),
+              produtoCodigo: String(produto.codigo ?? origemItem.codigo),
+              codigoRegimeTributario: crt,
+              ambiente,
+              dataEmissao: contextoMotor.dataEmissao,
+              ibs: ibsGrupo,
+            });
+      if (!espelhado.item) {
+        return falha(espelhado.pendencias.join(" "));
+      }
+      resultadosMotor.push(resultadoEspelhado(itensFiscais.length + 1, String(produto.id), espelhado.item));
+      itensFiscais.push(espelhado.item);
+      continue;
+    }
     const fiscalProduto = fiscalProdutoPorId.get(String(produto.id));
     const grupo = grupoPorId.get(String(produto.grupo_fiscal_id ?? item.grupo_fiscal_id));
     if (!grupo || !registroPertenceAEmpresaAtiva(grupo, empresaId)) {
@@ -827,5 +942,15 @@ export async function prepararNfeOperacao(input: {
     cabecalhoRascunho,
     ambienteNumero,
     apiKey,
+    notaFiscalReferencia: documentoProprio ? chaveOrigem : null,
+    textosAutomaticos: documentoProprio
+      ? [
+          textoReferenciaNotaOriginal({
+            finalidade: tipo === "devolucao_venda" ? "4" : "2",
+            chaveAcesso: chaveOrigem,
+            modelo: modeloOrigem,
+          }),
+        ]
+      : [],
   };
 }

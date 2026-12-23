@@ -65,6 +65,34 @@ Para cada linha:
 
 Tabela oficial é referência: não substitui a decisão tributária da empresa.
 
+## 3a. Devolução de venda, NF-e complementar e Reforma 2027 (23/12/2026)
+
+Pré-requisitos adicionais, cada um autorizado separadamente:
+
+1. Aplicar, primeiro em projeto de teste, `20261230100000_devolucao_venda_mercadoria.sql` e `20261230110000_conferencia_xml_ibscbs.sql`. A primeira reescreve a trava `fiscal_operacoes_assert_mesma_empresa` e aborta inteira se a função no banco for diferente da esperada; em 23/12/2026 a de produção conferia (cada trecho aparece uma vez).
+2. Na empresa de teste, cadastrar em **Configurações → Fiscal → Naturezas**: "Devolução de venda" (entrada, finalidade 4) e "NF-e complementar" (saída, finalidade 2), com as regras de CFOP do contador.
+3. Publicar o código só depois das migrations: a tela da venda tolera a falta da tabela, mas a devolução responde erro sem ela.
+
+| # | Cenário | O que validar |
+|---|---|---|
+| D1 | Venda sem nota, devolução parcial em dinheiro com caixa aberto | estoque volta só da quantidade devolvida; saída no caixa do terminal; `situacao_fiscal = nao_exigida` |
+| D2 | Mesma venda, segunda devolução do restante | saldo devolvível correto; última parte leva o resto exato (sem centavo perdido) |
+| D3 | Repetir o POST com a mesma `idempotency_key` (duas abas) | resposta `reutilizada: true`; nenhuma movimentação nova |
+| D4 | Venda no fiado em aberto | abate o título antes de qualquer restituição; título cancelado (sem recebimento) ou quitado (com recebimento parcial) |
+| D5 | Destino crédito | `carteira_cliente_creditos` com o valor líquido; exige cliente |
+| D6 | Cartão ou PIX | restituição fica pendente na fila do Caixa; nada sai do dinheiro físico |
+| D7 | Caixas por terminal | devolução com entrega de dinheiro só no caixa aberto do terminal e do operador da sessão |
+| D8 | Venda com NF-e autorizada (CRT 3) → NF-e de devolução | finNFe 4, tpNF 0, `refNFe` da nota original, IBS/CBS espelhado da nota (NT 2026.005 item 2.4), PIS/COFINS conforme a data da nota original |
+| D9 | Venda com NFC-e autorizada → NF-e de devolução | GeraNet aceita a chave modelo 65 em `notaFiscalReferencia` (pendência confirmada só em homologação) |
+| D10 | Tentar cancelar ou editar a venda após devolução | bloqueado na tela e no banco |
+| D11 | Cancelar a NF-e de devolução | devolução volta a `pendente`; estoque e caixa não mudam |
+| C1 | NF-e complementar de preço | mesma quantidade e CFOP; vProd = complemento; finNFe 2; `refNFe`; nenhum estoque ou caixa |
+| C2 | NF-e complementar de quantidade | qCom = quantidade que faltou; vUnCom × qCom = complemento |
+| C3 | Duas complementares da mesma nota ao mesmo tempo | a segunda é recusada enquanto a primeira não for autorizada ou cancelada |
+| C4 | Complementar de uma complementar | recusado antes de transmitir (rejeição 268 da NT 2025.002) |
+| R1 | Nota autorizada após emissão e após reconciliação | `fiscal_emissoes.conferencia_xml_ibscbs` gravada; status inalterado; aviso na tela da venda se houver divergência |
+| R2 | CRT 1 a partir de 01/03/2027, CRT 2 e CRT 3 em 2027, MEI | grupos conforme `07-reforma-2027.md`; CBS 2027 só com a alíquota oficial cadastrada pela empresa |
+
 ## 4. Critério de saída
 
 - Todos os cenários H e F aprovados em homologação, com XML arquivado.

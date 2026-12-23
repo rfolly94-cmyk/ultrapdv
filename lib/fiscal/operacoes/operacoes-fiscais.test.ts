@@ -23,6 +23,7 @@ import { escolherNaturezaParaTipoOperacao } from "./resolver-natureza";
 import {
   bloqueioCancelamentoOperacaoFiscal,
   MENSAGEM_CANCELAMENTO_OPERACAO_COM_SAIDA,
+  statusOperacaoAposAutorizacao,
 } from "./status-operacao";
 import { classificarOperacaoNfe } from "./validar-operacao-nfe";
 import { verificarOperacaoFiscal } from "./verificar-operacao";
@@ -123,7 +124,12 @@ test("A. criar bonificação não cria venda, financeiro nem estoque", () => {
 });
 
 test("B. emitir e autorizar não movimenta estoque", () => {
-  assert.match(emitir, /status: "aguardando_saida"/);
+  assert.match(emitir, /status: statusAutorizada/);
+  assert.equal(statusOperacaoAposAutorizacao("bonificacao"), "aguardando_saida");
+  assert.equal(statusOperacaoAposAutorizacao("transferencia"), "aguardando_saida");
+  // NF-e espelhada (devolução de venda, complementar) não tem saída a confirmar.
+  assert.equal(statusOperacaoAposAutorizacao("devolucao_venda"), "autorizada");
+  assert.equal(statusOperacaoAposAutorizacao("complementar"), "autorizada");
   assert.match(emitir, /O estoque ainda não foi movimentado/);
   assert.doesNotMatch(emitir, /rpc_confirmar_saida_operacao_fiscal/);
   assert.doesNotMatch(emitir, /estoque_atual/);
@@ -429,7 +435,8 @@ test("B. validar NF-e permite não contribuinte com consumidor final", () => {
 test("Transferência C/D. rascunho e autorização não mexem estoque", () => {
   assert.match(actions, /O estoque não foi movimentado/);
   assert.doesNotMatch(emitir, /TRANSFERENCIA_SAIDA|TRANSFERENCIA_ENTRADA/);
-  assert.match(emitir, /aguardando_saida/);
+  assert.match(emitir, /statusOperacaoAposAutorizacao/);
+  assert.equal(statusOperacaoAposAutorizacao("transferencia"), "aguardando_saida");
 });
 
 test("Transferência E. confirmar saída marca em trânsito", () => {

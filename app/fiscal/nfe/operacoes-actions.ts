@@ -80,6 +80,7 @@ import {
   type TotaisNotaNfe,
 } from "@/lib/fiscal/nfe55/totais-nota";
 import { escolherNaturezaParaTipoOperacao } from "@/lib/fiscal/operacoes/resolver-natureza";
+import { prepararNfeOperacao } from "@/lib/fiscal/nfe55/preparar-nfe-operacao";
 import {
   indicadorIeParaContribuinteIcms,
   lerSnapshotDestinatarioFiscal,
@@ -93,6 +94,7 @@ import { normalizarRegrasCfopDaEmpresaAtiva } from "@/lib/fiscal/operacoes/resol
 import {
   MENSAGEM_DOCUMENTO_FISCAL_NAO_EDITAVEL,
   MENSAGEM_NUMERACAO_IMUTAVEL,
+  operacaoEhDocumentoProprio,
   operacaoPodeConfirmarRecebimento,
   operacaoPodeConfirmarSaida,
   podeEditarDocumentoFiscal,
@@ -228,6 +230,15 @@ function recusarEdicaoDocumentoFiscal(
     };
   }
   return null;
+}
+
+const MENSAGEM_ITENS_DOCUMENTO_PROPRIO =
+  "Os itens da NF-e de devolução de venda ou complementar vêm da nota original e não podem ser alterados aqui. Para mudar, cancele este rascunho e gere a nota de novo.";
+
+function recusarItensDocumentoProprio(operacao: { tipo_operacao_interno?: string | null }) {
+  return operacaoEhDocumentoProprio(operacao.tipo_operacao_interno)
+    ? { ok: false as const, erro: MENSAGEM_ITENS_DOCUMENTO_PROPRIO }
+    : null;
 }
 
 function recusarNumeracaoFiscal(
@@ -544,7 +555,14 @@ export async function salvarNaturezaOperacaoFiscal(input: {
     if (operacao.venda_id && String(natureza.tipo_operacao_interno) !== "venda") {
       return { ok: false, erro: MENSAGEM_NATUREZA_INCOMPATIVEL_VENDA_PDV };
     }
-    if (!tipoOperacaoEmitivelNestaTela(String(natureza.tipo_operacao_interno))) {
+    const documentoProprio = operacaoEhDocumentoProprio(operacao.tipo_operacao_interno);
+    if (documentoProprio && String(natureza.tipo_operacao_interno) !== operacao.tipo_operacao_interno) {
+      return {
+        ok: false,
+        erro: "Escolha outra natureza do mesmo tipo: esta nota continua sendo de devolução de venda ou complementar.",
+      };
+    }
+    if (!documentoProprio && !tipoOperacaoEmitivelNestaTela(String(natureza.tipo_operacao_interno))) {
       return {
         ok: false,
         erro: mensagemNaturezaNaoEmitivelNestaTela(String(natureza.tipo_operacao_interno)),
@@ -955,6 +973,10 @@ export async function adicionarItemOperacaoFiscal(input: {
     if (bloqueio) {
       return bloqueio;
     }
+    const recusaItens = recusarItensDocumentoProprio(operacao);
+    if (recusaItens) {
+      return recusaItens;
+    }
     const { data: produto } = await supabase
       .from("produtos")
       .select("id, empresa_id, nome, preco_venda, grupo_fiscal_id, unidade_medida, ativo")
@@ -1045,6 +1067,10 @@ export async function atualizarItemOperacaoFiscal(input: {
     if (bloqueio) {
       return bloqueio;
     }
+    const recusaItens = recusarItensDocumentoProprio(operacao);
+    if (recusaItens) {
+      return recusaItens;
+    }
     const { data: item } = await supabase
       .from("fiscal_operacoes_itens")
       .select("id, empresa_id, produto_id, snapshot_fiscal, cfop_resolvido, grupo_fiscal_id")
@@ -1126,7 +1152,7 @@ export async function removerItemOperacaoFiscal(input: {
     const { supabase, empresaId } = await getContexto();
     const { data: operacao } = await supabase
       .from("fiscal_operacoes")
-      .select("id, empresa_id, status, emissao_fiscal_id")
+      .select("id, empresa_id, status, tipo_operacao_interno, emissao_fiscal_id")
       .eq("id", input.operacaoId)
       .eq("empresa_id", empresaId)
       .maybeSingle();
@@ -1141,6 +1167,10 @@ export async function removerItemOperacaoFiscal(input: {
     const bloqueio = recusarEdicaoDocumentoFiscal(operacao, emissao);
     if (bloqueio) {
       return bloqueio;
+    }
+    const recusaItens = recusarItensDocumentoProprio(operacao);
+    if (recusaItens) {
+      return recusaItens;
     }
     const { error } = await supabase
       .from("fiscal_operacoes_itens")
@@ -1424,6 +1454,35 @@ export async function verificarOperacaoFiscalAction(input: {
     }
     if (operacao.tipo_operacao_interno === "transferencia" && operacao.destinatario_tipo === "cliente") {
       return { ok: false, erro: MENSAGEM_TRANSFERENCIA_DESTINO_CLIENTE };
+    }
+
+    // Devolução de venda e complementar espelham a nota original: a verificação é
+    // a própria montagem da nota (sem reservar número, sem transmitir).
+    if (operacaoEhDocumentoProprio(operacao.tipo_operacao_interno)) {
+      const preparado = await prepararNfeOperacao({
+        supabase,
+        admin: createAdminClient(),
+        empresaId,
+        operacaoId: String(operacao.id),
+        modo: "preview",
+      });
+      if (!preparado.ok) {
+        return {
+          ok: false,
+          erro: "A verificação fiscal encontrou pendências.",
+          pendencias: [preparado.erro],
+        };
+      }
+      const { error: erroStatus } = await supabase
+        .from("fiscal_operacoes")
+        .update({ status: "pronta_para_emissao" })
+        .eq("id", operacao.id)
+        .eq("empresa_id", empresaId);
+      if (erroStatus) {
+        return { ok: false, erro: erroStatus.message };
+      }
+      revalidar(operacao.id);
+      return { ok: true, mensagem: "NF-e verificada. Esta nota não movimenta estoque nem financeiro." };
     }
 
     const [
@@ -1757,6 +1816,12 @@ export async function confirmarSaidaOperacaoFiscal(input: {
       return {
         ok: false,
         erro: "Estoque da venda já foi baixado pelo PDV na finalização comercial.",
+      };
+    }
+    if (operacaoEhDocumentoProprio(operacao.tipo_operacao_interno)) {
+      return {
+        ok: false,
+        erro: "NF-e de devolução de venda ou complementar não movimenta estoque.",
       };
     }
     if (

@@ -20,6 +20,20 @@ export type StatusOperacaoFiscal = (typeof STATUS_OPERACAO_FISCAL)[number];
 export const MENSAGEM_CANCELAMENTO_OPERACAO_COM_SAIDA =
   "Não é possível cancelar esta NF-e porque a saída de estoque já foi processada. O cancelamento fiscal não estorna automaticamente o estoque.";
 
+/** NF-e que espelha uma nota da própria empresa: sem saída de estoque nem financeiro. */
+export function operacaoEhDocumentoProprio(tipo: string | null | undefined) {
+  return tipo === "devolucao_venda" || tipo === "complementar";
+}
+
+/**
+ * Status da operação depois da NF-e autorizada. Devolução de venda e
+ * complementar terminam em "autorizada" (nada a movimentar); as demais
+ * aguardam a confirmação da saída.
+ */
+export function statusOperacaoAposAutorizacao(tipo: string | null | undefined) {
+  return operacaoEhDocumentoProprio(tipo) ? "autorizada" : "aguardando_saida";
+}
+
 export function bloqueioCancelamentoOperacaoFiscal(params: {
   saidaEstoqueProcessadaAt?: string | null;
   status?: string | null;

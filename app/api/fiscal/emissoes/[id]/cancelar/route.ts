@@ -124,6 +124,36 @@ async function marcarDevolucaoFornecedorCancelada(params: {
     .is("saida_estoque_processada_at", null);
 }
 
+async function bloqueioCancelamentoPorReferencia(params: {
+  admin: ReturnType<typeof createAdminClient>;
+  empresaId: string;
+  emissaoId: string;
+}) {
+  const [devolucoes, operacoes] = await Promise.all([
+    params.admin
+      .from("vendas_devolucoes_mercadoria")
+      .select("id", { count: "exact", head: true })
+      .eq("empresa_id", params.empresaId)
+      .eq("emissao_origem_id", params.emissaoId),
+    params.admin
+      .from("fiscal_operacoes")
+      .select("id", { count: "exact", head: true })
+      .eq("empresa_id", params.empresaId)
+      .eq("emissao_origem_id", params.emissaoId)
+      .not("status", "in", "(cancelada,rejeitada)"),
+  ]);
+  if (devolucoes.error || operacoes.error) {
+    return "Não foi possível conferir devoluções e notas complementares desta nota. Tente novamente.";
+  }
+  if ((devolucoes.count ?? 0) > 0) {
+    return "Esta nota tem devolução de mercadoria registrada e não pode ser cancelada.";
+  }
+  if ((operacoes.count ?? 0) > 0) {
+    return "Esta nota é referenciada por NF-e de devolução ou complementar ativa. Cancele aquela nota antes.";
+  }
+  return null;
+}
+
 async function marcarOperacaoFiscalCancelada(params: {
   admin: ReturnType<typeof createAdminClient>;
   empresaId: string;
@@ -422,6 +452,18 @@ export async function POST(
         "Modelo fiscal não suportado pelo cancelamento.",
         409
       );
+    }
+
+    // Nota com devolução de mercadoria ou NF-e complementar ligada a ela não
+    // pode ser cancelada: a mercadoria já voltou e outra nota a referencia.
+    const bloqueioReferencia =
+      await bloqueioCancelamentoPorReferencia({
+        admin: supabase,
+        empresaId,
+        emissaoId: String(emissao.id),
+      });
+    if (bloqueioReferencia) {
+      return erro(bloqueioReferencia, 409);
     }
 
     if (

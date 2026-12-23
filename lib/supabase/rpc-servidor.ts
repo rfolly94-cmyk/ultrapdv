@@ -30,6 +30,7 @@ export type RpcServidor =
   | "rpc_cancelar_venda_comercial"
   | "rpc_cancelar_itens_carteira"
   | "rpc_registrar_devolucao_venda"
+  | "rpc_registrar_devolucao_mercadoria"
   | "rpc_receber_carteira_cliente"
   | "rpc_receber_carteira_com_caixa"
   | "rpc_estornar_recebimento_carteira"

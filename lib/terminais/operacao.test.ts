@@ -112,6 +112,7 @@ test("toda operação protegida confere a assinatura e a leva ao banco", () => {
     ["app/api/clientes/[id]/carteira/cancelar-itens/route.ts", "cancelar_itens"],
     ["app/api/vendas/[id]/cancelar/route.ts", "cancelar"],
     ["app/caixa/actions.ts", "devolver"],
+    ["app/api/vendas/[id]/devolucao/route.ts", "devolver"],
   ]) {
     const fonte = ler(arquivo);
     assert.match(fonte, new RegExp(`tipo: "${tipo}"`), arquivo);

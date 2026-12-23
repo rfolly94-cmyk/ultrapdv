@@ -1,0 +1,673 @@
+{
+  "executado_em": "2026-12-23T20:33:36.107Z",
+  "aprovadas": 111,
+  "total": 111,
+  "resultados": [
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "venda baixa o estoque (P1 96, P2 98) e lança R$ 90 no caixa",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":90,\"1:abertura\":100},\"vendas\":{\"finalizada\":2},\"estoque\":{\"P1\":96,\"P2\":98},\"creditos\":0,\"mov_estoque\":3,\"fiado_aberto\":0,\"restituicoes\":{},\"saldo_clientes\":0,\"devolucoes_merc\":0,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":0}"
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "devolução parcial (1 de 3) aceita, R$ 10",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "parcial: estoque P1 +1, caixa -10, restituição registrada 10",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":90,\"1:abertura\":100,\"1:estorno_venda\":-10},\"vendas\":{\"finalizada\":2},\"estoque\":{\"P1\":97,\"P2\":98},\"creditos\":0,\"mov_estoque\":4,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":10},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":10}"
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "repetir a mesma chave devolve o resultado gravado sem movimentar",
+      "ok": true,
+      "detalhe": "{\"ok\": true, \"venda_id\": \"5273407a-b0d4-4910-8c7e-93c312b95531\", \"reutilizada\": true, \"valor_total\": 10.00, \"devolucao_id\": \"72ed81e5-aaae-4282-bc6a-56efec5e6966\", \"venda_numero\": 1, \"valor_credito\": 0.00, \"situacao_fiscal\": \"nao_exigida\", \"valor_restituicao\": 10.00, \"restituicao_pendente\": 0, \"restituicao_registrada\": 10.00, \"valor_abatido_carteira\": 0.00}"
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "mesma chave em outra venda é recusada",
+      "ok": true,
+      "detalhe": "Esta chave de idempotência já foi usada em outra venda."
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "devolução do restante (total) aceita, R$ 70",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "nova devolução além do vendido é recusada",
+      "ok": true,
+      "detalhe": "A quantidade a devolver de Produto Um (1) supera o saldo que ainda pode ser devolvido (0.0000)."
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "total: estoque igual ao anterior à venda (exceto venda 2), caixa -80, 2 devoluções",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":90,\"1:abertura\":100,\"1:estorno_venda\":-80},\"vendas\":{\"finalizada\":2},\"estoque\":{\"P1\":99,\"P2\":100},\"creditos\":0,\"mov_estoque\":6,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":80},\"saldo_clientes\":0,\"devolucoes_merc\":2,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":80}"
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "venda com devolução não pode ser cancelada",
+      "ok": true,
+      "detalhe": "Esta venda tem devolução de mercadoria registrada: o estoque já voltou pelos itens devolvidos."
+    },
+    {
+      "cenario": "S1 parcial e total",
+      "descricao": "tentativa de cancelamento não muda nada",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "cenario": "S2 simultâneas mesma venda",
+      "descricao": "duas devoluções totais simultâneas: só uma é aceita",
+      "ok": true,
+      "detalhe": " | A quantidade a devolver de Produto Um (3) supera o saldo que ainda pode ser devolvido (0.0000)."
+    },
+    {
+      "cenario": "S2 simultâneas mesma venda",
+      "descricao": "a segunda esperou a primeira terminar (trava)",
+      "ok": true,
+      "detalhe": "segunda levou 1395 ms"
+    },
+    {
+      "cenario": "S2 simultâneas mesma venda",
+      "descricao": "a recusada informa o saldo esgotado",
+      "ok": true,
+      "detalhe": "A quantidade a devolver de Produto Um (3) supera o saldo que ainda pode ser devolvido (0.0000)."
+    },
+    {
+      "cenario": "S2 simultâneas mesma venda",
+      "descricao": "estoque volta só 3 unidades e o caixa sai só R$ 30",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":30,\"1:abertura\":100,\"1:estorno_venda\":-30},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":100,\"P2\":100},\"creditos\":0,\"mov_estoque\":2,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":30},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":30}"
+    },
+    {
+      "cenario": "S3 rajada de 10 devoluções",
+      "descricao": "10 pedidos de 1 unidade sobre 3 vendidas: exatamente 3 aceitos",
+      "ok": true,
+      "detalhe": "aceitos 3; erros: A quantidade a devolver de Produto Um (1) supera o saldo que ainda pode ser devolvido (0.0000)."
+    },
+    {
+      "cenario": "S3 rajada de 10 devoluções",
+      "descricao": "nenhum impasse (deadlock) entre as sessões",
+      "ok": true,
+      "detalhe": "A quantidade a devolver de Produto Um (1) supera o saldo que ainda pode ser devolvido (0.0000)."
+    },
+    {
+      "cenario": "S3 rajada de 10 devoluções",
+      "descricao": "estoque +3, caixa -30, 3 devoluções",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":30,\"1:abertura\":100,\"1:estorno_venda\":-30},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":100,\"P2\":100},\"creditos\":0,\"mov_estoque\":4,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":30},\"saldo_clientes\":0,\"devolucoes_merc\":3,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":30}"
+    },
+    {
+      "cenario": "S4 mesma chave simultânea",
+      "descricao": "dois envios com a mesma chave: ambos respondem com a mesma devolução",
+      "ok": true,
+      "detalhe": " "
+    },
+    {
+      "cenario": "S4 mesma chave simultânea",
+      "descricao": "só uma devolução e um movimento",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":30,\"1:abertura\":100,\"1:estorno_venda\":-10},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":98,\"P2\":100},\"creditos\":0,\"mov_estoque\":2,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":10},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":10}"
+    },
+    {
+      "cenario": "S5 devolução antes do cancelamento",
+      "descricao": "devolução aceita; cancelamento simultâneo recusado",
+      "ok": true,
+      "detalhe": " | Esta venda tem devolução de mercadoria registrada: o estoque já voltou pelos itens devolvidos."
+    },
+    {
+      "cenario": "S5 devolução antes do cancelamento",
+      "descricao": "o cancelamento esperou a devolução",
+      "ok": true,
+      "detalhe": "1372 ms"
+    },
+    {
+      "cenario": "S5 devolução antes do cancelamento",
+      "descricao": "venda segue finalizada; estoque +1; caixa -10; nada do cancelamento",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":30,\"1:abertura\":100,\"1:estorno_venda\":-10},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":98,\"P2\":100},\"creditos\":0,\"mov_estoque\":2,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":10},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":10}"
+    },
+    {
+      "cenario": "S6 cancelamento antes da devolução",
+      "descricao": "cancelamento aceito; devolução simultânea recusada",
+      "ok": true,
+      "detalhe": " | Somente venda finalizada pode receber devolução."
+    },
+    {
+      "cenario": "S6 cancelamento antes da devolução",
+      "descricao": "estoque volta 3 (pelo cancelamento) e nenhuma devolução de mercadoria",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":30,\"1:abertura\":100,\"1:estorno_venda\":-30},\"vendas\":{\"cancelada\":1},\"estoque\":{\"P1\":100,\"P2\":100},\"creditos\":0,\"mov_estoque\":2,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":30},\"saldo_clientes\":0,\"devolucoes_merc\":0,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":0}"
+    },
+    {
+      "cenario": "S7 devolução antes da edição",
+      "descricao": "devolução aceita; edição simultânea recusada",
+      "ok": true,
+      "detalhe": " | Esta venda tem devolução de mercadoria registrada: o estoque já voltou pelos itens devolvidos."
+    },
+    {
+      "cenario": "S7 devolução antes da edição",
+      "descricao": "estoque +1 e caixa -10, sem efeito da edição",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":30,\"1:abertura\":100,\"1:estorno_venda\":-10},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":98,\"P2\":100},\"creditos\":0,\"mov_estoque\":2,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":10},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":10}"
+    },
+    {
+      "cenario": "S8 edição antes da devolução",
+      "descricao": "edição aceita; devolução pelo item antigo recusada",
+      "ok": true,
+      "detalhe": " | Item não pertence a esta venda."
+    },
+    {
+      "cenario": "S8 edição antes da devolução",
+      "descricao": "estoque reflete só a edição (100 - 2) e não há devolução",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":30,\"1:abertura\":100,\"1:ajuste_venda\":-10},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":98,\"P2\":100},\"creditos\":0,\"mov_estoque\":3,\"fiado_aberto\":0,\"restituicoes\":{},\"saldo_clientes\":0,\"devolucoes_merc\":0,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":0}"
+    },
+    {
+      "cenario": "S8 edição antes da devolução",
+      "descricao": "depois da edição, devolver 3 de 2 é recusado",
+      "ok": true,
+      "detalhe": "A quantidade a devolver de Produto Um (3) supera o saldo que ainda pode ser devolvido (2.0000)."
+    },
+    {
+      "cenario": "S8 edição antes da devolução",
+      "descricao": "depois da edição, devolver as 2 restantes é aceito",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "cenario": "S8 edição antes da devolução",
+      "descricao": "estoque volta a 100",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:venda\":30,\"1:abertura\":100,\"1:ajuste_venda\":-10,\"1:estorno_venda\":-20},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":100,\"P2\":100},\"creditos\":0,\"mov_estoque\":4,\"fiado_aberto\":0,\"restituicoes\":{\"registrada\":20},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":20}"
+    },
+    {
+      "cenario": "S9 recebimento de fiado antes da devolução",
+      "descricao": "venda fiado cria R$ 30 em aberto",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:abertura\":100},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":97,\"P2\":100},\"creditos\":0,\"mov_estoque\":1,\"fiado_aberto\":30,\"restituicoes\":{},\"saldo_clientes\":30,\"devolucoes_merc\":0,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":0}"
+    },
+    {
+      "cenario": "S9 recebimento de fiado antes da devolução",
+      "descricao": "recebimento aceito; devolução em dinheiro de fiado recebido é recusada (não houve pagamento direto na venda)",
+      "ok": true,
+      "detalhe": " | O valor a restituir (R$ 30.00) supera o que foi pago diretamente nesta venda e ainda não foi restituído (R$ 0.00). Escolha crédito ao cliente."
+    },
+    {
+      "cenario": "S9 recebimento de fiado antes da devolução",
+      "descricao": "devolução como crédito: crédito R$ 30, fiado zerado, caixa +30 pelo recebimento",
+      "ok": true,
+      "detalhe": " {\"caixa\":{\"1:abertura\":100,\"1:recebimento_carteira\":30},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":100,\"P2\":100},\"creditos\":30,\"mov_estoque\":2,\"fiado_aberto\":0,\"restituicoes\":{},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":30}"
+    },
+    {
+      "cenario": "S10 devolução antes do recebimento de fiado",
+      "descricao": "devolução de 1 abate R$ 10 do fiado, sem crédito",
+      "ok": true,
+      "detalhe": "{\"ok\": true, \"venda_id\": \"aeb45098-5703-4051-b9aa-7531264ab706\", \"reutilizada\": false, \"valor_total\": 10.00, \"devolucao_id\": \"bce951a2-1a02-42f5-8a7b-4a678e947a6d\", \"venda_numero\": 1, \"valor_credito\": 0.00, \"situacao_fiscal\": \"nao_exigida\", \"valor_restituicao\": 0.00, \"restituicao_pendente\": 0, \"restituicao_registrada\": 0, \"valor_abatido_carteira\": 10.00}"
+    },
+    {
+      "cenario": "S10 devolução antes do recebimento de fiado",
+      "descricao": "recebimento simultâneo do total: recusado ou limitado ao saldo de R$ 20, nunca R$ 30",
+      "ok": true,
+      "detalhe": " {\"caixa\":{\"1:abertura\":100,\"1:recebimento_carteira\":20},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":98,\"P2\":100},\"creditos\":0,\"mov_estoque\":2,\"fiado_aberto\":0,\"restituicoes\":{},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":10}"
+    },
+    {
+      "cenario": "S10 devolução antes do recebimento de fiado",
+      "descricao": "fiado em aberto + recebido + abatido = R$ 30",
+      "ok": true,
+      "detalhe": "{\"caixa\":{\"1:abertura\":100,\"1:recebimento_carteira\":20},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":98,\"P2\":100},\"creditos\":0,\"mov_estoque\":2,\"fiado_aberto\":0,\"restituicoes\":{},\"saldo_clientes\":0,\"devolucoes_merc\":1,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":10}"
+    },
+    {
+      "cenario": "S10 devolução antes do recebimento de fiado",
+      "descricao": "devolver o resto depois do recebimento vira crédito do que foi pago",
+      "ok": true,
+      "detalhe": " {\"caixa\":{\"1:abertura\":100,\"1:recebimento_carteira\":20},\"vendas\":{\"finalizada\":1},\"estoque\":{\"P1\":100,\"P2\":100},\"creditos\":20,\"mov_estoque\":3,\"fiado_aberto\":0,\"restituicoes\":{},\"saldo_clientes\":0,\"devolucoes_merc\":2,\"fiscal_operacoes\":0,\"devolucoes_merc_valor\":30}"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "cada terminal tem o próprio caixa com a própria venda",
+      "ok": true,
+      "detalhe": "{\"1:venda\":30,\"2:venda\":50,\"1:abertura\":100,\"2:abertura\":50}"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "devoluções simultâneas em caixas diferentes: ambas aceitas",
+      "ok": true,
+      "detalhe": " | "
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "o dinheiro sai de cada caixa certo (caixa 1 -10, caixa 2 -25)",
+      "ok": true,
+      "detalhe": "{\"1:venda\":30,\"2:venda\":50,\"1:abertura\":100,\"2:abertura\":50,\"1:estorno_venda\":-10,\"2:estorno_venda\":-25}"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "rastreio: devolução guarda operador (3), terminal 2 e o caixa do terminal 2",
+      "ok": true,
+      "detalhe": "{\"valor\":10,\"venda\":\"78c0810d-c5c6-49e7-849d-69d1c46e78fd\",\"terminal\":\"0898044f-732d-4c26-8a2c-bfca416ee0de\",\"mov_caixa\":\"cb8fb41e-bc30-4564-b0e1-2b46445ee6ea\",\"mov_saida\":10,\"mov_venda\":\"78c0810d-c5c6-49e7-849d-69d1c46e78fd\",\"criado_por\":\"a0000000-0000-4000-8000-000000000003\",\"estoque_qtd\":1,\"mov_usuario\":\"a0000000-0000-4000-8000-000000000003\",\"venda_numero\":1,\"caixa_operador\":\"a0000000-0000-4000-8000-000000000003\",\"caixa_terminal\":\"0898044f-732d-4c26-8a2c-bfca416ee0de\",\"estoque_usuario\":\"a0000000-0000-4000-8000-000000000003\",\"mov_venda_numero\":1,\"mov_original_caixa\":\"1e6e0403-76ff-4fd9-a80e-d9a7e290e223\",\"restituicao_criada_por\":\"a0000000-0000-4000-8000-000000000003\",\"restituicao_registrada_por\":\"a0000000-0000-4000-8000-000000000003\"}"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "rastreio: lançamento no caixa 2 com operador, valor e a venda original (id e número)",
+      "ok": true,
+      "detalhe": "{\"valor\":10,\"venda\":\"78c0810d-c5c6-49e7-849d-69d1c46e78fd\",\"terminal\":\"0898044f-732d-4c26-8a2c-bfca416ee0de\",\"mov_caixa\":\"cb8fb41e-bc30-4564-b0e1-2b46445ee6ea\",\"mov_saida\":10,\"mov_venda\":\"78c0810d-c5c6-49e7-849d-69d1c46e78fd\",\"criado_por\":\"a0000000-0000-4000-8000-000000000003\",\"estoque_qtd\":1,\"mov_usuario\":\"a0000000-0000-4000-8000-000000000003\",\"venda_numero\":1,\"caixa_operador\":\"a0000000-0000-4000-8000-000000000003\",\"caixa_terminal\":\"0898044f-732d-4c26-8a2c-bfca416ee0de\",\"estoque_usuario\":\"a0000000-0000-4000-8000-000000000003\",\"mov_venda_numero\":1,\"mov_original_caixa\":\"1e6e0403-76ff-4fd9-a80e-d9a7e290e223\",\"restituicao_criada_por\":\"a0000000-0000-4000-8000-000000000003\",\"restituicao_registrada_por\":\"a0000000-0000-4000-8000-000000000003\"}"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "rastreio: o lançamento aponta o recebimento original, que ficou no caixa 1",
+      "ok": true,
+      "detalhe": "{\"valor\":10,\"venda\":\"78c0810d-c5c6-49e7-849d-69d1c46e78fd\",\"terminal\":\"0898044f-732d-4c26-8a2c-bfca416ee0de\",\"mov_caixa\":\"cb8fb41e-bc30-4564-b0e1-2b46445ee6ea\",\"mov_saida\":10,\"mov_venda\":\"78c0810d-c5c6-49e7-849d-69d1c46e78fd\",\"criado_por\":\"a0000000-0000-4000-8000-000000000003\",\"estoque_qtd\":1,\"mov_usuario\":\"a0000000-0000-4000-8000-000000000003\",\"venda_numero\":1,\"caixa_operador\":\"a0000000-0000-4000-8000-000000000003\",\"caixa_terminal\":\"0898044f-732d-4c26-8a2c-bfca416ee0de\",\"estoque_usuario\":\"a0000000-0000-4000-8000-000000000003\",\"mov_venda_numero\":1,\"mov_original_caixa\":\"1e6e0403-76ff-4fd9-a80e-d9a7e290e223\",\"restituicao_criada_por\":\"a0000000-0000-4000-8000-000000000003\",\"restituicao_registrada_por\":\"a0000000-0000-4000-8000-000000000003\"}"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "rastreio: restituição e estoque registrados em nome do operador 3",
+      "ok": true,
+      "detalhe": "{\"valor\":10,\"venda\":\"78c0810d-c5c6-49e7-849d-69d1c46e78fd\",\"terminal\":\"0898044f-732d-4c26-8a2c-bfca416ee0de\",\"mov_caixa\":\"cb8fb41e-bc30-4564-b0e1-2b46445ee6ea\",\"mov_saida\":10,\"mov_venda\":\"78c0810d-c5c6-49e7-849d-69d1c46e78fd\",\"criado_por\":\"a0000000-0000-4000-8000-000000000003\",\"estoque_qtd\":1,\"mov_usuario\":\"a0000000-0000-4000-8000-000000000003\",\"venda_numero\":1,\"caixa_operador\":\"a0000000-0000-4000-8000-000000000003\",\"caixa_terminal\":\"0898044f-732d-4c26-8a2c-bfca416ee0de\",\"estoque_usuario\":\"a0000000-0000-4000-8000-000000000003\",\"mov_venda_numero\":1,\"mov_original_caixa\":\"1e6e0403-76ff-4fd9-a80e-d9a7e290e223\",\"restituicao_criada_por\":\"a0000000-0000-4000-8000-000000000003\",\"restituicao_registrada_por\":\"a0000000-0000-4000-8000-000000000003\"}"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "rastreio: a venda original continua no caixa 1 em nome do operador 2",
+      "ok": true,
+      "detalhe": "1"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "operador do terminal 2 devolvendo venda do terminal 1: dinheiro sai do caixa dele (2), o caixa 1 não muda",
+      "ok": true,
+      "detalhe": " {\"1:venda\":30,\"2:venda\":50,\"1:abertura\":100,\"2:abertura\":50,\"1:estorno_venda\":-10,\"2:estorno_venda\":-35}"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "terminal sem caixa aberto: entrega de dinheiro recusada e nada gravado",
+      "ok": true,
+      "detalhe": "Não há caixa aberto. Registre a devolução sem marcar a entrega do dinheiro e conclua depois, no Caixa."
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "sem a prova do terminal a devolução é recusada",
+      "ok": true,
+      "detalhe": "Este computador não foi confirmado e nada foi registrado. Confira se ele está pareado e se o UltraPDV Connector está aberto."
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "usuário usando a credencial de terminal de outro operador é recusado",
+      "ok": true,
+      "detalhe": "Este computador não foi confirmado e nada foi registrado. Confira se ele está pareado e se o UltraPDV Connector está aberto."
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "rastreio: devolução sem entrega de dinheiro ainda guarda terminal e operador (sem caixa)",
+      "ok": true,
+      "detalhe": "61438a67-dd9d-4d2f-ba6a-44c6573988c1|-|a0000000-0000-4000-8000-000000000002"
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "a mesma assinatura de operação não serve duas vezes",
+      "ok": true,
+      "detalhe": " | Este computador não foi confirmado e nada foi registrado. Confira se ele está pareado e se o UltraPDV Connector está aberto."
+    },
+    {
+      "cenario": "S11 caixas independentes",
+      "descricao": "ao final: estoque P1 = 97 + 3 devolvidas (100) e P2 = 99",
+      "ok": true,
+      "detalhe": "{\"P1\":100,\"P2\":99}"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "usuário da empresa B pedindo pela empresa A: recusado",
+      "ok": true,
+      "detalhe": "Empresa da sessão não confere."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "empresa B pedindo venda da empresa A: venda não encontrada",
+      "ok": true,
+      "detalhe": "Venda não encontrada."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "item de outra venda: recusado",
+      "ok": true,
+      "detalhe": "Item não pertence a esta venda."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "quantidade zero ou negativa: recusada",
+      "ok": true,
+      "detalhe": "Quantidade a devolver inválida para Produto Um. | Quantidade a devolver inválida para Produto Um."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "mesmo item repetido no pedido: recusado",
+      "ok": true,
+      "detalhe": "Um mesmo item foi informado mais de uma vez."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "sem chave de idempotência: recusado",
+      "ok": true,
+      "detalhe": "Chave de idempotência obrigatória."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "motivo curto: recusado",
+      "ok": true,
+      "detalhe": "Informe o motivo da devolução com pelo menos 5 caracteres."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "vínculo inativo com a empresa: recusado",
+      "ok": true,
+      "detalhe": "Empresa ativa não encontrada."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "usuário inativo: recusado",
+      "ok": true,
+      "detalhe": "Usuário não autenticado."
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "nenhuma tentativa recusada alterou as empresas A e B",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "papel anon não executa a função de devolução (só o servidor)",
+      "ok": true,
+      "detalhe": "permission denied for schema teste"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "papel anon não executa vendas_devolucao_mercadoria_resumo_interno",
+      "ok": true,
+      "detalhe": "permission denied for function vendas_devolucao_mercadoria_resumo_interno"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "papel anon não executa vendas_devolucao_pagamentos_disponiveis_interno",
+      "ok": true,
+      "detalhe": "permission denied for function vendas_devolucao_pagamentos_disponiveis_interno"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "papel anon não executa vendas_possui_devolucao_mercadoria_interno",
+      "ok": true,
+      "detalhe": "permission denied for function vendas_possui_devolucao_mercadoria_interno"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "papel authenticated não executa a função de devolução (só o servidor)",
+      "ok": true,
+      "detalhe": "permission denied for schema teste"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "papel authenticated não executa vendas_devolucao_mercadoria_resumo_interno",
+      "ok": true,
+      "detalhe": "permission denied for function vendas_devolucao_mercadoria_resumo_interno"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "papel authenticated não executa vendas_devolucao_pagamentos_disponiveis_interno",
+      "ok": true,
+      "detalhe": "permission denied for function vendas_devolucao_pagamentos_disponiveis_interno"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "papel authenticated não executa vendas_possui_devolucao_mercadoria_interno",
+      "ok": true,
+      "detalhe": "permission denied for function vendas_possui_devolucao_mercadoria_interno"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "RLS: usuário da empresa A vê a devolução da A",
+      "ok": true,
+      "detalhe": "a0000000-0000-4000-8000-000000000001\r\n{\"sub\":\"a0000000-0000-4000-8000-000000000001\",\"role\":\"authenticated\"}\r\n1/1"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "RLS: usuário da empresa B não vê nada da A",
+      "ok": true,
+      "detalhe": "b0000000-0000-4000-8000-000000000001\r\n{\"sub\":\"b0000000-0000-4000-8000-000000000001\",\"role\":\"authenticated\"}\r\n0/0"
+    },
+    {
+      "cenario": "S12 isolamento e permissões",
+      "descricao": "navegador não grava devolução direto na tabela",
+      "ok": true,
+      "detalhe": "column \"destino\" of relation \"vendas_devolucoes_mercadoria\" does not exist"
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "falha no 2º item (estoque ausente): erro e nenhum resto gravado",
+      "ok": true,
+      "detalhe": "Estoque atual não encontrado para o produto Produto Dois."
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "falha simulada ao gravar vendas_devolucoes: rollback integral",
+      "ok": true,
+      "detalhe": "falha simulada em vendas_devolucoes"
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "falha simulada ao gravar caixa_movimentacoes: rollback integral",
+      "ok": true,
+      "detalhe": "falha simulada em caixa_movimentacoes"
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "falha simulada ao gravar estoque_movimentacoes: rollback integral",
+      "ok": true,
+      "detalhe": "falha simulada em estoque_movimentacoes"
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "venda sem fiado não toca a carteira (trava em carteira_cliente_movimentacoes não dispara)",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "conexão derrubada no meio da transação: nada gravado",
+      "ok": true,
+      "detalhe": "psql:<stdin>:1: FATAL:  terminating connection due to administrator command\r\npsql:<stdin>:1: o servidor fechou a conex�o de forma n�o esperada\r\n\tIsso provavelmente significa que o servidor\tfoi encerra"
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "a mesma chave volta a funcionar depois da queda (não ficou presa)",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "divisão da restituição com soma errada ou pagamento alheio: recusada sem gravar",
+      "ok": true,
+      "detalhe": "A soma da restituição por forma de pagamento precisa ser R$ 10.00. | A restituição informada para um pagamento supera o que ele ainda permite devolver ou o pagamento não é desta venda."
+    },
+    {
+      "cenario": "S13 falhas e rollback",
+      "descricao": "crédito sem cliente identificado: recusado sem gravar",
+      "ok": true,
+      "detalhe": "Crédito exige cliente identificado na venda. Escolha a devolução do valor."
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "NFC-e em \"reservada\": devolução bloqueada",
+      "ok": true,
+      "detalhe": "O documento fiscal desta venda ainda está em processamento. Conclua a emissão ou a reconciliação antes da devolução."
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "NFC-e em \"enviando\": devolução bloqueada",
+      "ok": true,
+      "detalhe": "O documento fiscal desta venda ainda está em processamento. Conclua a emissão ou a reconciliação antes da devolução."
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "NFC-e em \"aguardando_reconciliacao\": devolução bloqueada",
+      "ok": true,
+      "detalhe": "O documento fiscal desta venda ainda está em processamento. Conclua a emissão ou a reconciliação antes da devolução."
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "NFC-e em \"aguardando_transmissao_contingencia\": devolução bloqueada",
+      "ok": true,
+      "detalhe": "O documento fiscal desta venda ainda está em processamento. Conclua a emissão ou a reconciliação antes da devolução."
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "NFC-e em \"transmitindo_contingencia\": devolução bloqueada",
+      "ok": true,
+      "detalhe": "O documento fiscal desta venda ainda está em processamento. Conclua a emissão ou a reconciliação antes da devolução."
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "nota autorizada sem chave de acesso: devolução bloqueada",
+      "ok": true,
+      "detalhe": "O documento autorizado desta venda está sem chave de acesso. Reconcilie a emissão antes da devolução."
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "nota autorizada com chave: devolução aceita e fica pendente de NF-e de devolução",
+      "ok": true,
+      "detalhe": "{\"ok\": true, \"venda_id\": \"dd9ad12d-3f0c-498e-96a8-b8a614670dd8\", \"reutilizada\": false, \"valor_total\": 10.00, \"devolucao_id\": \"a7b572d5-612d-4b88-98c0-0f843acf862d\", \"venda_numero\": 7, \"valor_credito\": 0.00, \"situacao_fiscal\": \"pendente\", \"valor_restituicao\": 10.00, \"restituicao_pendente\": 0, \"restituicao_registrada\": 10.00, \"valor_abatido_carteira\": 0.00}"
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "a devolução guarda a referência à nota original (id e chave)",
+      "ok": true,
+      "detalhe": "96ff9747-035d-4283-8e82-86fd2afafeca|35261211111111000191650010000000011123456780"
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "nota rejeitada não bloqueia e não é referência",
+      "ok": true,
+      "detalhe": "{\"ok\": true, \"venda_id\": \"32972554-b71f-42d5-aa63-6eccf3f7a823\", \"reutilizada\": false, \"valor_total\": 10.00, \"devolucao_id\": \"59d4464e-9585-459d-afcf-cbca6a077f6d\", \"venda_numero\": 8, \"valor_credito\": 0.00, \"situacao_fiscal\": \"nao_exigida\", \"valor_restituicao\": 10.00, \"restituicao_pendente\": 0, \"restituicao_registrada\": 10.00, \"valor_abatido_carteira\": 0.00}"
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "NF-e de devolução: a segunda para a mesma devolução é recusada",
+      "ok": true,
+      "detalhe": " | duplicate key value violates unique constraint \"ux_fiscal_operacoes_devolucao_mercadoria_ativa\""
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "a devolução passa a 'em_emissao' quando a NF-e é criada",
+      "ok": true,
+      "detalhe": "em_emissao"
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "cancelada a NF-e, a devolução volta a 'pendente' e outra pode ser criada",
+      "ok": true,
+      "detalhe": "pendente "
+    },
+    {
+      "cenario": "S14 documento fiscal da venda",
+      "descricao": "NF-e de devolução não pode marcar saída de estoque",
+      "ok": true,
+      "detalhe": "new row for relation \"fiscal_operacoes\" violates check constraint \"fiscal_operacoes_documento_origem_check\""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "duas complementares simultâneas da mesma nota: só uma gravada",
+      "ok": true,
+      "detalhe": " | duplicate key value violates unique constraint \"ux_fiscal_operacoes_complementar_em_aberto\""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "com a complementar em \"pronta_para_verificacao\", outra é recusada",
+      "ok": true,
+      "detalhe": "duplicate key value violates unique constraint \"ux_fiscal_operacoes_complementar_em_aberto\""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "com a complementar em \"pronta_para_emissao\", outra é recusada",
+      "ok": true,
+      "detalhe": "duplicate key value violates unique constraint \"ux_fiscal_operacoes_complementar_em_aberto\""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "com a complementar em \"enviando\", outra é recusada",
+      "ok": true,
+      "detalhe": "duplicate key value violates unique constraint \"ux_fiscal_operacoes_complementar_em_aberto\""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "com a complementar em \"aguardando_reconciliacao\", outra é recusada",
+      "ok": true,
+      "detalhe": "duplicate key value violates unique constraint \"ux_fiscal_operacoes_complementar_em_aberto\""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "depois de autorizada, uma nova complementar da mesma nota é aceita",
+      "ok": true,
+      "detalhe": ""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "complementar da empresa A sobre nota da empresa B: recusada",
+      "ok": true,
+      "detalhe": "O documento fiscal de origem não é uma nota autorizada desta empresa."
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "complementar com chave da nota original divergente/inválida: recusada",
+      "ok": true,
+      "detalhe": "O documento fiscal de origem não é uma nota autorizada desta empresa."
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "complementar sem nota de origem: recusada",
+      "ok": true,
+      "detalhe": "new row for relation \"fiscal_operacoes\" violates check constraint \"fiscal_operacoes_documento_origem_check\""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "complementar não pode marcar recebimento nem saída de estoque",
+      "ok": true,
+      "detalhe": "new row for relation \"fiscal_operacoes\" violates check constraint \"fiscal_operacoes_documento_origem_check\" | new row for relation \"fiscal_operacoes\" violates check constraint \"fiscal_operacoes_documento_origem_check\""
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "complementares não movimentaram estoque, caixa nem carteira",
+      "ok": true,
+      "detalhe": "{\"caixa\":{},\"vendas\":null,\"estoque\":{\"P1\":100,\"P2\":100},\"creditos\":0,\"mov_estoque\":0,\"fiado_aberto\":0,\"restituicoes\":{},\"saldo_clientes\":0,\"devolucoes_merc\":0,\"fiscal_operacoes\":2,\"devolucoes_merc_valor\":0}"
+    },
+    {
+      "cenario": "S15 NF-e complementar duplicada",
+      "descricao": "complementares de empresas diferentes não se bloqueiam",
+      "ok": true,
+      "detalhe": " | "
+    },
+    {
+      "cenario": "S16 reversão das migrations",
+      "descricao": "com devolução registrada, a reversão para e nada muda",
+      "ok": true,
+      "detalhe": "A devolução de mercadoria ou a NF-e complementar já foi usada. Mantenha as migrations e corrija para frente."
+    },
+    {
+      "cenario": "S16 reversão das migrations",
+      "descricao": "com transação longa na tabela de estoque, a migration desiste em ~5 s e nada muda",
+      "ok": true,
+      "detalhe": "canceling statement due to lock timeout (5160 ms)"
+    },
+    {
+      "cenario": "S16 reversão das migrations",
+      "descricao": "sem uso, a reversão roda e a estrutura volta idêntica à publicada",
+      "ok": true,
+      "detalhe": " diferenças: "
+    }
+  ]
+}

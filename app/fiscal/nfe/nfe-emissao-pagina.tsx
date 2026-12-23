@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { NfeEmissaoForm } from "@/components/fiscal/nfe55/nfe-emissao-form";
+import { GerarNfeComplementar } from "@/components/fiscal/nfe55/gerar-nfe-complementar";
 import { PageHeader } from "@/components/ui/page-header";
 import { carregarFormularioNfeEmissao } from "@/lib/fiscal/nfe55/carregar-formulario-nfe";
 import { planoPermiteRecursoEmpresa } from "@/lib/plataforma/entitlements/exigir-recurso";
@@ -46,6 +47,12 @@ export async function NfeEmissaoPagina({
   });
 
   const titulo = operacaoId ? "Editar NF-e" : "Nova NF-e";
+  // NF-e normal autorizada pode receber complemento de valor (outra NF-e, finNFe 2).
+  const podeComplementar =
+    formulario.emissao?.status === "autorizada" &&
+    formulario.emissao.modelo === "55" &&
+    formulario.operacao.tipo !== "complementar" &&
+    formulario.operacao.tipo !== "devolucao_venda";
 
   return (
     <div className="updv-page">
@@ -57,6 +64,11 @@ export async function NfeEmissaoPagina({
           { label: titulo },
         ]}
       />
+      {podeComplementar && formulario.emissao && (
+        <div className="px-4 pt-3">
+          <GerarNfeComplementar emissaoId={formulario.emissao.id} />
+        </div>
+      )}
       <NfeEmissaoForm
         {...formulario}
         caixaAberto={formulario.caixaAberto === true}

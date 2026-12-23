@@ -40,7 +40,11 @@ import { prepararNfeOperacao } from "@/lib/fiscal/nfe55/preparar-nfe-operacao";
 import { montarPayloadNfeOperacaoPreparada } from "@/lib/fiscal/nfe55/payload-nfe-operacao";
 import { argsNumeroManualReservaNfe } from "@/lib/fiscal/nfe55/cabecalho-fiscal";
 import { assertIdentidadeFiscalNfe } from "@/lib/fiscal/operacoes/resolver-natureza";
-import { operacaoPodeEmitir } from "@/lib/fiscal/operacoes/status-operacao";
+import {
+  operacaoEhDocumentoProprio,
+  operacaoPodeEmitir,
+  statusOperacaoAposAutorizacao,
+} from "@/lib/fiscal/operacoes/status-operacao";
 import { montarDecisaoFiscal } from "@/lib/fiscal/motor-tributario/decisao-fiscal";
 import { registrarDecisaoFiscal } from "@/lib/fiscal/motor-tributario/persistir-decisao";
 
@@ -138,7 +142,8 @@ export async function POST(request: NextRequest) {
         vinculo_transferencia_id, destino_gerenciado_no_ultra,
         tp_nf, fin_nfe, natureza_descricao, saida_estoque_processada_at,
         snapshot_fiscal, dados_transporte, informacao_complementar_usuario,
-        informacao_adicional_fisco, emissao_fiscal_id, venda_id
+        informacao_adicional_fisco, emissao_fiscal_id, venda_id,
+        emissao_origem_id, chave_documento_origem
       `
       )
       .eq("id", operacaoId)
@@ -150,10 +155,12 @@ export async function POST(request: NextRequest) {
     }
     if (
       operacao.tipo_operacao_interno !== "bonificacao" &&
-      operacao.tipo_operacao_interno !== "transferencia"
+      operacao.tipo_operacao_interno !== "transferencia" &&
+      !operacaoEhDocumentoProprio(operacao.tipo_operacao_interno)
     ) {
       return erro("Tipo de operação não implementado nesta emissão.");
     }
+    const statusAutorizada = statusOperacaoAposAutorizacao(operacao.tipo_operacao_interno);
     if (operacao.saida_estoque_processada_at) {
       return erro("A saída desta operação já foi processada.");
     }
@@ -182,7 +189,7 @@ export async function POST(request: NextRequest) {
     if (bloqueioRascunho.tipo === "autorizada") {
       await admin
         .from("fiscal_operacoes")
-        .update({ status: "aguardando_saida" })
+        .update({ status: statusAutorizada })
         .eq("id", operacaoId)
         .eq("empresa_id", empresaId);
       return json({
@@ -283,6 +290,13 @@ export async function POST(request: NextRequest) {
         natureza_id: identidadeFiscal.naturezaId,
         tp_nf: identidadeFiscal.tpNf,
         fin_nfe: identidadeFiscal.finNfe,
+        // Devolução de venda e complementar: a nota referenciada fica na emissão.
+        ...(operacaoEhDocumentoProprio(operacao.tipo_operacao_interno)
+          ? {
+              documento_origem_emissao_id: operacao.emissao_origem_id,
+              chave_documento_origem: operacao.chave_documento_origem,
+            }
+          : {}),
       })
       .eq("id", emissaoId)
       .eq("empresa_id", empresaId);
@@ -315,7 +329,7 @@ export async function POST(request: NextRequest) {
     if (emissaoAtual.status === "autorizada") {
       await admin
         .from("fiscal_operacoes")
-        .update({ status: "aguardando_saida" })
+        .update({ status: statusAutorizada })
         .eq("id", operacaoId)
         .eq("empresa_id", empresaId);
       return json({
@@ -503,7 +517,7 @@ export async function POST(request: NextRequest) {
       });
       await admin
         .from("fiscal_operacoes")
-        .update({ status: "aguardando_saida" })
+        .update({ status: statusAutorizada })
         .eq("id", operacaoId)
         .eq("empresa_id", empresaId);
       return json({
@@ -512,7 +526,9 @@ export async function POST(request: NextRequest) {
         emissao_id: emissaoId,
         chave,
         protocolo,
-        mensagem: "NF-e autorizada. O estoque ainda não foi movimentado.",
+        mensagem: operacaoEhDocumentoProprio(operacao.tipo_operacao_interno)
+          ? "NF-e autorizada. Esta nota não movimenta estoque nem financeiro."
+          : "NF-e autorizada. O estoque ainda não foi movimentado.",
       });
     }
 

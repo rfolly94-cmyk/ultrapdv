@@ -72,13 +72,15 @@ test("nenhuma função restrita é chamada com o cliente do usuário", () => {
   }
 });
 
+const DEVOLUCAO_MERCADORIA = fonte("supabase/migrations/20261230100000_devolucao_venda_mercadoria.sql");
+
 test("toda função restrita usada pelo código tem porta srv_ no banco", () => {
   const helper = fonte("lib/supabase/rpc-servidor.ts");
   const nomes = [...helper.matchAll(/\| "(rpc_[a-z_]+)"/g)].map((item) => item[1]);
   assert.ok(nomes.length > 0);
   for (const nome of nomes) {
     assert.match(
-      M1 + TERMINAIS + POR_TERMINAL + PROVA + ASSINADA + ENCERRAMENTO + USUARIOS + TEF_NUVEM,
+      M1 + TERMINAIS + POR_TERMINAL + PROVA + ASSINADA + ENCERRAMENTO + USUARIOS + TEF_NUVEM + DEVOLUCAO_MERCADORIA,
       new RegExp(`FUNCTION public\\.${nome.replace("rpc_", "srv_")}\\(\\s*p_usuario_id uuid`),
       nome
     );

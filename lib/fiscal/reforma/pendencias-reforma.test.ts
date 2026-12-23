@@ -252,12 +252,13 @@ test("devolução e complementar: sem a data da nota original não monta; com el
   assert.match(semChave.pendencias.join(" "), /Chave de acesso da nota original ausente/);
 });
 
-test("NF-e de operação só sai como NF-e normal; vigências da tela usam o fuso da empresa", () => {
+test("NF-e de operação: finalidade pelo tipo, devolução e complementar só com a nota original; vigências pelo fuso da empresa", () => {
   const raiz = new URL("../../../", import.meta.url);
   const ler = (p: string) => readFileSync(new URL(p, raiz), "utf8");
   const op = ler("lib/fiscal/nfe55/preparar-nfe-operacao.ts");
-  assert.match(op, /identidadeSugeridaParaTipo\(tipo\)\?\.finNfe/);
+  assert.match(op, /const identidadeEsperada = identidadeSugeridaParaTipo\(tipo\);\s*const finalidadeEsperada = identidadeEsperada\?\.finNfe \?\? "1"/);
   assert.match(op, /Devolução e NF-e complementar exigem a nota original referenciada/);
+  assert.match(op, /Esta NF-e precisa da nota original autorizada/);
   assert.match(ler("app/api/fiscal/geranet/nfe-emitir-devolucao-fornecedor/route.ts"), /chaveReferencia: String\(devolucao\.chave_documento_origem/);
   for (const arquivo of ["app/produtos/grupos-fiscais/page.tsx", "app/produtos/actions.ts"]) {
     assert.doesNotMatch(ler(arquivo), /pisCofinsOmissivelNaData\(new Date\(\)\)/, arquivo);

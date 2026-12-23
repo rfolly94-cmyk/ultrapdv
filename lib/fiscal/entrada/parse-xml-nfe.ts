@@ -86,6 +86,44 @@ function chaveDeInfNfe(xml: string) {
   return chave.length === 44 ? chave : "";
 }
 
+function mapearItemDet(det: { attrs: string; corpo: string }, indice: number): ItemNfeEntradaXml {
+  const prod = tag(det.corpo, "prod") || det.corpo;
+  const imposto = tag(det.corpo, "imposto");
+  const nItem = Number(attr(det.attrs, "nItem")) || indice + 1;
+  const quantidade = numero(tag(prod, "qCom") || tag(prod, "qTrib"));
+
+  return {
+    numeroItem: nItem,
+    codigoFornecedor: texto(tag(prod, "cProd")),
+    descricao: texto(tag(prod, "xProd")) || "Item sem descrição",
+    ean: somenteDigitos(tag(prod, "cEAN") || tag(prod, "cEANTrib")),
+    ncm: somenteDigitos(tag(prod, "NCM")),
+    cest: somenteDigitos(tag(prod, "CEST")),
+    cfop: somenteDigitos(tag(prod, "CFOP")),
+    unidade: texto(tag(prod, "uCom")).toUpperCase() || "UN",
+    quantidade,
+    valorUnitario: numero(tag(prod, "vUnCom")),
+    valorTotal: numero(tag(prod, "vProd")),
+    desconto: numero(tag(prod, "vDesc")),
+    frete: numero(tag(prod, "vFrete")),
+    dadosFiscais: {
+      cProd: texto(tag(prod, "cProd")),
+      xProd: texto(tag(prod, "xProd")),
+      NCM: texto(tag(prod, "NCM")),
+      CEST: texto(tag(prod, "CEST")),
+      CFOP: texto(tag(prod, "CFOP")),
+      ...(tag(prod, "cAtivSN") ? { cAtivSN: texto(tag(prod, "cAtivSN")) } : {}),
+      uCom: texto(tag(prod, "uCom")),
+      qCom: texto(tag(prod, "qCom")),
+      vUnCom: texto(tag(prod, "vUnCom")),
+      vProd: texto(tag(prod, "vProd")),
+      vDesc: texto(tag(prod, "vDesc")),
+      vFrete: texto(tag(prod, "vFrete")),
+      imposto: imposto ? { xml: imposto.slice(0, 20000) } : null,
+    },
+  };
+}
+
 export function parseXmlNfeEntrada(xmlBruto: string): NfeEntradaXml {
   const xml = texto(xmlBruto);
   if (/<(?:[\w.-]+:)?(?:procEventoNFe|retEvento)\b/i.test(xml) &&
@@ -128,43 +166,7 @@ export function parseXmlNfeEntrada(xmlBruto: string): NfeEntradaXml {
     throw new Error("A NF-e não possui itens.");
   }
 
-  const itens = dets.map((det, indice) => {
-    const prod = tag(det.corpo, "prod") || det.corpo;
-    const imposto = tag(det.corpo, "imposto");
-    const nItem = Number(attr(det.attrs, "nItem")) || indice + 1;
-    const quantidade = numero(tag(prod, "qCom") || tag(prod, "qTrib"));
-
-    return {
-      numeroItem: nItem,
-      codigoFornecedor: texto(tag(prod, "cProd")),
-      descricao: texto(tag(prod, "xProd")) || "Item sem descrição",
-      ean: somenteDigitos(tag(prod, "cEAN") || tag(prod, "cEANTrib")),
-      ncm: somenteDigitos(tag(prod, "NCM")),
-      cest: somenteDigitos(tag(prod, "CEST")),
-      cfop: somenteDigitos(tag(prod, "CFOP")),
-      unidade: texto(tag(prod, "uCom")).toUpperCase() || "UN",
-      quantidade,
-      valorUnitario: numero(tag(prod, "vUnCom")),
-      valorTotal: numero(tag(prod, "vProd")),
-      desconto: numero(tag(prod, "vDesc")),
-      frete: numero(tag(prod, "vFrete")),
-      dadosFiscais: {
-        cProd: texto(tag(prod, "cProd")),
-        xProd: texto(tag(prod, "xProd")),
-        NCM: texto(tag(prod, "NCM")),
-        CEST: texto(tag(prod, "CEST")),
-        CFOP: texto(tag(prod, "CFOP")),
-        ...(tag(prod, "cAtivSN") ? { cAtivSN: texto(tag(prod, "cAtivSN")) } : {}),
-        uCom: texto(tag(prod, "uCom")),
-        qCom: texto(tag(prod, "qCom")),
-        vUnCom: texto(tag(prod, "vUnCom")),
-        vProd: texto(tag(prod, "vProd")),
-        vDesc: texto(tag(prod, "vDesc")),
-        vFrete: texto(tag(prod, "vFrete")),
-        imposto: imposto ? { xml: imposto.slice(0, 20000) } : null,
-      },
-    };
-  });
+  const itens = dets.map(mapearItemDet);
 
   const dhEmi = texto(tag(ide, "dhEmi") || tag(ide, "dEmi"));
 
@@ -182,6 +184,49 @@ export function parseXmlNfeEntrada(xmlBruto: string): NfeEntradaXml {
     valorTotal: numero(tag(total, "vNF")),
     protocolo: texto(tag(prot, "nProt")),
     itens,
+  };
+}
+
+export type DocumentoFiscalProprioXml = {
+  chaveAcesso: string;
+  modelo: "55" | "65";
+  dataEmissao: string | null;
+  cnpjEmitente: string;
+  finalidade: string;
+  itens: ItemNfeEntradaXml[];
+};
+
+/**
+ * XML autorizado emitido pela própria empresa (NF-e 55 ou NFC-e 65), para a
+ * devolução e a NF-e complementar espelharem a nota original.
+ */
+export function parseDocumentoFiscalProprio(xmlBruto: string): DocumentoFiscalProprioXml {
+  const xml = texto(xmlBruto);
+  if (!xml.includes("<") || !/<(?:[\w.-]+:)?(?:nfeProc|NFe|infNFe)\b/i.test(xml)) {
+    throw new Error(MENSAGEM_XML_INVALIDO);
+  }
+  const ide = tag(xml, "ide");
+  const emit = tag(xml, "emit");
+  const prot = tag(xml, "infProt") || tag(xml, "protNFe");
+  const chave = chaveDeInfNfe(xml) || somenteDigitos(tag(prot, "chNFe")) || extrairChaveAcessoXml(xml) || "";
+  if (chave.length !== 44) {
+    throw new Error("A nota original não possui chave de acesso de 44 dígitos.");
+  }
+  const modelo = texto(tag(ide, "mod"));
+  if (modelo !== "55" && modelo !== "65") {
+    throw new Error("A nota original não é NF-e (55) nem NFC-e (65).");
+  }
+  const dets = tags(xml, "det");
+  if (dets.length === 0) {
+    throw new Error("A nota original não possui itens.");
+  }
+  return {
+    chaveAcesso: chave,
+    modelo,
+    dataEmissao: texto(tag(ide, "dhEmi") || tag(ide, "dEmi")) || null,
+    cnpjEmitente: somenteDigitos(tag(emit, "CNPJ")),
+    finalidade: texto(tag(ide, "finNFe")) || "1",
+    itens: dets.map(mapearItemDet),
   };
 }
 

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { registrarConferenciaXmlEmissao } from "@/lib/fiscal/reforma/conferir-xml-emissao";
 import { consultarEmissaoGeranet } from "@/lib/fiscal/geranet/consultar-emissao";
 import { obterSegredosFiscaisEmissao } from "@/lib/fiscal/geranet/credencial-plataforma";
 import { reconciliarInutilizacaoFiscal } from "@/lib/fiscal/reconciliar-inutilizacao";
@@ -296,6 +297,17 @@ export async function reconciliarEmissaoFiscal({
   const { data: linhasAtualizadas, error: updateError } = await persistencia.select(
     "id"
   );
+
+  // Nota autorizada após a consulta: confere o XML de IBS/CBS. Só registra o
+  // resultado; a reconciliação continua sem reenviar nada.
+  if (!updateError && (linhasAtualizadas ?? []).length > 0 && atualizacao.status_local === "autorizada") {
+    await registrarConferenciaXmlEmissao({
+      admin,
+      empresaId,
+      emissaoId,
+      xml: texto(atualizacao.patch.xml_hex) || texto(emissao.xml_hex) || texto(emissao.xml_contingencia_hex),
+    });
+  }
 
   if (updateError) {
     throw new Error(

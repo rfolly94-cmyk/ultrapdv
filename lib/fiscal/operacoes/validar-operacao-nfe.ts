@@ -30,17 +30,17 @@ function statusBase(
   }
 
   if (
-    codigo === "complementar" ||
     codigo === "ajuste" ||
     codigo === "remessa" ||
-    codigo === "retorno" ||
-    codigo === "devolucao_venda"
+    codigo === "retorno"
   ) {
     return "proxima_etapa";
   }
 
   if (
     codigo === "venda" ||
+    codigo === "devolucao_venda" ||
+    codigo === "complementar" ||
     codigo === "devolucao_fornecedor" ||
     codigo === "bonificacao" ||
     codigo === "transferencia"
@@ -101,6 +101,25 @@ export function classificarOperacaoNfe(params: {
       motivo: ok
         ? `${params.natureza?.descricao} · tpNF ${params.natureza?.tp_nf} · finNFe ${params.natureza?.fin_nfe}`
         : "Cadastre a natureza padrão de venda antes de emitir.",
+    };
+  }
+
+  if (codigo === "devolucao_venda" || codigo === "complementar") {
+    const temNatureza = Boolean(params.possuiNaturezaCompativel);
+    return {
+      codigo,
+      rotulo,
+      status: temNatureza ? "disponivel" : "configuracao_necessaria",
+      disponivelParaEmissao: temNatureza,
+      // Não nasce nesta tela: a devolução sai da venda; a complementar, da NF-e autorizada.
+      podeChegarEmitir: false,
+      motivo: !temNatureza
+        ? codigo === "devolucao_venda"
+          ? "Cadastre a natureza de devolução de venda (entrada, finalidade 4) e as regras de CFOP por grupo fiscal."
+          : "Cadastre a natureza de NF-e complementar (finalidade 2)."
+        : codigo === "devolucao_venda"
+          ? "Gerada a partir da devolução registrada na venda, referenciando a nota original."
+          : "Gerada a partir de uma NF-e autorizada, referenciando a nota original.",
     };
   }
 
